@@ -174,3 +174,41 @@ public static class ApiClient
         r.CompletionTokens = u["completion_tokens"]?.GetValue<long>() ?? r.CompletionTokens;
     }
 }
+
+/// <summary>camra.fr website endpoints used to link the desktop app to a customer account.</summary>
+public static class SiteClient
+{
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    public static string Site => (Environment.GetEnvironmentVariable("CAMRA_SITE_URL") is { Length: > 0 } s ? s : Store.Instance.Settings.SiteUrl).TrimEnd('/');
+
+    static async Task<JsonNode?> Post(string path, JsonObject body, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Site + path)
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
+        using var res = await Http.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        JsonNode? json = null;
+        try { json = JsonNode.Parse(text); } catch { }
+        if (!res.IsSuccessStatusCode)
+        {
+            var msg = json?["error"]?.ToString() ?? json?["message"]?.ToString();
+            if ((int)res.StatusCode == 404 && msg == null) msg = "La connexion depuis l'application n'est pas encore disponible sur le site.";
+            throw new ApiException((int)res.StatusCode, msg ?? $"Erreur {(int)res.StatusCode} du site.");
+        }
+        return json;
+    }
+
+    public static Task<JsonNode?> StartLink(CancellationToken ct) => Post("/api/app/link/start", new JsonObject
+    {
+        ["client"] = "camra-desktop",
+        ["version"] = Bridge.Version,
+        ["device_name"] = Environment.MachineName,
+    }, ct);
+
+    public static Task<JsonNode?> PollLink(string code, CancellationToken ct) =>
+        Post("/api/app/link/poll", new JsonObject { ["code"] = code }, ct);
+}

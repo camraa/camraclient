@@ -282,3 +282,12 @@ kbd{font:11.5px var(--mono);background:var(--surface3);border:1px solid var(--li
 .key-input input{flex:1}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* account link */
+.link-code{font:700 28px/1 var(--mono);letter-spacing:.18em;text-align:center;padding:16px;margin:4px 0 14px;border:1px dashed color-mix(in srgb,var(--accent) 60%,transparent);border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.link-wait{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+.welcome .welcome-actions{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.btn.big{height:40px;font-size:14px}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn.ghost:hover{color:var(--text)}
+.avatar{width:30px;height:30px;border-radius:50%;object-fit:cover}

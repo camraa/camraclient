@@ -67,6 +67,17 @@ const timeAgo = ts => {
   if (d < 86400 * 7) return Math.floor(d / 86400) + " j";
   return new Date(ts).toLocaleDateString("fr-FR");
 };
+/* camra.fr customer area: /panel?tab=… */
+const SITE_TABS = { overview: "/panel?tab=overview", packs: "/panel?tab=subscriptions", keys: "/panel?tab=keys", logs: "/panel?tab=logs", setup: "/panel?tab=setup", wallet: "/panel?tab=wallet", profile: "/panel?tab=profile", support: "/panel?tab=support", login: "/login" };
+const site = tab => rpc("site.open", { path: SITE_TABS[tab] || tab || "/panel" }).catch(e => toast(e.message, "err"));
+const siteMenuItems = () => [
+  { header: "Espace client camra.fr" },
+  { label: "Acheter des tokens", run: () => site("packs") },
+  { label: "Mes clés API", run: () => site("keys") },
+  { label: "Consommation", run: () => site("logs") },
+  { label: "Portefeuille", run: () => site("wallet") },
+  { label: "Support", run: () => site("support") },
+];
 const baseName = p => (p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 
 /* ------------------------------------------------------------------ init */
@@ -87,7 +98,7 @@ async function init() {
   Bg.start();
   refreshAccount();
   loadModels();
-  if (!S.settings.hasKey) setTimeout(() => openSettings("account"), 300);
+  if (!S.settings.hasKey) setTimeout(showWelcome, 300);
 }
 
 function persistTabs() {
@@ -124,7 +135,8 @@ function findBalance(o, depth = 0) {
 }
 async function refreshAccount() {
   const pill = $("#balance-pill"), txt = $("#balance-text");
-  if (!S.settings.hasKey) { pill.className = "balance-pill bad"; txt.textContent = "Aucune clé"; return; }
+  $("#btn-account").title = S.settings.linkedName ? "Compte : " + S.settings.linkedName : "Compte";
+  if (!S.settings.hasKey) { pill.className = "balance-pill bad"; txt.textContent = "Se connecter"; return; }
   try {
     S.account = await rpc("account.get");
     const b = findBalance(S.account);
@@ -459,7 +471,7 @@ async function submit() {
     return runCommand(cmd.toLowerCase(), arg);
   }
 
-  if (!S.settings.hasKey) { toast("Ajoute d'abord ta clé API CAMRA.", "err"); return openSettings("account"); }
+  if (!S.settings.hasKey) return showWelcome();
 
   // shell
   if (text.startsWith("!") && !S.attachments.length) {
@@ -683,7 +695,9 @@ function appendMessage(m, index, animate = true) {
     }
   } else if (m.role === "assistant") {
     if (m.error) {
-      el = h("div", { class: "msg assistant error" }, h("div", { class: "body" }, "⚠ " + m.error));
+      const cta = /^429|solde|limite/i.test(m.error) ? h("button", { class: "btn primary", onclick: () => site("packs") }, "Acheter des tokens ↗")
+        : /^40[13]/.test(m.error) ? h("button", { class: "btn", onclick: () => S.settings.linkedName ? startLink() : openSettings("account") }, "Reconnecter mon compte") : null;
+      el = h("div", { class: "msg assistant error" }, h("div", { class: "body" }, "⚠ " + m.error, cta ? h("div", { style: "margin-top:10px" }, cta) : null));
     } else {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
@@ -915,6 +929,50 @@ function openPalette() {
   setTimeout(() => input.focus(), 10);
 }
 
+/* ------------------------------------------------------------------ camra.fr account link */
+let linkState = null; // { id, close }
+async function startLink() {
+  if (linkState) linkState.close();
+  let r;
+  try { r = await rpc("link.start"); }
+  catch (e) { toast(e.message, "err"); return; }
+  const dlg = h("div", { class: "dialog" },
+    h("h3", {}, "Connexion à camra.fr"),
+    h("p", {}, "Ton navigateur s'est ouvert sur camra.fr. Connecte-toi, vérifie que le code affiché est le même, puis choisis la clé API à utiliser dans l'application."),
+    r.userCode ? h("div", { class: "link-code" }, r.userCode) : null,
+    h("div", { class: "link-wait" }, h("span", { class: "typing" }, h("i"), h("i"), h("i")), " En attente de la confirmation…"),
+    h("div", { class: "btns" },
+      h("button", { class: "btn", onclick: () => rpc("site.open", { path: r.url.replace(/^https?:\/\/[^/]+/, "") }) }, "Rouvrir la page"),
+      h("button", { class: "btn", onclick: () => { rpc("link.cancel"); close(); } }, "Annuler")));
+  const close = modal(dlg, () => { if (linkState && linkState.id === r.linkId) { rpc("link.cancel"); linkState = null; } });
+  linkState = { id: r.linkId, close: () => { linkState = null; close(); } };
+}
+on("link.status", async d => {
+  if (!linkState || d.linkId !== linkState.id) return;
+  const st = linkState; linkState = null; st.close();
+  if (d.status === "approved") {
+    S.settings = d.settings;
+    toast(`Connecté${S.settings.linkedName ? " : " + S.settings.linkedName : ""} ✓`, "ok");
+    await refreshAccount(); await loadModels();
+    if (S.view === "settings") renderSettings();
+  } else if (d.status === "denied") toast("Connexion refusée sur camra.fr.", "err");
+  else if (d.status === "expired") toast("Le code a expiré, recommence.", "err");
+  else if (d.status === "error") toast("Connexion impossible : " + (d.error || "erreur inconnue"), "err");
+});
+
+function showWelcome() {
+  if (S.settings.hasKey) return;
+  const dlg = h("div", { class: "dialog welcome" },
+    h("div", { class: "brand-mark", style: "width:44px;height:44px;margin:0 0 14px" }),
+    h("h3", {}, "Bienvenue sur CAMRA"),
+    h("p", {}, "Relie l'application à ton compte pour utiliser tes tokens. Pas encore de compte ? Crée-le et achète un pack sur camra.fr."),
+    h("div", { class: "welcome-actions" },
+      h("button", { class: "btn primary big", onclick: () => { close(); startLink(); } }, "Se connecter avec camra.fr"),
+      h("button", { class: "btn big", onclick: () => { close(); openSettings("account"); setTimeout(() => $("#key-input")?.focus(), 50); } }, "Coller une clé API"),
+      h("button", { class: "btn ghost", onclick: () => { close(); site("packs"); } }, "Acheter des tokens ↗")));
+  const close = modal(dlg);
+}
+
 /* ------------------------------------------------------------------ settings */
 let setPage = "preferences";
 function openSettings(page) {
@@ -986,7 +1044,20 @@ function renderSettings() {
   }
 
   if (setPage === "account") {
-    const keyIn = h("input", { type: "password", placeholder: st.hasKey ? `Clé enregistrée : ${st.keyMasked}` : "sk-…", autocomplete: "off" });
+    const linked = st.linkedName || st.linkedKeyName;
+    const linkCard = h("div", { class: "card" },
+      row(linked ? `Connecté${st.linkedName ? " : " + st.linkedName : ""}` : "Compte camra.fr",
+        linked ? `Clé utilisée : ${st.linkedKeyName || st.keyMasked}. Délier supprime la clé de ce PC.` : "Connecte-toi avec ton compte camra.fr : la clé API est récupérée automatiquement.",
+        h("div", { style: "display:flex;gap:8px" },
+          st.linkedAvatar ? h("img", { src: st.linkedAvatar, class: "avatar" }) : null,
+          linked
+            ? h("button", { class: "btn danger", onclick: async () => { if (await confirmDialog("Délier ce PC ?", "La clé API sera supprimée de cet ordinateur. Elle reste active sur ton compte.", "Délier")) { S.settings = await rpc("link.unlink"); refreshAccount(); renderSettings(); } } }, "Délier")
+            : h("button", { class: "btn primary", onclick: startLink }, "Se connecter avec camra.fr"))),
+      row("Espace client", "Acheter des tokens, gérer tes clés, voir ta consommation", h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end" },
+        h("button", { class: "btn", onclick: () => site("packs") }, "Acheter des tokens ↗"),
+        h("button", { class: "btn", onclick: () => site("keys") }, "Mes clés ↗"),
+        h("button", { class: "btn", onclick: () => site("logs") }, "Consommation ↗"))));
+    const keyIn = h("input", { type: "password", id: "key-input", placeholder: st.hasKey ? `Clé enregistrée : ${st.keyMasked}` : "sk-…", autocomplete: "off" });
     const save = h("button", { class: "btn primary" }, "Enregistrer");
     const info = h("div", {});
     save.onclick = async () => {
@@ -1005,10 +1076,12 @@ function renderSettings() {
     const base = h("input", { type: "text", value: st.baseUrl });
     base.onchange = async () => { await saveSettings({ baseUrl: base.value.trim() }); refreshAccount(); loadModels(); };
     page.append(h("h2", {}, "Compte & clé API"), h("p", { class: "sub" }, "Ta clé CAMRA est chiffrée sur ce PC (Windows DPAPI) et n'est envoyée qu'à l'API CAMRA."),
+      linkCard,
+      h("h4", {}, "Clé API manuelle"),
       h("div", { class: "card" },
         row("Clé API", st.hasKey ? "Une clé est enregistrée. Colle une nouvelle clé pour la remplacer, ou laisse vide et enregistre pour la supprimer." : "Colle la clé reçue dans ton espace client camra.fr.", h("div", { class: "key-input" }, keyIn, save)),
         row("URL de l'API", "Ne change que si le support te le demande", base),
-        row("Espace client", "Acheter des tokens, gérer tes clés, voir ta consommation", h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://camra.fr" }) }, "Ouvrir camra.fr ↗"))),
+        row("Adresse du site", "Utilisée pour la connexion et les liens de l'espace client", (() => { const i = h("input", { type: "text", value: st.siteUrl }); i.onchange = () => saveSettings({ siteUrl: i.value.trim().replace(/\/+$/, "") }); return i; })())),
       h("h4", {}, "Solde"), info);
     if (st.hasKey) {
       info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Chargement…"))));
@@ -1060,7 +1133,7 @@ function renderSettings() {
         row("Version", null, h("span", { class: "muted" }, S.version)),
         row("Données locales", "Conversations et réglages", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
         row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
-        row("Site", null, h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://camra.fr" }) }, "camra.fr ↗"))));
+        row("Site", null, h("button", { class: "btn", onclick: () => site("/") }, "camra.fr ↗"))));
   }
 
   // search filter
@@ -1074,7 +1147,17 @@ function bindGlobal() {
   $("#btn-settings").onclick = () => S.view === "settings" ? closeSettings() : openSettings();
   $("#btn-account").onclick = () => openSettings("account");
   $("#btn-models").onclick = () => openSettings("models");
-  $("#balance-pill").onclick = () => openSettings("account");
+  $("#balance-pill").onclick = e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (!S.settings.hasKey) return showWelcome();
+    const b = findBalance(S.account);
+    showMenu(r.left, r.bottom + 4, [
+      { header: b ? `Solde : ${b.value.toLocaleString("fr-FR")} tokens` : "Solde indisponible" },
+      { label: "Actualiser le solde", run: refreshAccount },
+      "-", ...siteMenuItems(), "-",
+      { label: "Compte & clé API", run: () => openSettings("account") },
+    ]);
+  };
   $("#btn-search").onclick = openPalette;
   $("#btn-sidebar").onclick = toggleSidebar;
   $("#btn-menu").onclick = e => {
@@ -1089,7 +1172,8 @@ function bindGlobal() {
       { label: "Compte & clé API", run: () => openSettings("account") },
       { label: "Dossier des données", run: () => rpc("open.folder", {}) },
       "-",
-      { label: "Espace client camra.fr ↗", run: () => rpc("open.external", { url: "https://camra.fr" }) },
+      ...siteMenuItems(),
+      "-",
       { label: "Outils de développement", run: () => rpc("devtools") },
     ]);
   };
@@ -1219,6 +1303,8 @@ const Mock = {
       case "settings.get": return this.settings;
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
+      case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
+      case "site.open": return true;
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
       case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];

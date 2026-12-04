@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon",
           "deepseek-v4-flash", "camra-gpt", "camra-arion", "internal-upstream-model"]
 LOG = []
+LINKS = {}  # code -> polls
 
 
 class H(BaseHTTPRequestHandler):
@@ -34,6 +35,10 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        if self.path.startswith("/app/link"):
+            b = "<h1>camra.fr (mock)</h1><p>Lien approuve automatiquement.</p>".encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
         if not self._auth():
             return
         if self.path.endswith("/models"):
@@ -49,10 +54,27 @@ class H(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def do_POST(self):
-        if not self._auth():
-            return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
+        # --- camra.fr site: desktop app account link ---
+        if self.path == "/api/app/link/start":
+            code = "dev_" + str(len(LINKS) + 1)
+            LINKS[code] = 0
+            port = self.server.server_address[1]
+            return self._json(200, {"code": code, "user_code": "WXYZ-4821", "verify_url": f"http://127.0.0.1:{port}/app/link?code=WXYZ-4821",
+                                    "interval": 1, "expires_in": 600})
+        if self.path == "/api/app/link/poll":
+            code = body.get("code")
+            if code not in LINKS:
+                return self._json(404, {"error": "unknown code"})
+            LINKS[code] += 1
+            if LINKS[code] < 3:
+                return self._json(200, {"status": "pending"})
+            del LINKS[code]
+            return self._json(200, {"status": "approved", "api_key": "test", "key_name": "PC bureau",
+                                    "user": {"name": "camra_demo", "avatar": ""}})
+        if not self._auth():
+            return
         LOG.append(body)
         msgs = body.get("messages", [])
         last = msgs[-1] if msgs else {}

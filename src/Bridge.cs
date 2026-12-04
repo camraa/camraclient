@@ -103,6 +103,39 @@ public sealed class Bridge
                 return new JsonObject { ["ok"] = true, ["account"] = acct?.DeepClone() };
             }
 
+            case "link.start":
+            {
+                _linkCts?.Cancel();
+                _linkCts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+                var ct = _linkCts.Token;
+                var r = await SiteClient.StartLink(ct) ?? throw new Exception("Réponse vide du site.");
+                var code = r["code"]?.ToString() ?? throw new Exception("Réponse du site invalide (code manquant).");
+                var url = r["verify_url"]?.ToString() ?? $"{SiteClient.Site}/app/link?code={Uri.EscapeDataString(r["user_code"]?.ToString() ?? code)}";
+                var interval = Math.Clamp(r["interval"]?.GetValue<int>() ?? 3, 1, 30);
+                if (url.StartsWith("https://") || url.StartsWith("http://"))
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                _ = Task.Run(() => PollLink(code, interval, ct));
+                return new JsonObject { ["linkId"] = code, ["userCode"] = r["user_code"]?.DeepClone(), ["url"] = url };
+            }
+
+            case "link.cancel":
+                _linkCts?.Cancel();
+                return true;
+
+            case "link.unlink":
+                store.Settings.LinkedName = store.Settings.LinkedAvatar = store.Settings.LinkedKeyName = "";
+                store.ApiKey = "";
+                return SettingsJson();
+
+            case "site.open":
+            {
+                var path = S(p, "path");
+                if (!path.StartsWith('/')) path = "/" + path;
+                var url = SiteClient.Site + path;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                return true;
+            }
+
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
 
@@ -277,6 +310,37 @@ public sealed class Bridge
             default:
                 throw new Exception("Méthode inconnue : " + method);
         }
+    }
+
+    CancellationTokenSource? _linkCts;
+
+    async Task PollLink(string code, int interval, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(interval), ct);
+                JsonNode? r;
+                try { r = await SiteClient.PollLink(code, ct); }
+                catch (ApiException ex) when (ex.Status is >= 500 or 429) { continue; }
+                var status = r?["status"]?.ToString() ?? "pending";
+                if (status == "pending") continue;
+                if (status == "approved" && r?["api_key"]?.ToString() is { Length: > 0 } key)
+                {
+                    var st = Store.Instance.Settings;
+                    st.LinkedName = r["user"]?["name"]?.ToString() ?? "";
+                    st.LinkedAvatar = r["user"]?["avatar"]?.ToString() ?? "";
+                    st.LinkedKeyName = r["key_name"]?.ToString() ?? "";
+                    Store.Instance.ApiKey = key; // also saves settings
+                    Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "approved", ["settings"] = SettingsJson() });
+                }
+                else Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = status, ["error"] = r?["error"]?.DeepClone() });
+                return;
+            }
+        }
+        catch (OperationCanceledException) { Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "cancelled" }); }
+        catch (Exception ex) { Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "error", ["error"] = ex.Message }); }
     }
 
     Task<T> OnUi<T>(Func<T> f)

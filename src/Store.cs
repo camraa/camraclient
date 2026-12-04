@@ -9,6 +9,10 @@ namespace CamraClient;
 public sealed class Settings
 {
     public string BaseUrl { get; set; } = "https://api.camra.fr/v1";
+    public string SiteUrl { get; set; } = "https://camra.fr";
+    public string LinkedName { get; set; } = "";
+    public string LinkedAvatar { get; set; } = "";
+    public string LinkedKeyName { get; set; } = "";
     public string ApiKeyProtected { get; set; } = "";
     public string DefaultModel { get; set; } = "gpt-6.2-astra";
     public string DefaultMode { get; set; } = "agent"; // agent | chat

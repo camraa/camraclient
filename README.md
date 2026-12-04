@@ -8,7 +8,7 @@ Application de bureau Windows pour utiliser l'API IA **CAMRA** (`https://api.cam
 
 `release/CamraClient.exe` : un seul exécutable autonome (Windows 10/11 x64). Aucune installation de .NET n'est nécessaire. Il utilise le runtime **WebView2** de Microsoft, déjà présent sur Windows 11 (sinon : https://go.microsoft.com/fwlink/p/?LinkId=2124703).
 
-Au premier lancement, colle ta clé API CAMRA (reçue dans ton espace client sur camra.fr) dans **Réglages → Compte & clé API**.
+Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ouvre, tu valides avec ton compte et l'app récupère ta clé API toute seule. Tu peux aussi coller une clé à la main dans **Réglages → Compte & clé API**.
 
 ## Fonctionnalités
 
@@ -21,6 +21,7 @@ Au premier lancement, colle ta clé API CAMRA (reçue dans ton espace client sur
 - **Pièces jointes** : images (coller, glisser-déposer, Ctrl+U) et fichiers texte.
 - **Commandes** dans le champ de saisie : `/new`, `/clear`, `/compact`, `/model`, `/agent`, `/chat`, `/instructions`, `/cwd`, `/rename`, `/settings`, `/account`, `/help`, et `!commande` pour lancer une commande PowerShell dont la sortie est ajoutée au contexte.
 - **Compaction automatique** : quand la conversation approche de la limite de contexte, un checkpoint (résumé) est créé. Les messages d'origine restent visibles. Limite, réserve, budget conservé et modèle de résumé sont réglables.
+- **Liaison avec camra.fr** : connexion par code (comme une TV), liens directs vers l'espace client (acheter des tokens, clés, consommation, portefeuille, support), bouton « Acheter des tokens » quand le solde est épuisé (erreur 429). Spécification côté site : [docs/SITE_INTEGRATION.md](docs/SITE_INTEGRATION.md).
 - **Solde** du compte affiché en haut (via `GET /v1/account`).
 - **Instructions personnalisées**, couleur d'accent, fond animé, largeur du fil, disposition onglets / historique.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
@@ -46,7 +47,9 @@ python tools/mock_api.py 8787
 $env:CAMRA_BASE_URL="http://127.0.0.1:8787/v1"; $env:CAMRA_API_KEY="test"; $env:CAMRA_DATA_DIR="$env:TEMP\camra-test"; ./release/CamraClient.exe
 ```
 
-Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`.
+Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CAMRA_SITE_URL="http://127.0.0.1:8787"` : la fausse API simule aussi `/api/app/link/*`.
+
+Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`.
 
 ## Architecture
 
