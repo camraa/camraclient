@@ -1,0 +1,204 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace CamraClient;
+
+public sealed class Settings
+{
+    public string BaseUrl { get; set; } = "https://api.camra.fr/v1";
+    public string ApiKeyProtected { get; set; } = "";
+    public string DefaultModel { get; set; } = "gpt-6.2-astra";
+    public string DefaultMode { get; set; } = "agent"; // agent | chat
+    public string Effort { get; set; } = "default";    // default | low | medium | high
+    public string CustomInstructions { get; set; } = "";
+    public bool AutoAccept { get; set; } = false;
+    public bool SpellCheck { get; set; } = true;
+    public bool CollapseLong { get; set; } = true;
+    public string Layout { get; set; } = "top";        // top | side
+    public string Accent { get; set; } = "#8b5cf6";
+    public string Background { get; set; } = "grid";   // grid | particles | none
+    public string TimelineWidth { get; set; } = "comfortable";
+    public bool AutoCompact { get; set; } = true;
+    public int ContextLimit { get; set; } = 200000;
+    public int RetainedTokens { get; set; } = 15000;
+    public string ContextReserve { get; set; } = "";
+    public string SummaryModel { get; set; } = "";     // "" = conversation model
+    public bool NotifyOnDone { get; set; } = true;
+    public string LastCwd { get; set; } = "";
+    public List<string> RecentModels { get; set; } = new();
+    public List<string> RecentProjects { get; set; } = new();
+    public List<string> OpenTabs { get; set; } = new();
+    public string ActiveTab { get; set; } = "";
+    public int WindowWidth { get; set; }
+    public int WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+}
+
+public sealed class Session
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
+    public string Title { get; set; } = "New conversation";
+    public string Model { get; set; } = "";
+    public string Mode { get; set; } = "agent";
+    public string Effort { get; set; } = "default";
+    public string Cwd { get; set; } = "";
+    public bool Archived { get; set; }
+    public bool Pinned { get; set; }
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long UpdatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public string Summary { get; set; } = "";          // compaction checkpoint
+    public int SummaryUpTo { get; set; }               // messages before this index are summarized
+    public long PromptTokens { get; set; }
+    public long CompletionTokens { get; set; }
+    public JsonArray Messages { get; set; } = new();
+}
+
+public sealed class Store
+{
+    public static readonly Store Instance = new();
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+    };
+
+    public string DataDir { get; }
+    string SessionsDir => Path.Combine(DataDir, "sessions");
+    string SettingsPath => Path.Combine(DataDir, "settings.json");
+    readonly object _lock = new();
+    public Settings Settings { get; set; }
+
+    Store()
+    {
+        DataDir = Environment.GetEnvironmentVariable("CAMRA_DATA_DIR") is { Length: > 0 } dd ? dd
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CamraClient");
+        Directory.CreateDirectory(SessionsDir);
+        Settings = Load<Settings>(SettingsPath) ?? new Settings();
+        if (File.Exists(SettingsPath) && Settings.ApiKeyProtected == "" && File.ReadAllText(SettingsPath).Contains("apiKeyProtected\": \"", StringComparison.Ordinal))
+            try { File.Copy(SettingsPath, SettingsPath + ".bak", true); } catch { }
+    }
+
+    static T? Load<T>(string path)
+    {
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : default; }
+        catch { return default; }
+    }
+
+    static void AtomicWrite(string path, string text)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text, new UTF8Encoding(false));
+        File.Move(tmp, path, true);
+    }
+
+    public void SaveSettings()
+    {
+        lock (_lock) AtomicWrite(SettingsPath, JsonSerializer.Serialize(Settings, Json));
+    }
+
+    public string ApiKey
+    {
+        get
+        {
+            if (Environment.GetEnvironmentVariable("CAMRA_API_KEY") is { Length: > 0 } envKey) return envKey;
+            if (string.IsNullOrEmpty(Settings.ApiKeyProtected)) return "";
+            try
+            {
+                var bytes = ProtectedData.Unprotect(Convert.FromBase64String(Settings.ApiKeyProtected), null, DataProtectionScope.CurrentUser);
+                return Encoding.UTF8.GetString(bytes);
+            }
+            catch { return ""; }
+        }
+        set
+        {
+            Settings.ApiKeyProtected = string.IsNullOrWhiteSpace(value) ? "" :
+                Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value.Trim()), null, DataProtectionScope.CurrentUser));
+            SaveSettings();
+        }
+    }
+
+    // ---------- sessions ----------
+    readonly Dictionary<string, Session> _cache = new();
+
+    string SessionPath(string id) => Path.Combine(SessionsDir, SafeId(id) + ".json");
+    static string SafeId(string id) => new(id.Where(char.IsLetterOrDigit).ToArray());
+
+    public Session? GetSession(string id)
+    {
+        lock (_lock)
+        {
+            if (_cache.TryGetValue(id, out var s)) return s;
+            s = Load<Session>(SessionPath(id));
+            if (s != null) _cache[id] = s;
+            return s;
+        }
+    }
+
+    public Session CreateSession(string? cwd = null)
+    {
+        var s = new Session
+        {
+            Model = Settings.DefaultModel,
+            Mode = Settings.DefaultMode,
+            Effort = Settings.Effort,
+            Cwd = cwd ?? Settings.LastCwd,
+        };
+        lock (_lock) _cache[s.Id] = s;
+        SaveSession(s);
+        return s;
+    }
+
+    public void SaveSession(Session s)
+    {
+        s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string text;
+        lock (s) text = JsonSerializer.Serialize(s, Json);
+        lock (_lock) AtomicWrite(SessionPath(s.Id), text);
+    }
+
+    public void DeleteSession(string id)
+    {
+        lock (_lock)
+        {
+            _cache.Remove(id);
+            var p = SessionPath(id);
+            if (File.Exists(p)) File.Delete(p);
+        }
+    }
+
+    public List<JsonObject> ListSessions()
+    {
+        var list = new List<JsonObject>();
+        foreach (var f in Directory.GetFiles(SessionsDir, "*.json"))
+        {
+            var id = Path.GetFileNameWithoutExtension(f);
+            Session? s;
+            lock (_lock) s = _cache.TryGetValue(id, out var c) ? c : null;
+            s ??= Load<Session>(f);
+            if (s == null) continue;
+            list.Add(Summary(s));
+        }
+        return list.OrderByDescending(o => (long)o["updatedAt"]!).ToList();
+    }
+
+    public static JsonObject Summary(Session s) => new()
+    {
+        ["id"] = s.Id,
+        ["title"] = s.Title,
+        ["model"] = s.Model,
+        ["mode"] = s.Mode,
+        ["cwd"] = s.Cwd,
+        ["archived"] = s.Archived,
+        ["pinned"] = s.Pinned,
+        ["updatedAt"] = s.UpdatedAt,
+        ["createdAt"] = s.CreatedAt,
+        ["messageCount"] = s.Messages.Count,
+    };
+}

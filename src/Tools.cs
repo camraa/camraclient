@@ -1,0 +1,244 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace CamraClient;
+
+public static class Tools
+{
+    public const int MaxOutput = 30000;
+
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command" };
+
+    static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
+    {
+        ["type"] = "function",
+        ["function"] = new JsonObject
+        {
+            ["name"] = name,
+            ["description"] = desc,
+            ["parameters"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = props,
+                ["required"] = new JsonArray(required.Select(r => (JsonNode)r).ToArray()),
+            }
+        }
+    };
+
+    static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
+
+    public static JsonArray Definitions() => new(
+        Fn("list_dir", "List files and folders in a directory (relative to the project folder).",
+            new JsonObject { ["path"] = P("string", "Directory path. Default: project folder.") }),
+        Fn("read_file", "Read a text file. Returns numbered lines.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path"),
+                ["offset"] = P("integer", "First line (1-based)"),
+                ["limit"] = P("integer", "Max lines (default 2000)"),
+            }, "path"),
+        Fn("write_file", "Create or overwrite a file with the given content.",
+            new JsonObject { ["path"] = P("string", "File path"), ["content"] = P("string", "Full file content") }, "path", "content"),
+        Fn("edit_file", "Replace an exact, unique string in a file.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path"),
+                ["old_string"] = P("string", "Exact text to replace (must be unique)"),
+                ["new_string"] = P("string", "Replacement text"),
+            }, "path", "old_string", "new_string"),
+        Fn("search", "Search file contents with a regular expression (recursive).",
+            new JsonObject
+            {
+                ["pattern"] = P("string", "Regex"),
+                ["path"] = P("string", "Directory to search (default project folder)"),
+                ["glob"] = P("string", "File name filter, e.g. *.cs"),
+            }, "pattern"),
+        Fn("run_command", "Run a PowerShell command in the project folder and return its output.",
+            new JsonObject
+            {
+                ["command"] = P("string", "PowerShell command"),
+                ["timeout_seconds"] = P("integer", "Timeout (default 120, max 600)"),
+            }, "command")
+    );
+
+    static string Resolve(string cwd, string? path)
+    {
+        var baseDir = string.IsNullOrEmpty(cwd) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : cwd;
+        if (string.IsNullOrWhiteSpace(path)) return baseDir;
+        path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+        return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(baseDir, path));
+    }
+
+    static string Arg(JsonNode? a, string k) => a?[k]?.ToString() ?? "";
+    static int IntArg(JsonNode? a, string k, int def) =>
+        a?[k] is JsonNode n && int.TryParse(n.ToString(), out var v) ? v : def;
+
+    public static string Describe(string name, JsonNode? args) => name switch
+    {
+        "run_command" => Arg(args, "command"),
+        "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
+        "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
+        "search" => Arg(args, "pattern"),
+        _ => args?.ToJsonString() ?? ""
+    };
+
+    static string Trunc(string s) => s.Length <= MaxOutput ? s : s[..MaxOutput] + $"\n… [tronqué, {s.Length - MaxOutput} caractères de plus]";
+
+    public static async Task<string> Execute(string name, JsonNode? args, string cwd, CancellationToken ct)
+    {
+        try
+        {
+            return name switch
+            {
+                "list_dir" => ListDir(Resolve(cwd, Arg(args, "path"))),
+                "read_file" => ReadFile(Resolve(cwd, Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
+                "write_file" => WriteFile(Resolve(cwd, Arg(args, "path")), Arg(args, "content")),
+                "edit_file" => EditFile(Resolve(cwd, Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
+                "search" => Search(Resolve(cwd, Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob")),
+                "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct),
+                _ => $"Erreur : outil inconnu « {name} »."
+            };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { return "Erreur : " + ex.Message; }
+    }
+
+    static string ListDir(string dir)
+    {
+        if (!Directory.Exists(dir)) return $"Erreur : dossier introuvable : {dir}";
+        var sb = new StringBuilder($"{dir}\n");
+        foreach (var d in Directory.GetDirectories(dir).OrderBy(x => x).Take(500)) sb.Append(Path.GetFileName(d)).Append("/\n");
+        foreach (var f in Directory.GetFiles(dir).OrderBy(x => x).Take(1000))
+            sb.Append(Path.GetFileName(f)).Append("  (").Append(new FileInfo(f).Length).Append(" o)\n");
+        return Trunc(sb.ToString());
+    }
+
+    static string ReadFile(string path, int offset, int limit)
+    {
+        if (!File.Exists(path)) return $"Erreur : fichier introuvable : {path}";
+        var lines = File.ReadAllLines(path);
+        offset = Math.Max(1, offset);
+        var sb = new StringBuilder();
+        for (int i = offset - 1; i < lines.Length && i < offset - 1 + limit; i++)
+            sb.Append(i + 1).Append('\t').Append(lines[i]).Append('\n');
+        if (lines.Length == 0) return "(fichier vide)";
+        return Trunc(sb.ToString());
+    }
+
+    static string WriteFile(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content, new UTF8Encoding(false));
+        return $"Écrit : {path} ({content.Length} caractères)";
+    }
+
+    static string EditFile(string path, string oldS, string newS)
+    {
+        if (!File.Exists(path)) return $"Erreur : fichier introuvable : {path}";
+        if (oldS == "") return "Erreur : old_string vide.";
+        var text = File.ReadAllText(path);
+        var idx = text.IndexOf(oldS, StringComparison.Ordinal);
+        if (idx < 0) return "Erreur : old_string introuvable dans le fichier.";
+        if (text.IndexOf(oldS, idx + oldS.Length, StringComparison.Ordinal) >= 0) return "Erreur : old_string apparaît plusieurs fois ; ajoute du contexte.";
+        File.WriteAllText(path, text[..idx] + newS + text[(idx + oldS.Length)..], new UTF8Encoding(false));
+        return $"Modifié : {path}";
+    }
+
+    static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase) { ".git", "node_modules", "bin", "obj", ".venv", "dist", "build" };
+
+    static string Search(string dir, string pattern, string glob)
+    {
+        if (!Directory.Exists(dir)) return $"Erreur : dossier introuvable : {dir}";
+        var rx = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(2));
+        var sb = new StringBuilder();
+        int hits = 0;
+        foreach (var f in Walk(dir, string.IsNullOrEmpty(glob) ? "*" : glob))
+        {
+            try
+            {
+                if (new FileInfo(f).Length > 2_000_000) continue;
+                int n = 0;
+                foreach (var line in File.ReadLines(f))
+                {
+                    n++;
+                    if (rx.IsMatch(line))
+                    {
+                        sb.Append(Path.GetRelativePath(dir, f)).Append(':').Append(n).Append(": ").Append(line.Trim()).Append('\n');
+                        if (++hits >= 300) return Trunc(sb + "… (300 résultats max)");
+                    }
+                }
+            }
+            catch { }
+        }
+        return hits == 0 ? "Aucun résultat." : Trunc(sb.ToString());
+    }
+
+    static IEnumerable<string> Walk(string dir, string glob)
+    {
+        var stack = new Stack<string>();
+        stack.Push(dir);
+        while (stack.Count > 0)
+        {
+            var d = stack.Pop();
+            string[] files = [], dirs = [];
+            try { files = Directory.GetFiles(d, glob); dirs = Directory.GetDirectories(d); } catch { }
+            foreach (var f in files) yield return f;
+            foreach (var sd in dirs) if (!SkipDirs.Contains(Path.GetFileName(sd))) stack.Push(sd);
+        }
+    }
+
+    static string? _shell;
+    static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
+
+    static string? FindPwsh()
+    {
+        foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        {
+            try { var c = Path.Combine(p, "pwsh.exe"); if (File.Exists(c)) return c; } catch { }
+        }
+        return null;
+    }
+
+    public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct)
+    {
+        if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var psi = new ProcessStartInfo(Shell)
+        {
+            WorkingDirectory = cwd,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-NonInteractive");
+        psi.ArgumentList.Add("-Command");
+        psi.ArgumentList.Add("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + command);
+        using var p = new Process { StartInfo = psi };
+        var output = new StringBuilder();
+        p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
+        p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
+        p.Start();
+        p.StandardInput.Close();
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            if (ct.IsCancellationRequested) throw;
+            lock (output) return Trunc(output + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+        }
+        p.WaitForExit();
+        string text;
+        lock (output) text = output.ToString();
+        return Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {p.ExitCode}]");
+    }
+}

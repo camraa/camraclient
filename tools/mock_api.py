@@ -1,0 +1,91 @@
+"""Local mock of the CAMRA OpenAI-compatible API, for testing the client without spending tokens.
+
+Usage:  python tools/mock_api.py [port]
+Then run the client with CAMRA_BASE_URL=http://127.0.0.1:<port>/v1 and CAMRA_API_KEY=test.
+
+Behaviour of /v1/chat/completions (streamed):
+  * if tools are provided and the last message is from the user: asks to call list_dir, then run_command
+  * otherwise: streams a markdown answer that echoes the last tool result / user text.
+"""
+import json, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon",
+          "deepseek-v4-flash", "camra-gpt", "camra-arion", "internal-upstream-model"]
+LOG = []
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _auth(self):
+        if self.headers.get("Authorization", "") != "Bearer test":
+            self._json(401, {"error": {"message": "Partner key required.", "type": "gateway_error"}})
+            return False
+        return True
+
+    def _json(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if not self._auth():
+            return
+        if self.path.endswith("/models"):
+            return self._json(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]})
+        if self.path.endswith("/account"):
+            return self._json(200, {"object": "account", "balance": 1_234_567, "used": 42_000, "status": "active"})
+        if self.path.endswith("/_log"):
+            return self._json(200, LOG)
+        self._json(404, {"error": {"message": "not found"}})
+
+    def _chunk(self, obj):
+        self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
+        self.wfile.flush()
+
+    def do_POST(self):
+        if not self._auth():
+            return
+        n = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(n) or b"{}")
+        LOG.append(body)
+        msgs = body.get("messages", [])
+        last = msgs[-1] if msgs else {}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        base = {"id": "cmpl-1", "object": "chat.completion.chunk", "model": body.get("model")}
+
+        tool_msgs = [m for m in msgs if m.get("role") == "tool"]
+        if body.get("tools") and last.get("role") == "user":
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Je regarde le dossier du projet."}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_a", "type": "function", "function": {"name": "list_dir", "arguments": ""}}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"path\":"}}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": " \".\"}"}}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        elif body.get("tools") and len(tool_msgs) == 1:
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_b", "type": "function", "function": {"name": "run_command", "arguments": "{\"command\": \"Write-Output 'bonjour depuis PowerShell'\"}"}}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        else:
+            src = (last.get("content") if isinstance(last.get("content"), str) else "")[:300]
+            text = ("Voici le **résultat** :\n\n```text\n" + src + "\n```\n\n| Étape | Statut |\n|---|---|\n| list_dir | ✓ |\n| run_command | ✓ |\n\nTerminé.")
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"reasoning_content": "Je résume les résultats des outils."}}]})
+            for i in range(0, len(text), 8):
+                self._chunk({**base, "choices": [{"index": 0, "delta": {"content": text[i:i + 8]}}]})
+                time.sleep(0.015)
+            self._chunk({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+        self._chunk({**base, "choices": [], "usage": {"prompt_tokens": 1200, "completion_tokens": 85}})
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+    print(f"mock CAMRA API on http://127.0.0.1:{port}/v1", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

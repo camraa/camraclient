@@ -1,0 +1,176 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace CamraClient;
+
+public sealed class ApiException(int status, string message) : Exception(message)
+{
+    public int Status { get; } = status;
+}
+
+public sealed class ToolCall
+{
+    public string Id = "";
+    public string Name = "";
+    public StringBuilder Args = new();
+}
+
+public sealed class ChatResult
+{
+    public string Content = "";
+    public string Reasoning = "";
+    public List<ToolCall> ToolCalls = new();
+    public string FinishReason = "";
+    public long PromptTokens;
+    public long CompletionTokens;
+}
+
+public static class ApiClient
+{
+    static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+    })
+    { Timeout = Timeout.InfiniteTimeSpan };
+
+    static string Base => (Environment.GetEnvironmentVariable("CAMRA_BASE_URL") is { Length: > 0 } b ? b : Store.Instance.Settings.BaseUrl).TrimEnd('/');
+
+    static HttpRequestMessage Req(HttpMethod m, string path, string? key = null)
+    {
+        var r = new HttpRequestMessage(m, Base + path);
+        var k = key ?? Store.Instance.ApiKey;
+        if (!string.IsNullOrEmpty(k)) r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", k);
+        r.Headers.UserAgent.ParseAdd("CamraClient/0.1");
+        return r;
+    }
+
+    static async Task<JsonNode?> GetJson(string path, string? key, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        using var res = await Http.SendAsync(Req(HttpMethod.Get, path, key), cts.Token);
+        var body = await res.Content.ReadAsStringAsync(cts.Token);
+        if (!res.IsSuccessStatusCode) throw new ApiException((int)res.StatusCode, ErrorMessage((int)res.StatusCode, body));
+        return JsonNode.Parse(body);
+    }
+
+    public static Task<JsonNode?> Models(string? key = null, CancellationToken ct = default) => GetJson("/models", key, ct);
+    public static Task<JsonNode?> Account(string? key = null, CancellationToken ct = default) => GetJson("/account", key, ct);
+
+    public static string ErrorMessage(int status, string body)
+    {
+        string? msg = null;
+        try { msg = JsonNode.Parse(body)?["error"]?["message"]?.GetValue<string>(); } catch { }
+        msg ??= body.Length > 300 ? body[..300] : body;
+        var hint = status switch
+        {
+            401 or 403 => "Clé API invalide ou non autorisée.",
+            429 => "Limite atteinte ou solde de tokens épuisé.",
+            502 or 503 or 504 => "Fournisseur momentanément indisponible, réessaie.",
+            _ => ""
+        };
+        return $"{status} {msg}".Trim() + (hint != "" ? " — " + hint : "");
+    }
+
+    /// <summary>Streams a /chat/completions call.</summary>
+    public static async Task<ChatResult> StreamChat(JsonObject payload, Action<string> onText, Action<string> onReasoning, CancellationToken ct)
+    {
+        payload["stream"] = true;
+        payload["stream_options"] = new JsonObject { ["include_usage"] = true };
+        var req = Req(HttpMethod.Post, "/chat/completions");
+        req.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode)
+        {
+            var body = await res.Content.ReadAsStringAsync(ct);
+            throw new ApiException((int)res.StatusCode, ErrorMessage((int)res.StatusCode, body));
+        }
+
+        var result = new ChatResult();
+        var calls = new SortedDictionary<int, ToolCall>();
+        var content = new StringBuilder();
+        var reasoning = new StringBuilder();
+        var mediaType = res.Content.Headers.ContentType?.MediaType ?? "";
+
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        if (!mediaType.Contains("event-stream"))
+        {
+            // Non-streamed fallback
+            var json = JsonNode.Parse(await reader.ReadToEndAsync(ct));
+            var first = json?["choices"] is JsonArray chs && chs.Count > 0 ? chs[0] : null;
+            var msg = first?["message"];
+            var text = msg?["content"]?.GetValue<string>() ?? "";
+            if (text != "") onText(text);
+            content.Append(text);
+            if (msg?["tool_calls"] is JsonArray tcs)
+                for (int i = 0; i < tcs.Count; i++)
+                {
+                    var tc = new ToolCall { Id = tcs[i]?["id"]?.GetValue<string>() ?? $"call_{i}", Name = tcs[i]?["function"]?["name"]?.GetValue<string>() ?? "" };
+                    tc.Args.Append(tcs[i]?["function"]?["arguments"]?.GetValue<string>() ?? "{}");
+                    calls[i] = tc;
+                }
+            result.FinishReason = first?["finish_reason"]?.GetValue<string>() ?? "";
+            ReadUsage(json?["usage"], result);
+        }
+        else
+        {
+            string? line;
+            while ((line = await reader.ReadLineAsync(ct)) != null)
+            {
+                if (!line.StartsWith("data:")) continue;
+                var data = line[5..].Trim();
+                if (data == "[DONE]") break;
+                JsonNode? chunk;
+                try { chunk = JsonNode.Parse(data); } catch { continue; }
+                if (chunk?["error"] is JsonNode err)
+                    throw new ApiException(500, err["message"]?.GetValue<string>() ?? err.ToJsonString());
+                ReadUsage(chunk?["usage"], result);
+                var choice = chunk?["choices"] is JsonArray ch && ch.Count > 0 ? ch[0] : null;
+                if (choice == null) continue;
+                var fr = choice["finish_reason"];
+                if (fr != null && fr.GetValueKind() == JsonValueKind.String) result.FinishReason = fr.GetValue<string>();
+                var delta = choice["delta"];
+                if (delta == null) continue;
+                var r = Str(delta["reasoning_content"]) ?? Str(delta["reasoning"]);
+                if (!string.IsNullOrEmpty(r)) { reasoning.Append(r); onReasoning(r); }
+                var t = Str(delta["content"]);
+                if (!string.IsNullOrEmpty(t)) { content.Append(t); onText(t); }
+                if (delta["tool_calls"] is JsonArray arr)
+                    foreach (var tcNode in arr)
+                    {
+                        var idx = tcNode?["index"]?.GetValue<int>() ?? 0;
+                        if (!calls.TryGetValue(idx, out var tc)) calls[idx] = tc = new ToolCall();
+                        var id = Str(tcNode?["id"]); if (!string.IsNullOrEmpty(id)) tc.Id = id;
+                        var name = Str(tcNode?["function"]?["name"]); if (!string.IsNullOrEmpty(name)) tc.Name += name;
+                        var a = Str(tcNode?["function"]?["arguments"]); if (a != null) tc.Args.Append(a);
+                    }
+            }
+        }
+        result.Content = content.ToString();
+        result.Reasoning = reasoning.ToString();
+        int n = 0;
+        foreach (var tc in calls.Values)
+        {
+            if (string.IsNullOrEmpty(tc.Id)) tc.Id = $"call_{Guid.NewGuid():N}"[..20];
+            if (tc.Args.Length == 0) tc.Args.Append("{}");
+            if (!string.IsNullOrEmpty(tc.Name)) result.ToolCalls.Add(tc);
+            n++;
+        }
+        return result;
+    }
+
+    static string? Str(JsonNode? n) => n != null && n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : null;
+
+    static void ReadUsage(JsonNode? u, ChatResult r)
+    {
+        if (u == null || u.GetValueKind() != JsonValueKind.Object) return;
+        r.PromptTokens = u["prompt_tokens"]?.GetValue<long>() ?? r.PromptTokens;
+        r.CompletionTokens = u["completion_tokens"]?.GetValue<long>() ?? r.CompletionTokens;
+    }
+}
