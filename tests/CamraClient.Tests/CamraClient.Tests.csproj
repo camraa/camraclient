@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\CamraClient.csproj" AdditionalProperties="SelfContained=false;PublishSingleFile=false" />
   </ItemGroup>
 
