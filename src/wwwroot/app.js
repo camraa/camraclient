@@ -992,7 +992,7 @@ function showWelcome() {
   const dlg = h("div", { class: "dialog welcome" },
     h("div", { class: "brand-mark", style: "width:44px;height:44px;margin:0 0 14px" }),
     h("h3", {}, "Bienvenue sur CAMRA"),
-    h("p", {}, "Relie l'application à ton compte pour utiliser tes tokens. Pas encore de compte ? Crée-le et achète un pack sur camra.fr."),
+    h("p", {}, "Relie l'application à ton compte pour utiliser tes tokens et retrouver tes conversations sur tous tes appareils. Pas encore de compte ? Crée-le et achète un pack sur camra.fr."),
     h("div", { class: "welcome-actions" },
       h("button", { class: "btn primary big", onclick: () => { close(); startLink(); } }, "Se connecter avec camra.fr"),
       h("button", { class: "btn big", onclick: () => { close(); openSettings("account"); setTimeout(() => $("#key-input")?.focus(), 50); } }, "Coller une clé API"),

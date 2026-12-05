@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "url": "https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe",
-  "sha256": "ac79b75383129c661b154fd514297369af5397564e1ce92eaca94a80e119d60d",
-  "notes": "v0.3 : dictée vocale, mode Plan, CAMRA.md, comparer des modèles, agents en parallèle (git worktrees), panneau Git, aperçu web, outils web, consommation, recharge, tâches programmées, partage, modèles de demandes, installation.",
+  "sha256": "6a24d284ccb0bb01d34059f011a089f35220003703e58fd4a1c79cb95a1f64e6",
+  "notes": "v0.4 : synchronisation des conversations entre tous tes PC (et lecture sur camra.fr), avec ton compte camra.",
   "date": "2026-12-05"
 }

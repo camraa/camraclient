@@ -271,6 +271,7 @@ public sealed class Agent(Bridge bridge)
                 ["title"] = s.Title,
             });
             bridge.Emit("session.updated", Store.Summary(s));
+            bridge.SyncSoon();
             _ = Task.Run(() => Prepare(s));
         }
     }

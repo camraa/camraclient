@@ -48,6 +48,10 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.4
+
+- **Synchronisation des conversations** avec le compte camra.fr : connecte-toi avec ton compte sur chaque PC et retrouve toutes tes conversations (créées, continuées ou supprimées). Depuis un Mac, Linux ou un téléphone, elles sont lisibles sur camra.fr (« Mes conversations »). Toutes les 45 s, après chaque réponse, au retour sur la fenêtre, ou via `/sync` et la barre d'état. Réglages → Fournisseurs & compte → Synchronisation. Les conversations d'un autre compte utilisé sur le même PC ne sont jamais envoyées.
+
 ### Nouveautés v0.3
 
 - **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par l'API CAMRA (`/v1/audio/transcriptions`, modèle `whisper-1` par défaut), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Réglages → Dictée vocale (moteur, modèle, langue, envoi automatique, test du micro).
@@ -106,6 +110,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
 | `src/Features.cs` | Statistiques, git et worktrees, règles du projet, outils web, dictée (API + Windows) |
+| `src/Sync.cs` | Synchronisation des conversations avec le compte camra.fr |
 | `src/Extras.cs` | Comparaison de modèles, tâches programmées, installation/désinstallation, instance unique |
 | `src/Updater.cs` | Mise à jour automatique depuis GitHub |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |

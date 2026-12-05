@@ -95,6 +95,33 @@ Réponse `200` : `{ "url": "https://camra.fr/s/<id>" }`.
 
 Tant que la route renvoie 404/405, l'app affiche « Le partage n'est pas encore disponible » et propose l'export en page web.
 
+## 6. Synchronisation des conversations (v0.4)
+
+Le client se connecte avec son compte (« Se connecter avec camra.fr », §1) sur chaque PC. Ses conversations le suivent sur tous ses appareils **et sur le site** (lecture depuis un Mac, Linux ou un téléphone). Toutes les routes sont authentifiées par `Authorization: Bearer <clé API camra>`. Le serveur retrouve le **compte** à partir de la clé : deux PC avec deux clés différentes du même compte voient les mêmes conversations. Le header `X-Camra-Device` (identifiant aléatoire de l'installation) est informatif.
+
+Table conseillée `app_conversations` : `account_id`, `id` (≤ 32 caractères alphanumériques, choisi par l'app), `rev` (entier **global croissant par compte**, attribué par le serveur à chaque écriture ou suppression), `updated_at` (ms, horloge du client), `deleted` (bool), `title`, `model`, `device`, `data` (JSON, ≤ 8 Mo), `created_at`. Clé unique `(account_id, id)`, index `(account_id, rev)`.
+
+| Route | Réponse |
+|---|---|
+| `GET /api/app/sync/status` | `{ "account": "<id stable du compte>", "total": <conversations non supprimées>, "rev": <rev max> }` |
+| `GET /api/app/sync/changes?since=<rev>&limit=200` | `{ "items": [ { "id", "rev", "updated_at", "deleted", "title" } ], "rev": <rev du dernier item renvoyé, ou since>, "more": <bool>, "total": <int> }` — items avec `rev > since`, triés par `rev` croissant, `data` non inclus. |
+| `GET /api/app/sync/sessions/<id>` | `{ "id", "updated_at", "rev", "data": { …conversation… } }` ; 404 si inconnue ou supprimée. |
+| `PUT /api/app/sync/sessions/<id>` corps `{ "updated_at", "title", "model", "device", "data" }` | Si la version stockée a un `updated_at` **plus grand** : ne rien écrire, `{ "ok": true, "stored": false, "rev": <rev actuel> }`. Sinon écrire avec `rev = rev_max_du_compte + 1` (et `deleted = false`) → `{ "ok": true, "stored": true, "rev": <nouveau rev> }`. |
+| `DELETE /api/app/sync/sessions/<id>` | Marque supprimée (tombstone, garder la ligne, `data = null`, `updated_at = now`, nouveau `rev`) → `{ "ok": true, "rev": … }`. Purger les tombstones après 90 jours. |
+
+Règles :
+- Le `rev` doit être attribué de façon atomique (transaction / `SELECT … FOR UPDATE` sur un compteur par compte) : l'app s'en sert comme curseur pour ne jamais rater une modification.
+- Réponses d'erreur en JSON `{ "error": "message lisible" }` : 401 clé invalide, 413 trop gros, 429 trop de requêtes. Sans route (404 sans JSON), l'app considère que la synchro n'est pas encore en ligne et réessaie toutes les 30 min.
+- Limites conseillées : 8 Mo par conversation, 2 Go par compte, 120 requêtes / minute / compte. L'app synchronise toutes les 45 s, après chaque réponse, au retour sur la fenêtre et sur demande.
+- Ne jamais renvoyer les conversations d'un autre compte. L'app, de son côté, n'envoie jamais à un compte les conversations venues d'un autre compte.
+- Format de `data` : la conversation telle que l'app la stocke. Champs utiles pour l'affichage web : `title`, `model`, `createdAt`, `updatedAt` et `messages[]`. Chaque message a `role` (`user` | `assistant` | `tool`) et `content`, qui est soit une chaîne Markdown, soit un tableau de parts `{type:"text",text}` / `{type:"image_url",image_url:{url}}`. Les messages `assistant` peuvent avoir `tool_calls` ; les messages `tool` sont des résultats d'outils, à replier ou masquer.
+
+### Page web « Mes conversations » (`/panel?tab=conversations`) — pour Mac, Linux et téléphone
+- Liste des conversations du compte (titre, modèle, date, appareil), recherche et suppression (→ même tombstone que `DELETE`, l'app la supprimera aussi).
+- Lecture d'une conversation : rendu Markdown **assaini**, blocs de code avec bouton Copier, appels d'outils repliés.
+- Plus tard : continuer la conversation depuis le site (même format, `PUT` avec un nouvel `updated_at`), ce qui la fera apparaître à jour dans l'app.
+- Lien « Télécharger l'app de bureau (Windows) ».
+
 ## 5. API utilisée par l'app
 - `GET /v1/account` (solde) et `GET /v1/models` avec la clé du client.
 - `POST /v1/audio/transcriptions` (v0.3, dictée vocale) : format OpenAI multipart — `file` (WAV 16 kHz mono), `model` (`whisper-1` par défaut, modifiable dans l'app), `language`, `response_format=json` → `{ "text": "…" }`. À router vers un modèle de transcription en amont et facturer selon la durée. Si la route n'existe pas, l'app utilise la reconnaissance vocale de Windows.

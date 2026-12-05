@@ -14,6 +14,8 @@ MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5"
           "deepseek-v4-flash", "camra-gpt", "camra-arion", "internal-upstream-model"]
 LOG = []
 LINKS = {}  # code -> polls
+SYNC = {}   # account -> {session id -> {id, rev, updated_at, deleted, title, data}}
+REV = 0
 
 
 class H(BaseHTTPRequestHandler):
@@ -21,7 +23,8 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def _auth(self):
-        if self.headers.get("Authorization", "") != "Bearer test":
+        # "test" and "test2" = two devices (two keys) of the same account; "other" = another account
+        if self.headers.get("Authorization", "") not in ("Bearer test", "Bearer test2", "Bearer other"):
             self._json(401, {"error": {"message": "Partner key required.", "type": "gateway_error"}})
             return False
         return True
@@ -50,6 +53,8 @@ class H(BaseHTTPRequestHandler):
             return
         if not self._auth():
             return
+        if self.path.startswith("/api/app/sync/"):
+            return self._sync("GET")
         if self.path.endswith("/models"):
             return self._json(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]})
         if self.path.endswith("/account"):
@@ -57,6 +62,57 @@ class H(BaseHTTPRequestHandler):
         if self.path.endswith("/_log"):
             return self._json(200, LOG)
         self._json(404, {"error": {"message": "not found"}})
+
+    # --- camra.fr site: conversation sync (see docs/SITE_INTEGRATION.md §6) ---
+    def _account(self):
+        return "acct_other" if self.headers.get("Authorization") == "Bearer other" else "acct_demo"
+
+    def _sync(self, method):
+        global REV
+        from urllib.parse import urlparse, parse_qs
+        u = urlparse(self.path)
+        store = SYNC.setdefault(self._account(), {})
+        live = [v for v in store.values() if not v["deleted"]]
+        if u.path == "/api/app/sync/status" and method == "GET":
+            return self._json(200, {"account": self._account(), "total": len(live), "rev": max([v["rev"] for v in store.values()] or [0])})
+        if u.path == "/api/app/sync/changes" and method == "GET":
+            q = parse_qs(u.query)
+            since = int(q.get("since", ["0"])[0]); limit = int(q.get("limit", ["200"])[0])
+            items = sorted([v for v in store.values() if v["rev"] > since], key=lambda v: v["rev"])
+            page = items[:limit]
+            return self._json(200, {"items": [{"id": v["id"], "rev": v["rev"], "updated_at": v["updated_at"], "deleted": v["deleted"], "title": v["title"]} for v in page],
+                                    "rev": page[-1]["rev"] if page else since, "more": len(items) > limit, "total": len(live)})
+        if u.path.startswith("/api/app/sync/sessions/"):
+            sid = u.path.rsplit("/", 1)[1]
+            if not sid.isalnum():
+                return self._json(400, {"error": "bad id"})
+            cur = store.get(sid)
+            if method == "GET":
+                if not cur or cur["deleted"]:
+                    return self._json(404, {"error": "not found"})
+                return self._json(200, {"id": sid, "updated_at": cur["updated_at"], "rev": cur["rev"], "data": cur["data"]})
+            if method == "PUT":
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if cur and cur["updated_at"] > body.get("updated_at", 0):
+                    return self._json(200, {"ok": True, "stored": False, "rev": cur["rev"]})
+                REV += 1
+                store[sid] = {"id": sid, "rev": REV, "updated_at": body.get("updated_at", 0), "deleted": False, "title": body.get("title", ""), "data": body.get("data")}
+                LOG.append({"sync_put": sid, "device": self.headers.get("X-Camra-Device")})
+                return self._json(200, {"ok": True, "stored": True, "rev": REV})
+            if method == "DELETE":
+                REV += 1
+                store[sid] = {"id": sid, "rev": REV, "updated_at": int(time.time() * 1000), "deleted": True, "title": "", "data": None}
+                return self._json(200, {"ok": True, "rev": REV})
+        return self._json(404, {"error": "unknown sync route"})
+
+    def do_PUT(self):
+        if self._auth():
+            self._sync("PUT")
+
+    def do_DELETE(self):
+        if self._auth():
+            self._sync("DELETE")
 
     def _chunk(self, obj):
         self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")

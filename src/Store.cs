@@ -68,6 +68,7 @@ public sealed class Settings
     public string TranscribeModel { get; set; } = "whisper-1";
     public string DictationLang { get; set; } = "";         // "" = interface language
     public bool WebTools { get; set; } = true;
+    public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
     public bool AutoStart { get; set; }
     public bool InstallDismissed { get; set; }
@@ -136,6 +137,7 @@ public sealed class Session
     public string WorktreeRoot { get; set; } = "";     // original repository
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
+    public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public JsonArray Messages { get; set; } = new();
 }
 
@@ -251,6 +253,18 @@ public sealed class Store
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock) AtomicWrite(SessionPath(s.Id), text);
     }
+
+    /// <summary>Writes a session received from another device, keeping its UpdatedAt.</summary>
+    public void ImportSession(Session s)
+    {
+        string text;
+        lock (s) text = JsonSerializer.Serialize(s, Json);
+        lock (_lock) { _cache[s.Id] = s; AtomicWrite(SessionPath(s.Id), text); }
+    }
+
+    public List<string> SessionIds() => Directory.GetFiles(SessionsDir, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).ToList();
+
+    public string SyncStatePath => Path.Combine(DataDir, "sync.json");
 
     public void DeleteSession(string id)
     {

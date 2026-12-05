@@ -12,6 +12,7 @@ public sealed class Bridge
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
+    readonly SyncService _sync;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
     public Bridge(MainForm form, CoreWebView2 core)
@@ -23,6 +24,7 @@ public sealed class Bridge
         _agent = new Agent(this);
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text) => { _agent.Send(sess, text, null); return true; });
+        _sync = new SyncService(this, id => _agent.IsRunning(id));
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
@@ -38,6 +40,9 @@ public sealed class Bridge
         try { _form.BeginInvoke(() => { try { _core.PostWebMessageAsJson(json); } catch { } }); } catch { }
     }
 
+    /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
+    public void SyncSoon() => _ = Task.Delay(3000).ContinueWith(_ => _sync.Run(false));
+
     public void Emit(string ev, JsonNode? data) => Post(new JsonObject { ["event"] = ev, ["data"] = data });
 
     async Task Handle(JsonNode? msg)
@@ -48,11 +53,13 @@ public sealed class Bridge
         try
         {
             var result = await Dispatch(method, p);
-            Post(new JsonObject { ["id"] = id, ["result"] = result });
+            if (result?.Parent != null) result = result.DeepClone(); // a node already used elsewhere (e.g. also emitted)
+            Post(new JsonObject { ["id"] = id?.DeepClone(), ["result"] = result });
         }
         catch (Exception ex)
         {
-            Post(new JsonObject { ["id"] = id, ["error"] = ex.Message });
+            // fresh id node: the one above may already be attached to the failed reply
+            Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message });
         }
     }
 
@@ -120,6 +127,7 @@ public sealed class Bridge
                 if (key == "") { store.ApiKey = ""; return new JsonObject { ["ok"] = true }; }
                 var acct = await ApiClient.Account(key); // validates
                 store.ApiKey = key;
+                _ = _sync.Run(true);
                 return new JsonObject { ["ok"] = true, ["account"] = acct?.DeepClone() };
             }
 
@@ -145,6 +153,7 @@ public sealed class Bridge
             case "link.unlink":
                 store.Settings.LinkedName = store.Settings.LinkedAvatar = store.Settings.LinkedKeyName = "";
                 store.ApiKey = "";
+                _sync.Reset();
                 return SettingsJson();
 
             case "site.open":
@@ -424,6 +433,12 @@ public sealed class Bridge
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
 
+            case "sync.status":
+                return _sync.Status();
+
+            case "sync.run":
+                return await _sync.Run(true);
+
             case "session.list":
                 return new JsonArray(store.ListSessions().Select(x => (JsonNode)x).ToArray());
 
@@ -493,6 +508,7 @@ public sealed class Bridge
             case "session.delete":
                 _agent.Stop(S(p, "id"));
                 store.DeleteSession(S(p, "id"));
+                _sync.MarkDeleted(S(p, "id"));
                 return true;
 
             case "session.compact":
@@ -620,6 +636,7 @@ public sealed class Bridge
                     st.LinkedKeyName = r["key_name"]?.ToString() ?? "";
                     Store.Instance.ApiKey = key; // also saves settings
                     Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "approved", ["settings"] = SettingsJson() });
+                    _ = _sync.Run(true); // bring back the conversations of this account
                 }
                 else Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = status, ["error"] = r?["error"]?.DeepClone() });
                 return;

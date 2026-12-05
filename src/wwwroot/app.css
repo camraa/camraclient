@@ -489,3 +489,6 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .usage-chart{width:100%;height:auto;display:block}
 .usage-chart .ub{fill:var(--accent);opacity:.75}.usage-chart .ub.today{opacity:1;fill:var(--cyan)}.usage-chart .ub:hover{opacity:1}
 .usage-chart .grid{stroke:var(--line2);stroke-dasharray:3 4}.usage-chart .ax{fill:var(--dim);font-size:10px}
+
+/* v0.4 sync */
+#sb-sync[data-state=ok]{color:var(--ok)}#sb-sync[data-state=err]{color:var(--err)}#sb-sync[data-state=dim]{color:var(--dim)}
