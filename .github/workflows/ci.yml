@@ -1,0 +1,57 @@
+# Builds and tests CAMRA Client on Windows for every push and pull request.
+# The built exe is attached to the run (Actions → this run → Artifacts) so it can be tried before a release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Words that must never appear in the repository
+        shell: bash
+        run: |
+          word="daw""vq"   # written in two parts so this file never contains it
+          if git grep -n -i -I -e "$word" -- .; then
+            echo "::error::A forbidden word is in the repository (see the lines above)."; exit 1
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build (Release)
+        run: dotnet build src/CamraClient.csproj -c Release
+
+      - name: Unit tests
+        run: dotnet test tests/CamraClient.Tests/CamraClient.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: Mock API answers (python tools/mock_api.py)
+        shell: bash
+        run: |
+          python tools/mock_api.py 8787 &
+          for i in $(seq 1 30); do curl -sf -H "Authorization: Bearer test" http://127.0.0.1:8787/v1/models >/dev/null && break; sleep 1; done
+          curl -sf -H "Authorization: Bearer test" http://127.0.0.1:8787/v1/models | head -c 300
+
+      - name: Publish the single-file exe
+        run: dotnet publish src/CamraClient.csproj -c Release -o dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamraClient-${{ github.sha }}
+          path: dist/CamraClient.exe
+          retention-days: 14

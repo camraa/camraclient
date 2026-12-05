@@ -127,6 +127,11 @@ class H(BaseHTTPRequestHandler):
             LOG.append({"transcription_bytes": n, "has_wav": b"RIFF" in raw, "model_whisper": b"whisper-1" in raw})
             return self._json(200, {"text": "Bonjour, ceci est un test de dictée."})
         body = json.loads(raw or b"{}")
+        if self.path == "/api/app/crash":  # crash reports (opt-in), no key needed
+            if not (body.get("message") or body.get("stack")):
+                return self._json(400, {"error": "Rapport vide."})
+            LOG.append({"crash": body.get("kind", ""), "version": body.get("version", "")})
+            return self._json(200, {"ok": True})
         if self.path == "/api/app/share":
             if not self._auth():
                 return
