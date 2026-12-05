@@ -16,6 +16,7 @@ public static class Changes
         public int MsgIndex { get; set; }
         public string Tool { get; set; } = "";
         public bool Reverted { get; set; }
+        public bool Dropped { get; set; }   // left as is by a rewind ("revenir ici" without restoring files): never undone by a later rewind
     }
 
     static readonly object Lock = new();
@@ -68,7 +69,7 @@ public static class Changes
                 arr.Add(new JsonObject
                 {
                     ["id"] = e.Id, ["path"] = e.Path, ["existed"] = e.Existed, ["ts"] = e.Ts,
-                    ["msgIndex"] = e.MsgIndex, ["tool"] = e.Tool, ["reverted"] = e.Reverted,
+                    ["msgIndex"] = e.MsgIndex, ["tool"] = e.Tool, ["reverted"] = e.Reverted, ["dropped"] = e.Dropped,
                 });
             return arr;
         }
@@ -98,6 +99,44 @@ public static class Changes
             var next = list.Skip(i + 1).FirstOrDefault(x => string.Equals(x.Path, e.Path, StringComparison.OrdinalIgnoreCase));
             var after = next != null ? (next.Existed && next.Before != "" ? ReadText(System.IO.Path.Combine(Dir(sessionId), next.Before)) : "") : ReadText(e.Path);
             return new JsonObject { ["path"] = e.Path, ["before"] = before, ["after"] = after, ["existed"] = e.Existed };
+        }
+    }
+
+    /// <summary>Files changed by the agent after message <paramref name="msgIndex"/> and still in place (for the "revenir ici" dialog).</summary>
+    public static List<string> ActiveAfter(string sessionId, int msgIndex)
+    {
+        lock (Lock)
+            return Load(sessionId).Where(e => e.MsgIndex > msgIndex && !e.Reverted && !e.Dropped)
+                .Select(e => e.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Rewind support: the changes made after message <paramref name="msgIndex"/> are undone (latest first) when
+    /// <paramref name="restore"/> is true, or marked as kept otherwise. Either way they no longer count for later rewinds,
+    /// so the remaining entries always follow the conversation's message order.
+    /// </summary>
+    public static int RewindAfter(string sessionId, int msgIndex, bool restore)
+    {
+        lock (Lock)
+        {
+            var list = Load(sessionId);
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int k = list.Count - 1; k >= 0; k--)
+            {
+                var e = list[k];
+                if (e.MsgIndex <= msgIndex || e.Reverted || e.Dropped) continue;
+                if (!restore) { e.Dropped = true; continue; }
+                if (e.Existed && e.Before != "")
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(e.Path)!);
+                    File.Copy(System.IO.Path.Combine(Dir(sessionId), e.Before), e.Path, true);
+                }
+                else if (!e.Existed && File.Exists(e.Path)) File.Delete(e.Path);
+                e.Reverted = true;
+                files.Add(e.Path);
+            }
+            Save(sessionId, list);
+            return files.Count;
         }
     }
 
