@@ -43,8 +43,10 @@
           <h1>CAMRA</h1>
           <p class="muted" id="home-sub">Tous les modèles. Une seule clé.</p>
         </div>
+        <div id="home-banner"></div>
         <div id="home-composer-slot"></div>
         <button class="project-chip" id="home-project"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span id="home-project-name">Choisir un dossier</span><span class="path" id="home-project-path"></span></button>
+        <div id="home-templates"></div>
         <div id="home-recent"></div>
       </div>
     </section>
@@ -67,6 +69,22 @@
       <div class="ext-body" id="ext-body"></div>
     </section>
 
+    <!-- Model comparison -->
+    <section id="compare" class="view hidden">
+      <div class="cmp-head">
+        <b>Comparer des modèles</b>
+        <span class="muted" id="cmp-sub">La même question envoyée à plusieurs modèles en même temps</span>
+        <span class="spacer"></span>
+        <button class="back" id="cmp-back">✕</button>
+      </div>
+      <div class="cmp-input">
+        <textarea id="cmp-text" rows="3" placeholder="Ta question pour tous les modèles…"></textarea>
+        <div class="cmp-bar"><div id="cmp-models" class="cmp-models"></div><span class="spacer"></span>
+          <button class="btn" id="cmp-stop" disabled>Arrêter</button><button class="btn primary" id="cmp-run">Comparer</button></div>
+      </div>
+      <div class="cmp-grid" id="cmp-grid"></div>
+    </section>
+
     <!-- Settings -->
     <section id="settings" class="view hidden">
       <nav class="set-nav">
@@ -76,12 +94,15 @@
           <button data-page="preferences" class="active">Préférences</button>
           <button data-page="appearance">Apparence</button>
           <button data-page="notifications">Notifications</button>
+          <button data-page="dictation">Dictée vocale</button>
           <button data-page="shortcuts">Raccourcis</button>
           <div class="set-sep"></div>
           <button data-page="account">Fournisseurs &amp; compte</button>
+          <button data-page="usage">Consommation</button>
           <button data-page="models">Modèles</button>
           <button data-page="extensions">Extensions</button>
           <button data-page="projects">Projets</button>
+          <button data-page="tasks">Tâches programmées</button>
           <button data-page="server">Serveur</button>
           <button data-page="context">Contexte</button>
           <div class="set-sep"></div>
@@ -92,7 +113,8 @@
     </section>
   </main>
   <aside id="rightpanel" class="hidden">
-    <div class="rp-head"><b id="rp-title">Fichiers &amp; modifications</b><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
+    <div class="rp-resize" id="rp-resize"></div>
+    <div class="rp-head"><div class="rp-tabs" id="rp-tabs"><button data-tab="changes" class="active">Modifications</button><button data-tab="git">Git</button><button data-tab="preview">Aperçu</button></div><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
     <div class="rp-body" id="rp-body"></div>
   </aside>
 </div>
@@ -131,6 +153,7 @@
     <textarea id="input" rows="1" placeholder="Demande n'importe quoi, / commandes, @ fichiers, $ skills, ! shell" spellcheck="true"></textarea>
     <div class="composer-bar">
       <button class="icon-btn sm" id="btn-plus" title="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button class="icon-btn sm mic" id="btn-mic" title="Dictée vocale (Ctrl+Shift+Espace)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <button class="pick" id="pick-model"><span id="pick-model-label">Modèle</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
       <button class="pick" id="pick-effort" title="Effort de raisonnement"><span id="pick-effort-label">Par défaut</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
       <button class="pick" id="pick-mode"><span id="pick-mode-label">Agent</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
@@ -151,5 +174,6 @@
 <script src="i18n.js"></script>
 <script src="app.js"></script>
 <script src="app2.js"></script>
+<script src="app3.js"></script>
 </body>
 </html>

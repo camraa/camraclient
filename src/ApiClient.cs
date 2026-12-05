@@ -165,6 +165,41 @@ public static class ApiClient
         return result;
     }
 
+    /// <summary>Non-interactive completion (commit messages…): returns the whole text.</summary>
+    public static async Task<string> Complete(string model, string system, string user, CancellationToken ct)
+    {
+        var payload = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = system },
+                new JsonObject { ["role"] = "user", ["content"] = user }),
+        };
+        var r = await StreamChat(payload, _ => { }, _ => { }, ct);
+        return r.Content.Trim();
+    }
+
+    /// <summary>OpenAI-compatible /audio/transcriptions (multipart, WAV).</summary>
+    public static async Task<string> Transcribe(byte[] wav, string model, string lang, CancellationToken ct)
+    {
+        using var req = Req(HttpMethod.Post, "/audio/transcriptions");
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(wav);
+        file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+        form.Add(file, "file", "dictee.wav");
+        form.Add(new StringContent(model), "model");
+        if (lang != "") form.Add(new StringContent(lang), "language");
+        form.Add(new StringContent("json"), "response_format");
+        req.Content = form;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(90));
+        using var res = await Http.SendAsync(req, cts.Token);
+        var body = await res.Content.ReadAsStringAsync(cts.Token);
+        if (!res.IsSuccessStatusCode) throw new ApiException((int)res.StatusCode, ErrorMessage((int)res.StatusCode, body));
+        try { return JsonNode.Parse(body)?["text"]?.ToString()?.Trim() ?? ""; }
+        catch { return body.Trim(); }
+    }
+
     static string? Str(JsonNode? n) => n != null && n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : null;
 
     static void ReadUsage(JsonNode? u, ChatResult r)
@@ -182,13 +217,14 @@ public static class SiteClient
 
     public static string Site => (Environment.GetEnvironmentVariable("CAMRA_SITE_URL") is { Length: > 0 } s ? s : Store.Instance.Settings.SiteUrl).TrimEnd('/');
 
-    static async Task<JsonNode?> Post(string path, JsonObject body, CancellationToken ct)
+    static async Task<JsonNode?> Post(string path, JsonObject body, CancellationToken ct, string? bearer = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, Site + path)
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
         };
         req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
+        if (!string.IsNullOrEmpty(bearer)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         using var res = await Http.SendAsync(req, ct);
         var text = await res.Content.ReadAsStringAsync(ct);
         JsonNode? json = null;
@@ -211,4 +247,8 @@ public static class SiteClient
 
     public static Task<JsonNode?> PollLink(string code, CancellationToken ct) =>
         Post("/api/app/link/poll", new JsonObject { ["code"] = code }, ct);
+
+    /// <summary>Publishes a read-only copy of a conversation; returns { url }.</summary>
+    public static Task<JsonNode?> Share(string title, string markdown, string model, CancellationToken ct) =>
+        Post("/api/app/share", new JsonObject { ["title"] = title, ["markdown"] = markdown, ["model"] = model, ["client"] = "camra-desktop" }, ct, Store.Instance.ApiKey);
 }

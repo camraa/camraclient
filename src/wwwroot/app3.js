@@ -1,0 +1,922 @@
+"use strict";
+/* CAMRA Client — v0.3 modules: top-up, usage dashboard, model comparison, parallel agents (git worktrees),
+   plan mode, project rules (CAMRA.md), git panel, web preview, voice dictation, scheduled tasks,
+   conversation sharing, prompt templates, installer. Loaded after app2.js. */
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const rateOf = id => (Models.RATES && Models.RATES[id] != null ? Models.RATES[id] : 1);
+const allModels = () => (S.models.length ? S.models : Models.normalize(Models.FALLBACK)).filter(m => !(S.settings.hiddenModels || []).includes(m.id));
+const fmtDur = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
+const dayKey = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+
+/* menu listing every model by family; onPick(id) */
+function modelPickerItems(onPick, exclude = []) {
+  const ms = allModels();
+  return Models.FAMILY_ORDER.map(fam => {
+    const list = ms.filter(m => m.family === fam && !exclude.includes(m.id));
+    return list.length ? { label: fam, sub: list.map(m => ({ label: m.name, key: m.rate != null ? "×" + m.rate : "", run: () => onPick(m.id) })) } : null;
+  }).filter(Boolean);
+}
+
+/* ------------------------------------------------------------------ views */
+showView = function (v) {
+  S.view = v;
+  for (const id of ["home", "chat", "settings", "extensions", "compare"]) $("#" + id).classList.toggle("hidden", id !== v);
+};
+const _closeSettings3 = closeSettings;
+closeSettings = function (silent) {
+  if (S.view === "compare") {
+    showView(S.prevView === "chat" && S.cur ? "chat" : "home");
+    if (!silent) { mountComposer(S.cur ? "chat" : "home"); if (!S.cur) renderHome(); updateComposer(); }
+    return;
+  }
+  return _closeSettings3(silent);
+};
+
+/* ------------------------------------------------------------------ 1. top-up from the app */
+const TopUp = { until: 0, before: null, timer: 0 };
+function watchTopUp() {
+  const b = findBalance(S.account);
+  TopUp.before = b ? b.value : null;
+  TopUp.until = Date.now() + 15 * 60 * 1000;
+  clearInterval(TopUp.timer);
+  TopUp.timer = setInterval(checkTopUp, 15000);
+  toast("Termine le paiement sur camra.fr : le solde se mettra à jour ici automatiquement.");
+}
+async function checkTopUp() {
+  if (!TopUp.until) return;
+  if (Date.now() > TopUp.until) { clearInterval(TopUp.timer); TopUp.until = 0; return; }
+  await refreshAccount();
+  const b = findBalance(S.account);
+  if (b && TopUp.before != null && b.value > TopUp.before) {
+    const added = b.value - TopUp.before;
+    clearInterval(TopUp.timer); TopUp.until = 0;
+    toast(`Solde rechargé : +${fmtTok(added)} tokens ✓`, "ok");
+    playSound("chime");
+    rpc("app.notify", { title: "CAMRA — solde rechargé", text: `+${fmtTok(added)} tokens. Nouveau solde : ${fmtTok(b.value)}.` }).catch(() => {});
+  }
+}
+window.addEventListener("focus", () => { if (TopUp.until) checkTopUp(); });
+const _rpc = rpc;
+rpc = function (method, params = {}) {
+  if (method === "site.open" && /subscriptions|wallet|packs/.test(params.path || "")) {
+    params = { ...params, path: params.path + (params.path.includes("?") ? "&" : "?") + "from=app" };
+    setTimeout(watchTopUp, 0);
+  }
+  return _rpc(method, params);
+};
+
+/* ------------------------------------------------------------------ 2. usage dashboard */
+async function renderUsagePage(page) {
+  page.append(h("h2", {}, "Consommation"), h("p", { class: "sub" }, "Calculée à partir de tes conversations sur ce PC (tokens × multiplicateur du modèle). Le détail officiel reste sur camra.fr."));
+  const box = h("div", {}, h("div", { class: "muted" }, "Calcul…"));
+  page.append(box);
+  let data;
+  try { data = await rpc("stats.usage"); } catch (e) { box.innerHTML = ""; box.append(h("div", { class: "muted" }, e.message)); return; }
+  box.innerHTML = "";
+  const rows = data.rows.map(r => ({ ...r, bal: (r.prompt + r.completion) * rateOf(r.model) }));
+  const today = new Date();
+  const days = [];
+  for (let i = 29; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push(dayKey(d)); }
+  const byDay = Object.fromEntries(days.map(d => [d, 0]));
+  rows.forEach(r => { if (r.day in byDay) byDay[r.day] += r.bal; });
+  const sum = n => days.slice(-n).reduce((a, d) => a + byDay[d], 0);
+  const avg7 = sum(7) / 7;
+  const bal = findBalance(S.account);
+  const left = bal && avg7 > 0 ? Math.floor(bal.value / avg7) : null;
+  const tile = (label, value, sub) => h("div", { class: "kpi" }, h("div", { class: "l" }, label), h("div", { class: "v" }, value), sub ? h("div", { class: "s" }, sub) : null);
+  box.append(h("div", { class: "kpis" },
+    tile("Aujourd'hui", fmtTok(byDay[days[29]]), "tokens de solde"),
+    tile("7 derniers jours", fmtTok(sum(7)), `≈ ${fmtTok(avg7)} / jour`),
+    tile("30 derniers jours", fmtTok(sum(30)), `${rows.filter(r => r.day >= days[0]).reduce((a, r) => a + r.calls, 0)} réponses`),
+    tile("Autonomie estimée", left == null ? "—" : left > 365 ? "> 1 an" : left + " j", bal ? `solde ${fmtTok(bal.value)}` : "solde inconnu")));
+
+  // bar chart, 30 days
+  const max = Math.max(1, ...days.map(d => byDay[d]));
+  const W = 720, H = 180, bw = W / days.length;
+  const svg = [`<svg viewBox="0 0 ${W} ${H + 22}" class="usage-chart" role="img" aria-label="Consommation par jour">`];
+  for (const f of [0.5, 1]) svg.push(`<line x1="0" x2="${W}" y1="${H - (H - 8) * f}" y2="${H - (H - 8) * f}" class="grid"/><text x="2" y="${H - (H - 8) * f + 12}" class="ax" text-anchor="start">${esc(fmtTok(max * f))}</text>`);
+  days.forEach((d, i) => {
+    const v = byDay[d], hgt = v / max * (H - 8);
+    svg.push(`<rect x="${i * bw + 2}" y="${H - hgt}" width="${bw - 4}" height="${Math.max(hgt, v > 0 ? 2 : 0)}" rx="3" class="ub${i === 29 ? " today" : ""}"><title>${d} : ${Math.round(v).toLocaleString("fr-FR")} tokens</title></rect>`);
+    if (i % 5 === 4 || i === 29) svg.push(`<text x="${i * bw + bw / 2}" y="${H + 16}" class="ax" text-anchor="middle">${d.slice(8)}/${d.slice(5, 7)}</text>`);
+  });
+  svg.push("</svg>");
+  box.append(h("h4", {}, "30 derniers jours"), h("div", { class: "card chart-card", html: svg.join("") }));
+
+  // by model
+  const byModel = {};
+  rows.filter(r => r.day >= days[0]).forEach(r => { const m = byModel[r.model] ||= { bal: 0, tok: 0, calls: 0 }; m.bal += r.bal; m.tok += r.prompt + r.completion; m.calls += r.calls; });
+  const models = Object.entries(byModel).sort((a, b) => b[1].bal - a[1].bal);
+  const total = models.reduce((a, [, m]) => a + m.bal, 0) || 1;
+  const mcard = h("div", { class: "card" });
+  if (!models.length) mcard.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucune consommation enregistrée sur les 30 derniers jours.")));
+  for (const [id, m] of models)
+    mcard.append(h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, Models.pretty(id)), h("span", {}, `${m.calls} réponses · ${fmtTok(m.tok)} tokens traités · ×${rateOf(id)}`),
+      h("div", { class: "bar", style: "margin-top:6px" }, h("i", { style: `width:${(m.bal / total * 100).toFixed(1)}%` }))), h("b", {}, fmtTok(m.bal))));
+  box.append(h("h4", {}, "Par modèle (30 jours)"), mcard);
+
+  // top conversations
+  const bySess = {};
+  rows.forEach(r => { bySess[r.session] = (bySess[r.session] || 0) + r.bal; });
+  const top = Object.entries(bySess).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const scard = h("div", { class: "card" });
+  for (const [id, v] of top)
+    scard.append(h("div", { class: "row", style: "cursor:pointer", onclick: () => { closeSettings(true); activate(id); } }, h("div", { class: "lbl" }, h("b", {}, data.titles[id] || id)), h("b", {}, fmtTok(v))));
+  if (top.length) box.append(h("h4", {}, "Conversations les plus coûteuses"), scard);
+  box.append(h("div", { style: "margin-top:14px;display:flex;gap:8px" },
+    h("button", { class: "btn primary", onclick: () => site("packs") }, "Recharger mon solde ↗"),
+    h("button", { class: "btn", onclick: () => site("logs") }, "Historique officiel ↗")));
+}
+
+/* ------------------------------------------------------------------ 3. model comparison */
+const CMP = { models: [], runId: null, cols: new Map(), text: "" };
+function openCompare(text) {
+  if (S.view !== "compare" && S.view !== "settings" && S.view !== "extensions") S.prevView = S.view;
+  showView("compare");
+  if (!CMP.models.length) {
+    const cur = ctxModel();
+    const others = allModels().filter(m => m.id !== cur);
+    const pick = [cur];
+    for (const fam of Models.FAMILY_ORDER) { const m = others.find(x => x.family === fam && x.family !== Models.family(cur)); if (m && pick.length < 3 && !pick.some(p => Models.family(p) === fam)) pick.push(m.id); }
+    CMP.models = pick.filter(Boolean);
+  }
+  if (text) $("#cmp-text").value = text;
+  renderCmpModels();
+  setTimeout(() => $("#cmp-text").focus(), 30);
+}
+function renderCmpModels() {
+  const box = $("#cmp-models");
+  box.innerHTML = "";
+  CMP.models.forEach((id, i) => box.append(h("span", { class: "chip" }, Models.pretty(id), h("small", {}, "×" + rateOf(id)),
+    h("button", { html: "×", title: "Retirer", onclick: () => { CMP.models.splice(i, 1); renderCmpModels(); } }))));
+  if (CMP.models.length < 4) box.append(h("button", { class: "chip add", onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, modelPickerItems(id => { CMP.models.push(id); renderCmpModels(); }, CMP.models)); } }, "+ Modèle"));
+}
+async function runCompare() {
+  const text = $("#cmp-text").value.trim();
+  if (!text) return toast("Écris une question à comparer.");
+  if (CMP.models.length < 2) return toast("Choisis au moins deux modèles.");
+  if (!S.settings.hasKey) return showWelcome();
+  CMP.text = text;
+  const grid = $("#cmp-grid");
+  grid.innerHTML = "";
+  grid.style.setProperty("--cols", CMP.models.length);
+  CMP.cols = new Map();
+  for (const id of CMP.models) {
+    const body = h("div", { class: "md cmp-body" }, h("span", { class: "typing" }, h("i"), h("i"), h("i")));
+    const foot = h("div", { class: "cmp-foot" }, "En attente…");
+    const col = h("div", { class: "cmp-col" }, h("div", { class: "cmp-col-h" }, h("b", {}, Models.pretty(id)), h("span", { class: "muted" }, Models.family(id) + " · ×" + rateOf(id))), body, foot);
+    grid.append(col);
+    CMP.cols.set(id, { body, foot, col, text: "", raf: 0 });
+  }
+  $("#cmp-run").disabled = true; $("#cmp-stop").disabled = false;
+  CMP.runId = null; CMP.pending = true;
+  try { const id = await rpc("compare.start", { models: CMP.models, text }); CMP.runId = id; CMP.pending = false; }
+  catch (e) { toast(e.message, "err"); $("#cmp-run").disabled = false; $("#cmp-stop").disabled = true; }
+}
+const cmpMine = d => { if (CMP.pending && !CMP.runId) { CMP.runId = d.runId; CMP.pending = false; } return d.runId === CMP.runId; };
+on("cmp.delta", d => {
+  if (!cmpMine(d)) return;
+  const c = CMP.cols.get(d.model); if (!c) return;
+  c.text += d.text;
+  if (!c.raf) c.raf = requestAnimationFrame(() => { c.raf = 0; c.body.innerHTML = MD.render(c.text); });
+  c.foot.textContent = "Réponse en cours…";
+});
+on("cmp.done", d => {
+  if (!cmpMine(d)) return;
+  const c = CMP.cols.get(d.model); if (!c) return;
+  c.done = true;
+  if (d.error) { c.body.innerHTML = ""; c.body.append(h("div", { class: "notice", style: "color:var(--err)" }, "⚠ " + d.error)); c.foot.textContent = fmtDur(d.ms); }
+  else {
+    c.text = d.content || c.text;
+    c.body.innerHTML = MD.render(c.text);
+    const tok = (d.prompt || 0) + (d.completion || 0);
+    c.foot.innerHTML = "";
+    c.foot.append(h("span", {}, `${fmtDur(d.ms)}${d.firstMs >= 0 ? " · 1er mot " + fmtDur(d.firstMs) : ""}`),
+      h("span", {}, tok ? `${fmtTok(tok)} tokens · ≈ ${fmtTok(tok * rateOf(d.model))} de solde` : "usage non communiqué"),
+      h("button", { class: "btn sm", onclick: () => continueWith(d.model) }, "Continuer avec ce modèle"));
+  }
+  if ([...CMP.cols.values()].every(x => x.done)) { $("#cmp-run").disabled = false; $("#cmp-stop").disabled = true; refreshAccount(); }
+});
+async function continueWith(model) {
+  closeSettings(true);
+  S.draft.model = model;
+  await activate("new");
+  const ta = $("#input");
+  ta.value = CMP.text;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+  toast(`Nouvelle conversation avec ${Models.pretty(model)} — envoie quand tu es prêt.`);
+}
+
+/* ------------------------------------------------------------------ 5. parallel agents */
+function openParallel(prefill) {
+  const cwd = curCwd();
+  const ms = allModels();
+  const cur = ctxModel();
+  const picks = [cur, ...ms.filter(m => m.id !== cur).slice(0, 1).map(m => m.id)];
+  const task = h("textarea", { placeholder: "La tâche à confier à chaque agent (ex. : ajoute un mode sombre à la page d'accueil)" });
+  task.value = prefill || "";
+  const folder = h("div", { class: "muted", style: "font:12px var(--mono)" }, cwd || "Aucun dossier choisi");
+  let folderPath = cwd;
+  const rows = h("div", {});
+  const render = () => {
+    rows.innerHTML = "";
+    picks.forEach((id, i) => rows.append(h("div", { class: "par-row" }, h("span", { class: "n" }, `Agent ${i + 1}`),
+      sel(id, ms.map(m => [m.id, `${m.name} (${m.family}) ×${m.rate ?? "?"}`]), v => { picks[i] = v; }),
+      picks.length > 2 ? h("button", { class: "btn sm", onclick: () => { picks.splice(i, 1); render(); } }, "Retirer") : null)));
+    if (picks.length < 4) rows.append(h("button", { class: "btn sm", onclick: () => { picks.push(cur); render(); } }, "+ Ajouter un agent"));
+  };
+  render();
+  const go = h("button", { class: "btn primary" }, "Lancer les agents");
+  const dlg = h("div", { class: "dialog", style: "width:min(680px,94vw)" },
+    h("h3", {}, "Agents en parallèle"),
+    h("p", {}, "Chaque agent travaille sur la même tâche dans sa propre copie du projet (git worktree, branche séparée). Compare les résultats, garde le meilleur : il est fusionné dans ton projet, les autres copies sont supprimées."),
+    h("div", { class: "field" }, h("label", {}, "Projet (dépôt git)"), h("div", { style: "display:flex;gap:8px;align-items:center" }, folder,
+      h("button", { class: "btn sm", onclick: async () => { const p = await rpc("dialog.folder", { initial: folderPath || S.home }); if (p) { folderPath = p; folder.textContent = p; } } }, "Changer"))),
+    h("div", { class: "field" }, h("label", {}, "Tâche"), task),
+    h("div", { class: "field" }, h("label", {}, "Agents"), rows),
+    h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Annuler"), go));
+  const close = modal(dlg);
+  go.onclick = async () => {
+    if (!folderPath) return toast("Choisis le dossier du projet.", "err");
+    if (!task.value.trim()) return toast("Écris la tâche.", "err");
+    if (!S.settings.hasKey) return showWelcome();
+    go.disabled = true; go.textContent = "Création des copies…";
+    try {
+      const created = await rpc("parallel.start", { cwd: folderPath, text: task.value.trim(), models: picks });
+      close();
+      for (const sum of created) { S.sessions.set(sum.id, sum); if (!S.tabs.includes(sum.id)) S.tabs.push(sum.id); S.running.add(sum.id); }
+      await activate(created[0].id);
+      toast(`${created.length} agents lancés en parallèle`, "ok");
+    } catch (e) {
+      toast(e.message, "err");
+      go.disabled = false; go.textContent = "Lancer les agents";
+      if (/pas un dépôt git|aucun commit/i.test(e.message) && await confirmDialog("Initialiser git ?", "Créer un dépôt git dans ce dossier avec un premier commit de l'état actuel ?", "Initialiser")) {
+        try { toast(await rpc("git.init", { cwd: folderPath }), "ok"); } catch (e2) { toast(e2.message, "err"); }
+      }
+    }
+  };
+  setTimeout(() => task.focus(), 20);
+}
+async function keepWorktree(s) {
+  const siblings = [...S.sessions.values()].filter(x => x.id !== s.id && x.worktree && x.worktreeRoot === s.worktreeRoot && !x.archived);
+  if (!(await confirmDialog("Garder cette version ?", `Les modifications de « ${s.title} » (branche ${s.worktreeBranch}) seront committées puis fusionnées dans ${s.worktreeRoot}.` + (siblings.length ? ` Les ${siblings.length} autre(s) copie(s) seront supprimées.` : ""), "Fusionner"))) return;
+  try {
+    await rpc("worktree.keep", { id: s.id });
+    for (const o of siblings) await rpc("worktree.discard", { id: o.id }).catch(() => {});
+    await rpc("worktree.discard", { id: s.id, deleteBranch: true }); // already merged
+    for (const o of siblings) if (S.tabs.includes(o.id)) closeTab(o.id);
+    closeTab(s.id);
+    toast("Version fusionnée dans ton projet ✓", "ok");
+  } catch (e) { toast(e.message, "err"); }
+}
+async function discardWorktree(s) {
+  if (!(await confirmDialog("Abandonner cette version ?", `La copie de travail et la branche ${s.worktreeBranch} seront supprimées. La conversation est archivée.`, "Abandonner"))) return;
+  try { await rpc("worktree.discard", { id: s.id }); closeTab(s.id); toast("Copie supprimée", "ok"); } catch (e) { toast(e.message, "err"); }
+}
+
+/* chat header: share + parallel-agent actions */
+const _renderHead = renderHead;
+renderHead = function () {
+  _renderHead();
+  const head = $("#timeline .chat-head");
+  if (!head || !S.cur) return;
+  const sum = S.sessions.get(S.cur.id) || S.cur;
+  const extra = [];
+  if (sum.worktree) {
+    extra.push(h("span", { class: "wt-badge", title: sum.worktree }, "⑂ " + sum.worktreeBranch),
+      h("button", { class: "btn sm primary", onclick: () => keepWorktree(sum) }, "Garder cette version"),
+      h("button", { class: "btn sm", onclick: () => { toggleRightPanel(true); setRpTab("git"); } }, "Voir le diff"),
+      h("button", { class: "btn sm", onclick: () => discardWorktree(sum) }, "Abandonner"));
+  }
+  if (sum.taskId) extra.push(h("span", { class: "wt-badge" }, "⏰ tâche programmée"));
+  extra.push(h("button", { class: "icon-btn sm", title: "Partager / exporter", html: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>', onclick: () => openShare() }));
+  const cwdBtn = head.querySelector(".cwd");
+  extra.forEach(x => head.insertBefore(x, cwdBtn));
+};
+
+/* ------------------------------------------------------------------ 6. plan mode */
+const _updateComposer3 = updateComposer;
+updateComposer = function () {
+  _updateComposer3();
+  if ($("#composer") && ctxMode() === "plan") $("#pick-mode-label").textContent = "Plan";
+};
+openModeMenu = function (anchor) {
+  const r = anchor.getBoundingClientRect();
+  const mode = ctxMode();
+  showMenu(r.left, r.top, [
+    { header: "Mode" },
+    { label: "Agent — fichiers, recherche et shell", check: mode === "agent", run: () => setMode("agent") },
+    { label: "Plan — explore puis propose un plan, sans rien modifier", check: mode === "plan", run: () => setMode("plan") },
+    { label: "Chat — conversation simple", check: mode === "chat", run: () => setMode("chat") },
+    "-",
+    { label: "Effort de raisonnement", sub: effortItems() },
+    { label: "Instructions personnalisées…", run: editInstructions },
+    { label: "Règles du projet (CAMRA.md)…", run: editRules },
+  ], "up");
+};
+function addPlanBar() {
+  $$(".plan-bar").forEach(x => x.remove());
+  if (!S.cur || S.cur.mode !== "plan" || S.running.has(S.cur.id)) return;
+  const last = (S.cur.messages || []).filter(m => m.role !== "tool").pop();
+  if (!last || last.role !== "assistant" || last.error || !last.content) return;
+  $("#timeline").append(h("div", { class: "plan-bar" },
+    h("span", {}, "Le plan te convient ?"),
+    h("button", { class: "btn primary", onclick: executePlan }, "Exécuter ce plan (mode Agent)"),
+    h("button", { class: "btn", onclick: () => { const ta = $("#input"); ta.value = "Modifie le plan : "; ta.focus(); } }, "Demander des changements")));
+  scrollBottom();
+}
+async function executePlan() {
+  $$(".plan-bar").forEach(x => x.remove());
+  await setMode("agent");
+  const ta = $("#input");
+  ta.value = "Le plan est validé. Exécute-le étape par étape, puis vérifie ton travail (build, tests) et résume ce qui a été fait.";
+  submit();
+}
+const _renderTimeline = renderTimeline;
+renderTimeline = function () { _renderTimeline(); addPlanBar(); };
+on("turn.end", d => { if (S.cur && d.sessionId === S.cur.id) setTimeout(addPlanBar, 50); });
+
+/* ------------------------------------------------------------------ 7. project rules (CAMRA.md) */
+async function editRules() {
+  const cwd = curCwd();
+  if (!cwd) return toast("Choisis d'abord un dossier de projet.", "err");
+  let r;
+  try { r = await rpc("rules.get", { cwd }); } catch (e) { return toast(e.message, "err"); }
+  const ta = h("textarea", { style: "min-height:320px;font:12.5px var(--mono)", placeholder: "# Règles du projet\n\n- Stack : …\n- Commandes : npm test, npm run build\n- Conventions : …" });
+  ta.value = r.content;
+  const dlg = h("div", { class: "dialog", style: "width:min(760px,94vw)" },
+    h("h3", {}, "Règles du projet"),
+    h("p", {}, `${r.exists ? r.path : "Nouveau fichier : " + r.path} — lu automatiquement par l'agent dans ce dossier (modes Agent et Plan). CAMRA.md, AGENTS.md ou CLAUDE.md sont reconnus.`),
+    ta,
+    h("div", { class: "btns" },
+      h("button", { class: "btn", style: "margin-right:auto", onclick: () => { close(); initRules(); } }, "Générer avec l'agent"),
+      h("button", { class: "btn", onclick: () => close() }, "Annuler"),
+      h("button", { class: "btn primary", onclick: async () => { try { await rpc("rules.save", { cwd, path: r.path, content: ta.value }); toast("Règles enregistrées", "ok"); close(); } catch (e) { toast(e.message, "err"); } } }, "Enregistrer")));
+  const close = modal(dlg);
+  setTimeout(() => ta.focus(), 20);
+}
+async function initRules() {
+  if (!curCwd()) return toast("Choisis d'abord un dossier de projet.", "err");
+  if (S.view !== "chat" && S.view !== "home") closeSettings(true);
+  if (ctxMode() !== "agent") await setMode("agent");
+  const ta = $("#input");
+  ta.value = "Analyse ce projet (structure, langage, framework, commandes de build/test/lancement, conventions de code) puis écris un fichier CAMRA.md à la racine : un guide court et concret pour un agent IA qui va travailler sur ce projet. Ne modifie aucun autre fichier.";
+  submit();
+}
+
+/* ------------------------------------------------------------------ 8 & 10. right panel: changes / git / preview */
+let rpTab = localStorage.getItem("camra.rpTab") || "changes";
+function setRpTab(t) {
+  rpTab = t;
+  localStorage.setItem("camra.rpTab", t);
+  $$("#rp-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+  renderRightPanel();
+}
+const _renderChanges = renderChanges;
+renderChanges = function () { if (rpTab === "changes") return _renderChanges(); if (rpTab === "git" && !$("#rightpanel").classList.contains("hidden")) return renderGit(); };
+function renderRightPanel() {
+  if ($("#rightpanel").classList.contains("hidden")) return;
+  $("#rightpanel").classList.toggle("wide", rpTab === "preview");
+  if (rpTab === "changes") return _renderChanges();
+  if (rpTab === "git") return renderGit();
+  if (rpTab === "preview") return renderPreview();
+}
+toggleRightPanel = function (force) {
+  const p = $("#rightpanel");
+  const show = force != null ? force : p.classList.contains("hidden");
+  p.classList.toggle("hidden", !show);
+  if (show) setRpTab(rpTab);
+};
+
+function renderUnified(text) {
+  const box = h("div", { class: "diff" });
+  const lines = text.split("\n");
+  let n = 0;
+  for (const l of lines) {
+    if (++n > 4000) { box.append(h("div", { class: "gap" }, `⋯ ${lines.length - 4000} lignes de plus`)); break; }
+    if (l.startsWith("diff --git")) box.append(h("div", { class: "fh" }, l.replace(/^diff --git a\/(.*?) b\/.*$/, "$1")));
+    else if (/^(index |new file|deleted file|similarity|rename |--- |\+\+\+ )/.test(l)) continue;
+    else if (l.startsWith("@@")) box.append(h("div", { class: "gap" }, l));
+    else if (l.startsWith("+")) box.append(h("div", { class: "add" }, l));
+    else if (l.startsWith("-")) box.append(h("div", { class: "del" }, l));
+    else box.append(h("div", { class: "ctx" }, l));
+  }
+  if (!text.trim()) box.append(h("div", { class: "gap" }, "Aucune différence"));
+  return box;
+}
+async function renderGit() {
+  const body = $("#rp-body");
+  const cwd = curCwd();
+  body.innerHTML = "";
+  if (!cwd) { body.append(h("div", { class: "empty" }, "Choisis un dossier de projet pour voir son état git.")); return; }
+  let st;
+  try { st = await rpc("git.status", { cwd }); } catch (e) { body.append(h("div", { class: "empty" }, e.message)); return; }
+  if (rpTab !== "git") return;
+  body.innerHTML = "";
+  if (!st.repo) {
+    body.append(h("div", { class: "empty" }, "Ce dossier n'est pas un dépôt git.", h("div", { style: "margin-top:10px" },
+      h("button", { class: "btn primary", onclick: async () => { try { toast(await rpc("git.init", { cwd }), "ok"); renderGit(); } catch (e) { toast(e.message, "err"); } } }, "Initialiser un dépôt git"))));
+    return;
+  }
+  const branchBtn = h("button", { class: "btn sm", title: "Changer de branche" }, "⑂ " + (st.branch || "?"));
+  branchBtn.onclick = async e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    let branches = [];
+    try { branches = await rpc("git.branches", { cwd }); } catch { }
+    showMenu(r.left, r.bottom + 4, [
+      { label: "Nouvelle branche…", run: async () => { const n = await promptDialog("Nouvelle branche", "Créée à partir de la branche actuelle, avec tes modifications en cours.", ""); if (n && n.trim()) { try { await rpc("git.branch", { cwd, name: n.trim().replace(/\s+/g, "-"), create: true }); toast("Branche créée", "ok"); renderGit(); } catch (e2) { toast(e2.message, "err"); } } } },
+      "-", { header: "Branches" },
+      ...branches.map(b => ({ label: b, check: b === st.branch, run: async () => { try { await rpc("git.branch", { cwd, name: b }); renderGit(); } catch (e2) { toast(e2.message, "err"); } } })),
+    ]);
+  };
+  body.append(h("div", { class: "git-head" }, branchBtn, st.tracking ? h("span", { class: "muted", style: "font-size:11.5px" }, "→ " + st.tracking) : null, h("span", { class: "spacer" }),
+    h("button", { class: "btn sm", onclick: renderGit, title: "Actualiser" }, "⟳")));
+  const files = st.files || [];
+  const list = h("div", { class: "git-files" });
+  if (!files.length) list.append(h("div", { class: "muted", style: "padding:8px 4px;font-size:12.5px" }, "Aucune modification en cours."));
+  for (const f of files) {
+    const xy = f.xy.trim() || "M";
+    const kind = xy.includes("?") ? "new" : xy.includes("D") ? "del" : xy.includes("A") ? "new" : "mod";
+    const row = h("div", { class: "git-file" }, h("span", { class: "st " + kind }, { new: "A", del: "D", mod: "M" }[kind]), h("span", { class: "p" }, f.path));
+    let open = null;
+    row.onclick = async () => {
+      if (open) { open.remove(); open = null; return; }
+      open = h("div", {}, h("div", { class: "muted", style: "padding:6px" }, "…"));
+      row.after(open);
+      try { const d = await rpc("git.diff", { cwd, path: f.path }); open.innerHTML = ""; open.append(renderUnified(d)); } catch (e) { open.textContent = e.message; }
+    };
+    list.append(row);
+  }
+  body.append(h("div", { class: "mh", style: "padding:10px 4px 6px;color:var(--muted);font-size:12px" }, `${files.length} fichier(s) modifié(s)`), list);
+  if (files.length) {
+    const msg = h("textarea", { class: "git-msg", placeholder: "Message de commit" });
+    const gen = h("button", { class: "btn sm" }, "✨ Générer");
+    gen.onclick = async () => {
+      gen.disabled = true; gen.textContent = "Rédaction…";
+      try { msg.value = await rpc("git.message", { cwd, model: ctxModel() }); } catch (e) { toast(e.message, "err"); }
+      gen.disabled = false; gen.textContent = "✨ Générer";
+    };
+    const commit = h("button", { class: "btn sm primary" }, "Committer tout");
+    commit.onclick = async () => {
+      if (!msg.value.trim()) return toast("Écris ou génère un message de commit.", "err");
+      commit.disabled = true;
+      try { await rpc("git.commit", { cwd, message: msg.value }); toast("Commit créé ✓", "ok"); renderGit(); } catch (e) { toast(e.message, "err"); commit.disabled = false; }
+    };
+    body.append(h("div", { class: "git-commit" }, msg, h("div", { style: "display:flex;gap:6px" }, gen, h("span", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: async () => { const d = await rpc("git.diff", { cwd }); modal(h("div", { class: "dialog", style: "width:min(900px,95vw)" }, h("h3", {}, "Diff complet"), h("div", { style: "max-height:65vh;overflow:auto" }, renderUnified(d)))); } }, "Tout le diff"), commit)));
+  }
+  if ((st.commits || []).length) {
+    const c = h("div", { class: "git-log" });
+    for (const k of st.commits) c.append(h("div", {}, h("code", {}, k.hash), " ", k.subject, h("span", { class: "muted" }, " · " + k.when)));
+    body.append(h("div", { class: "mh", style: "padding:12px 4px 6px;color:var(--muted);font-size:12px" }, "Derniers commits"), c);
+  }
+}
+
+function renderPreview() {
+  const body = $("#rp-body");
+  body.innerHTML = "";
+  const url = h("input", { type: "text", class: "pv-url", value: S.settings.previewUrl || "http://localhost:3000", spellcheck: "false" });
+  const frame = h("iframe", { class: "pv-frame", sandbox: "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads", referrerpolicy: "no-referrer" });
+  const go = () => {
+    let u = url.value.trim();
+    if (!/^https?:\/\//.test(u)) u = "http://" + u;
+    url.value = u;
+    frame.src = u;
+    if (u !== S.settings.previewUrl) saveSettings({ previewUrl: u });
+  };
+  url.onkeydown = e => { if (e.key === "Enter") go(); };
+  const detect = h("button", { class: "btn sm", title: "Chercher les serveurs locaux" }, "Détecter");
+  detect.onclick = async e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const found = await rpc("preview.detect").catch(() => []);
+    if (!found.length) return toast("Aucun serveur local trouvé (ports 3000, 5173, 8080…). Lance ton serveur de dev.");
+    showMenu(r.left, r.bottom + 4, found.map(f => ({ label: f, run: () => { url.value = f; go(); } })));
+  };
+  body.append(h("div", { class: "pv-bar" },
+    h("button", { class: "icon-btn sm", title: "Recharger", onclick: () => { try { frame.contentWindow.location.reload(); } catch { frame.src = frame.src; } } }, "⟳"),
+    url, detect,
+    h("button", { class: "icon-btn sm", title: "Ouvrir dans le navigateur", onclick: () => rpc("open.external", { url: url.value }) }, "↗")),
+    frame,
+    h("div", { class: "pv-hint" }, "Aperçu d'un site local (serveur de développement). Les sites externes qui interdisent l'affichage intégré s'ouvrent avec ↗."));
+  go();
+}
+function bindRightPanel() {
+  $$("#rp-tabs button").forEach(b => b.onclick = () => setRpTab(b.dataset.tab));
+  const p = $("#rightpanel"), handle = $("#rp-resize");
+  const saved = +localStorage.getItem("camra.rpWidth");
+  if (saved) p.style.width = saved + "px";
+  handle.addEventListener("mousedown", e => {
+    e.preventDefault();
+    document.body.classList.add("resizing");
+    const move = ev => { const w = Math.min(innerWidth - 420, Math.max(300, innerWidth - ev.clientX)); p.style.width = w + "px"; };
+    const up = () => { document.body.classList.remove("resizing"); removeEventListener("mousemove", move); removeEventListener("mouseup", up); localStorage.setItem("camra.rpWidth", parseInt(p.style.width)); };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  });
+}
+
+/* ------------------------------------------------------------------ 11. voice dictation */
+const Dict = { on: false, busy: false, ctx: null, stream: null, node: null, src: null, chunks: [], rate: 48000, t0: 0, viaKey: false, total: 0 };
+const DICT_MAX_SEC = 300;
+async function dictStart(viaKey) {
+  if (Dict.on || Dict.busy) return;
+  if (!$("#composer") || !$("#composer").offsetParent) { closeSettings(); await wait(50); }
+  try {
+    Dict.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    toast("Micro inaccessible : " + (e.name === "NotAllowedError" ? "accès refusé (Paramètres Windows > Confidentialité > Microphone)." : e.message), "err");
+    return;
+  }
+  Dict.ctx = new AudioContext();
+  Dict.rate = Dict.ctx.sampleRate;
+  Dict.src = Dict.ctx.createMediaStreamSource(Dict.stream);
+  Dict.node = Dict.ctx.createScriptProcessor(4096, 1, 1);
+  Dict.chunks = []; Dict.total = 0;
+  const btn = $("#btn-mic");
+  Dict.node.onaudioprocess = e => {
+    if (!Dict.on) return;
+    const d = e.inputBuffer.getChannelData(0);
+    Dict.chunks.push(new Float32Array(d));
+    Dict.total += d.length;
+    let s = 0; for (let i = 0; i < d.length; i += 8) s += d[i] * d[i];
+    const lvl = Math.min(1, Math.sqrt(s / (d.length / 8)) * 5);
+    btn && btn.style.setProperty("--lvl", lvl.toFixed(2));
+    if (Dict.total / Dict.rate > DICT_MAX_SEC) dictStop(false);
+  };
+  Dict.src.connect(Dict.node); Dict.node.connect(Dict.ctx.destination);
+  Dict.on = true; Dict.t0 = Date.now(); Dict.viaKey = viaKey;
+  btn && btn.classList.add("rec");
+  document.body.classList.add("dictating");
+  playSound("pop");
+}
+function encodeWav(chunks, rate) {
+  const len = chunks.reduce((a, c) => a + c.length, 0);
+  const ratio = rate / 16000;
+  const outLen = Math.floor(len / ratio);
+  const pcm = new Int16Array(outLen);
+  let ci = 0, off = 0, acc = 0, cnt = 0, o = 0, next = ratio;
+  for (let i = 0; i < len && o < outLen; i++) {
+    const v = chunks[ci][off];
+    if (++off >= chunks[ci].length) { ci++; off = 0; }
+    acc += v; cnt++;
+    if (i + 1 >= next) { const s = Math.max(-1, Math.min(1, acc / cnt)); pcm[o++] = s < 0 ? s * 0x8000 : s * 0x7fff; acc = 0; cnt = 0; next += ratio; }
+  }
+  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true);
+  v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: "audio/wav" });
+}
+const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+async function dictStop(cancel) {
+  if (!Dict.on) return;
+  Dict.on = false;
+  const btn = $("#btn-mic");
+  btn && btn.classList.remove("rec");
+  document.body.classList.remove("dictating");
+  try { Dict.src.disconnect(); Dict.node.disconnect(); } catch { }
+  Dict.stream.getTracks().forEach(t => t.stop());
+  Dict.ctx.close().catch(() => {});
+  const secs = Dict.total / Dict.rate;
+  if (cancel) return;
+  if (secs < 0.5) return toast("Enregistrement trop court — maintiens Ctrl+Shift+Espace ou clique sur le micro pour parler.");
+  Dict.busy = true;
+  btn && btn.classList.add("busy");
+  try {
+    const wav = await blobToDataUrl(encodeWav(Dict.chunks, Dict.rate));
+    Dict.chunks = [];
+    const r = await rpc("dictation.transcribe", { wav });
+    const text = (r.text || "").trim();
+    if (!text) toast("Je n'ai rien entendu. Parle plus près du micro ?");
+    else {
+      insertAtCursor(text);
+      if (r.engine === "windows" && r.apiError && !Dict.warned) { Dict.warned = true; toast("Transcription faite par Windows (l'API de transcription n'a pas répondu).", ""); }
+      if (localStorage.getItem("camra.dictSend") === "1") submit();
+    }
+  } catch (e) { toast(e.message, "err"); }
+  Dict.busy = false;
+  btn && btn.classList.remove("busy");
+}
+function insertAtCursor(text) {
+  const ta = $("#input");
+  if (!ta) return;
+  const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
+  const before = ta.value.slice(0, s), after = ta.value.slice(e);
+  const ins = (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "");
+  ta.value = before + ins + after;
+  const pos = before.length + ins.length;
+  ta.setSelectionRange(pos, pos);
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+}
+function dictToggle(viaKey) { Dict.on ? dictStop(false) : dictStart(viaKey); }
+// window capture runs before the document-level shortcut handler: remember whether this keydown is an auto-repeat
+window.addEventListener("keydown", e => { Dict.repeat = e.repeat; }, true);
+ACTIONS.push({ id: "dictate", label: "Dictée vocale (maintenir ou appuyer)", def: "Ctrl+Shift+Space", run: () => { if (!Dict.repeat) dictToggle(true); } });
+document.addEventListener("keyup", e => {
+  // push-to-talk: releasing the shortcut after holding it > 0.6 s stops the recording
+  if (Dict.on && Dict.viaKey && (e.key === " " || e.key === "Control" || e.key === "Shift") && Date.now() - Dict.t0 > 600) dictStop(false);
+}, true);
+window.addEventListener("keydown", e => { if (e.key === "Escape" && Dict.on) { e.stopPropagation(); dictStop(true); toast("Dictée annulée"); } }, true);
+
+async function renderDictationPage(page) {
+  const st = S.settings;
+  const engines = await rpc("dictation.engines").catch(() => ({ windows: [] }));
+  const test = h("button", { class: "btn" }, "Tester le micro");
+  const out = h("div", { class: "muted", style: "font-size:12.5px" }, "");
+  test.onclick = async () => {
+    if (Dict.on) { test.textContent = "Tester le micro"; await dictStop(false); return; }
+    out.textContent = "Parle… puis clique sur « Arrêter ».";
+    test.textContent = "Arrêter";
+    await dictStart(false);
+    const t = setInterval(() => { if (!Dict.on) { clearInterval(t); test.textContent = "Tester le micro"; } else out.textContent = `Enregistrement… ${Math.round(Dict.total / Dict.rate)} s`; }, 300);
+  };
+  page.append(h("h2", {}, "Dictée vocale"), h("p", { class: "sub" }, "Parle au lieu de taper : clique sur le micro du champ de saisie, ou maintiens Ctrl+Shift+Espace pendant que tu parles (Échap pour annuler)."),
+    h("div", { class: "card" },
+      row("Moteur de transcription", "Automatique : l'API CAMRA (meilleure qualité, consomme un peu de solde), puis la reconnaissance vocale de Windows si l'API ne répond pas (hors ligne, gratuite).",
+        sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["api", "API CAMRA uniquement"], ["windows", "Windows uniquement (hors ligne)"]], v => saveSettings({ dictationEngine: v }))),
+      row("Modèle de transcription", "Modèle audio de l'API (compatible OpenAI /audio/transcriptions)", txt(st.transcribeModel, v => saveSettings({ transcribeModel: v.trim() || "whisper-1" }), "whisper-1")),
+      row("Langue parlée", "Par défaut : la langue de l'interface", sel(st.dictationLang || "", [["", "Langue de l'interface"], ...LANGS], v => saveSettings({ dictationLang: v }))),
+      row("Envoyer automatiquement", "Envoie le message dès que la transcription est terminée", sw(localStorage.getItem("camra.dictSend") === "1", v => localStorage.setItem("camra.dictSend", v ? "1" : "0"))),
+      row("Raccourci", "Modifiable dans Réglages → Raccourcis", h("kbd", {}, keyOf("dictate") || "—")),
+      row("Reconnaissance Windows installée", engines.windows.length ? engines.windows.join(", ") : "Aucune langue installée : Paramètres > Heure et langue > Langue > options de la langue > Reconnaissance vocale.", h("span", {})),
+      row("Essai", out, test)));
+}
+
+/* ------------------------------------------------------------------ 12. scheduled tasks */
+let tasksCache = null;
+on("tasks.updated", d => { tasksCache = d.tasks; if (S.view === "settings" && setPage === "tasks") renderSettings(); });
+const KIND_LABEL = { daily: "Tous les jours", weekdays: "Du lundi au vendredi", interval: "Toutes les N heures" };
+function taskWhen(t) { return t.kind === "interval" ? `Toutes les ${t.everyHours} h` : `${KIND_LABEL[t.kind] || t.kind} à ${t.time}`; }
+function taskDialog(t) {
+  return new Promise(res => {
+    const ms = allModels();
+    const v = t ? { ...t } : { id: "", name: "", prompt: "", cwd: curCwd(), model: S.settings.defaultModel, mode: "agent", kind: "daily", time: "08:00", everyHours: 4, enabled: true, autoApprove: false };
+    const name = h("input", { type: "text", value: v.name, placeholder: "ex. Résumé des logs du matin" });
+    const prompt = h("textarea", { placeholder: "Ce que l'agent doit faire à chaque exécution" }); prompt.value = v.prompt;
+    const cwdLbl = h("span", { class: "muted", style: "font:12px var(--mono)" }, v.cwd || "Aucun dossier");
+    const time = h("input", { type: "time", value: v.time, style: "width:120px" });
+    const hours = h("input", { type: "number", min: "1", max: "168", value: v.everyHours, style: "width:90px" });
+    const timeRow = h("div", { class: "field" }, h("label", {}, "Heure"), time);
+    const hoursRow = h("div", { class: "field" }, h("label", {}, "Intervalle (heures)"), hours);
+    const sync = () => { timeRow.style.display = v.kind === "interval" ? "none" : ""; hoursRow.style.display = v.kind === "interval" ? "" : "none"; };
+    const auto = h("input", { type: "checkbox" }); auto.checked = !!v.autoApprove;
+    let done = false;
+    const finish = r => { if (done) return; done = true; close(); res(r); };
+    const dlg = h("div", { class: "dialog", style: "width:min(640px,94vw)" }, h("h3", {}, t ? "Modifier la tâche" : "Nouvelle tâche programmée"),
+      h("p", {}, "La tâche s'exécute pendant que CAMRA est ouvert (même réduit dans la zone de notification). Chaque exécution crée une conversation."),
+      h("div", { class: "field" }, h("label", {}, "Nom"), name),
+      h("div", { class: "field" }, h("label", {}, "Instructions"), prompt),
+      h("div", { class: "field" }, h("label", {}, "Dossier du projet"), h("div", { style: "display:flex;gap:8px;align-items:center" }, cwdLbl,
+        h("button", { class: "btn sm", onclick: async () => { const p = await rpc("dialog.folder", { initial: v.cwd || S.home }); if (p) { v.cwd = p; cwdLbl.textContent = p; } } }, "Choisir"))),
+      h("div", { class: "field-row" },
+        h("div", { class: "field" }, h("label", {}, "Modèle"), sel(v.model, ms.map(m => [m.id, `${m.name} (${m.family})`]), x => v.model = x)),
+        h("div", { class: "field" }, h("label", {}, "Mode"), sel(v.mode, [["agent", "Agent"], ["plan", "Plan"], ["chat", "Chat"]], x => v.mode = x))),
+      h("div", { class: "field-row" },
+        h("div", { class: "field" }, h("label", {}, "Fréquence"), sel(v.kind, Object.entries(KIND_LABEL), x => { v.kind = x; sync(); })),
+        timeRow, hoursRow),
+      h("label", { class: "chk", style: "margin:6px 0 4px" }, auto, " Autoriser l'agent à écrire et lancer des commandes sans demander (sinon il attendra ton autorisation)"),
+      h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => finish(null) }, "Annuler"), h("button", { class: "btn primary", onclick: () => {
+        if (!prompt.value.trim()) return toast("Écris les instructions de la tâche.", "err");
+        finish({ ...v, name: name.value.trim() || prompt.value.trim().slice(0, 40), prompt: prompt.value.trim(), time: time.value || "08:00", everyHours: Math.max(1, parseInt(hours.value) || 4), autoApprove: auto.checked });
+      } }, "Enregistrer")));
+    sync();
+    const close = modal(dlg, () => finish(null));
+    setTimeout(() => name.focus(), 20);
+  });
+}
+async function saveTasks(list) {
+  try { const r = await rpc("tasks.save", { tasks: list }); tasksCache = r.tasks; } catch (e) { toast(e.message, "err"); }
+  renderSettings();
+}
+async function renderTasksPage(page) {
+  if (!tasksCache) { try { tasksCache = (await rpc("tasks.list")).tasks; } catch { tasksCache = []; } }
+  const list = tasksCache.map(t => ({ ...t }));
+  const strip = t => { const { next, ...rest } = t; return rest; };
+  page.append(h("h2", {}, "Tâches programmées"), h("p", { class: "sub" }, "Fais travailler l'agent tout seul : un résumé chaque matin, une vérification toutes les 4 heures…"));
+  if (!S.settings.closeToTray || !S.settings.autoStart) page.append(h("div", { class: "card", style: "padding:12px 16px;margin-bottom:12px;font-size:12.5px;color:var(--amber)" },
+    "Les tâches ne tournent que si CAMRA est ouvert. Conseil : active « Fermer dans la zone de notification » (Préférences) et « Lancer au démarrage de Windows » (À propos)."));
+  const card = h("div", { class: "card" });
+  if (!list.length) card.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucune tâche.")));
+  list.forEach((t, i) => {
+    const next = t.next ? new Date(t.next).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "—";
+    const last = t.lastRun ? timeAgo(t.lastRun) : "jamais";
+    card.append(row(t.name, `${taskWhen(t)} · ${Models.pretty(t.model || S.settings.defaultModel)} · ${t.mode}${t.cwd ? " · " + baseName(t.cwd) : ""} — prochaine : ${t.enabled ? next : "désactivée"} · dernière : ${last}`,
+      h("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end" },
+        t.lastSession && S.sessions.has(t.lastSession) ? h("button", { class: "btn sm", onclick: () => { closeSettings(true); activate(t.lastSession); } }, "Dernier résultat") : null,
+        h("button", { class: "btn sm", onclick: async () => { try { const id = await rpc("tasks.run", { id: t.id }); toast("Tâche lancée", "ok"); closeSettings(true); if (!S.tabs.includes(id)) S.tabs.push(id); activate(id); } catch (e) { toast(e.message, "err"); } } }, "Lancer"),
+        h("button", { class: "btn sm", onclick: async () => { const v = await taskDialog(t); if (v) { list[i] = v; saveTasks(list.map(strip)); } } }, "Modifier"),
+        h("button", { class: "btn sm danger", onclick: async () => { if (await confirmDialog("Supprimer la tâche ?", t.name, "Supprimer")) { list.splice(i, 1); saveTasks(list.map(strip)); } } }, "Supprimer"),
+        sw(t.enabled, v => { list[i].enabled = v; saveTasks(list.map(strip)); }))));
+  });
+  page.append(card, h("div", { style: "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap" },
+    h("button", { class: "btn primary", onclick: async () => { const v = await taskDialog(null); if (v) { delete v.id; saveTasks([...list.map(strip), v]); } } }, "+ Nouvelle tâche"),
+    ...[["Résumé quotidien du projet", "Fais le point sur ce projet : modifications git depuis hier, TODO restants, problèmes évidents. Résume en 10 lignes maximum.", "daily"],
+      ["Vérification des tests", "Lance les tests du projet. S'ils échouent, explique pourquoi et propose un correctif (sans l'appliquer).", "interval"]].map(([n, p, k]) =>
+      h("button", { class: "btn", onclick: async () => { const v = await taskDialog({ id: "", name: n, prompt: p, cwd: curCwd(), model: S.settings.defaultModel, mode: "agent", kind: k, time: "08:30", everyHours: 4, enabled: true, autoApprove: false }); if (v) { delete v.id; saveTasks([...list.map(strip), v]); } } }, "Modèle : " + n))));
+}
+
+/* ------------------------------------------------------------------ 13. share a conversation */
+function toHtml(s) {
+  const css = "body{font:15px/1.6 -apple-system,Segoe UI,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1d1b26;background:#fff}h1{font-size:22px}.meta{color:#777;font-size:13px;margin-bottom:28px}.m{margin:18px 0;padding:14px 18px;border-radius:12px}.u{background:#f1eefc}.a{background:#fafafa;border:1px solid #eee}.who{font-size:12px;font-weight:600;color:#7c5cdb;margin-bottom:6px}pre{background:#16141d;color:#eee;padding:12px;border-radius:8px;overflow:auto}code{font-family:Consolas,monospace;font-size:13px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}.codeblock .bar,.codeblock button{display:none}footer{margin:40px 0;color:#999;font-size:12px;text-align:center}";
+  const parts = [`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)}</title><style>${css}</style></head><body>`,
+    `<h1>${esc(s.title)}</h1><div class="meta">${esc(Models.pretty(s.model))} · ${new Date().toLocaleDateString("fr-FR")}</div>`];
+  for (const m of s.messages || []) {
+    if (m.role === "user" && !m.shell) parts.push(`<div class="m u"><div class="who">Question</div>${MD.render(msgText(m.content).replace(/\n\n\[Skill «[\s\S]*$/, ""))}</div>`);
+    else if (m.role === "assistant" && m.content) parts.push(`<div class="m a"><div class="who">${esc(Models.pretty(m.model || s.model))}</div>${MD.render(msgText(m.content))}</div>`);
+  }
+  parts.push(`<footer>Conversation créée avec CAMRA — camra.fr</footer></body></html>`);
+  return parts.join("\n");
+}
+function openShare() {
+  if (!S.cur) return toast("Ouvre une conversation à partager.");
+  const s = S.cur;
+  const result = h("div", {});
+  const publish = h("button", { class: "btn primary" }, "Créer un lien public");
+  publish.onclick = async () => {
+    publish.disabled = true; publish.textContent = "Publication…";
+    try {
+      const r = await rpc("share.create", { id: s.id, markdown: toMarkdown(s) });
+      const inp = h("input", { type: "text", value: r.url, readonly: true });
+      result.innerHTML = "";
+      result.append(h("div", { class: "key-input", style: "margin-top:12px" }, inp,
+        h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: r.url }); toast("Lien copié ✓", "ok"); } }, "Copier"),
+        h("button", { class: "btn", onclick: () => rpc("open.external", { url: r.url }) }, "Ouvrir ↗")));
+      inp.select();
+      publish.textContent = "Lien créé ✓";
+    } catch (e) { result.innerHTML = ""; result.append(h("p", { style: "color:var(--err);margin-top:10px" }, e.message)); publish.disabled = false; publish.textContent = "Créer un lien public"; }
+  };
+  const dlg = h("div", { class: "dialog", style: "width:min(560px,94vw)" }, h("h3", {}, "Partager la conversation"),
+    h("p", {}, "Le lien public montre tes questions et les réponses (sans les fichiers, commandes ni résultats d'outils). Toute personne qui a le lien peut la lire."),
+    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, publish,
+      h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(s), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
+      h("button", { class: "btn", onclick: exportCurrent }, "Exporter en Markdown"),
+      h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: toMarkdown(s) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
+    result,
+    h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Fermer")));
+  const close = modal(dlg);
+}
+
+/* ------------------------------------------------------------------ 14. prompt templates on the home screen */
+const TEMPLATES = [
+  { i: "💻", t: "Expliquer du code", p: "Explique-moi simplement ce que fait ce code, ligne par ligne si besoin :\n\n«colle ton code ici»" },
+  { i: "✉️", t: "Écrire un e-mail", p: "Écris un e-mail «professionnel / amical» à «destinataire» pour «objet de l'e-mail». Points à inclure : «…»" },
+  { i: "🌍", t: "Traduire", p: "Traduis ce texte en «anglais», en gardant le ton et la mise en forme :\n\n«texte»" },
+  { i: "📝", t: "Corriger un texte", p: "Corrige l'orthographe, la grammaire et le style de ce texte, puis liste les principales corrections :\n\n«texte»" },
+  { i: "📄", t: "Résumer un document", p: "Résume ce document en 5 points clés, puis donne les 3 actions à retenir :\n\n«colle le texte ou joins le fichier avec @»" },
+  { i: "⚙️", t: "Créer un script", p: "Écris un script «PowerShell / Python» qui «décris la tâche». Explique comment le lancer." },
+  { i: "🐞", t: "Corriger un bug", p: "$fix Le problème : «décris le bug». Il se produit quand «…»." },
+  { i: "💡", t: "Trouver des idées", p: "Donne-moi 10 idées originales pour «sujet», classées de la plus simple à la plus ambitieuse." },
+];
+function useTemplate(tp) {
+  const ta = $("#input");
+  if (!ta) return;
+  ta.value = tp.p;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+  const i = tp.p.indexOf("«"), j = tp.p.indexOf("»", i);
+  if (i >= 0 && j > i) ta.setSelectionRange(i, j + 1);
+}
+function renderTemplates() {
+  const box = $("#home-templates");
+  if (!box) return;
+  box.innerHTML = "";
+  if (S.settings.hideTemplates) return;
+  const grid = h("div", { class: "tpl-grid" });
+  for (const tp of TEMPLATES) grid.append(h("button", { class: "tpl", onclick: () => useTemplate(tp) }, h("span", { class: "i" }, tp.i), tp.t));
+  grid.append(h("button", { class: "tpl alt", onclick: () => openCompare($("#input")?.value.trim()) }, h("span", { class: "i" }, "⚖️"), "Comparer des modèles"),
+    h("button", { class: "tpl alt", onclick: () => openParallel($("#input")?.value.trim()) }, h("span", { class: "i" }, "⑂"), "Agents en parallèle"));
+  box.append(grid);
+}
+const _renderHome = renderHome;
+renderHome = function () { _renderHome(); renderTemplates(); renderInstallBanner(); };
+
+/* ------------------------------------------------------------------ 15. installer */
+let installState = null;
+async function renderInstallBanner() {
+  const box = $("#home-banner");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!installState) { try { installState = await rpc("install.status"); } catch { return; } }
+  const st = installState;
+  if (st.installed || st.dev || S.settings.installDismissed) return;
+  box.append(h("div", { class: "install-banner" },
+    h("div", {}, h("b", {}, st.installedElsewhere ? "Mettre à jour CAMRA installé sur ce PC ?" : "Installer CAMRA sur ce PC ?"),
+      h("div", { class: "muted", style: "font-size:12.5px" }, "Raccourci dans le menu Démarrer, désinstallation depuis les Paramètres Windows, mises à jour automatiques. Sans droits administrateur.")),
+    h("span", { class: "spacer" }),
+    h("button", { class: "btn primary", onclick: () => doInstall(true) }, st.installedElsewhere ? "Mettre à jour" : "Installer"),
+    h("button", { class: "btn ghost", onclick: () => { saveSettings({ installDismissed: true }); box.innerHTML = ""; } }, "Plus tard")));
+}
+async function doInstall(desktop) {
+  try {
+    toast("Installation…");
+    await rpc("install.run", { desktop });
+    installState = await rpc("install.status").catch(() => installState);
+    toast("CAMRA est installé ✓", "ok");
+    renderInstallBanner();
+  } catch (e) { toast("Installation impossible : " + e.message, "err"); }
+}
+
+/* ------------------------------------------------------------------ settings pages, menus, commands */
+const _renderSettings3 = window.renderSettings;
+window.renderSettings = function () {
+  if (!["usage", "tasks", "dictation"].includes(setPage)) {
+    _renderSettings3();
+    if (setPage === "about") aboutExtras();
+    if (setPage === "preferences") prefExtras();
+    return;
+  }
+  const body = $("#set-body");
+  body.innerHTML = "";
+  const page = h("div", { class: "set-page" });
+  body.append(page);
+  const done = () => { const q = $("#set-search").value.toLowerCase().trim(); if (q) $$(".row", page).forEach(r => r.classList.toggle("hidden", !r.textContent.toLowerCase().includes(q))); };
+  (setPage === "usage" ? renderUsagePage(page) : setPage === "tasks" ? renderTasksPage(page) : renderDictationPage(page)).then(done);
+};
+async function aboutExtras() {
+  const page = $("#set-body .set-page");
+  if (!page) return;
+  const st = await rpc("install.status").catch(() => null);
+  if (!st || setPage !== "about") return;
+  installState = st;
+  page.append(h("h4", {}, "Installation"), h("div", { class: "card" },
+    row(st.installed ? "Installé sur ce PC" : st.dev ? "Version de développement" : "Non installé", st.installed ? st.dir : "Installe CAMRA pour avoir un raccourci dans le menu Démarrer et une désinstallation propre.",
+      st.installed ? h("button", { class: "btn", onclick: () => doInstall(true) }, "Créer un raccourci sur le Bureau") : h("button", { class: "btn primary", disabled: st.dev, onclick: () => doInstall(true) }, "Installer")),
+    row("Lancer au démarrage de Windows", "CAMRA démarre réduit dans la zone de notification (utile pour les tâches programmées)",
+      sw(st.autostart, async v => { try { const on = await rpc("install.autostart", { on: v }); S.settings.autoStart = on; } catch (e) { toast(e.message, "err"); } })),
+    row("Désinstaller", "Paramètres Windows > Applications > CAMRA > Désinstaller", h("span", {}))));
+}
+function prefExtras() {
+  const page = $("#set-body .set-page");
+  if (!page) return;
+  const cards = $$(".card", page);
+  const last = cards[cards.length - 1];
+  if (last) last.append(row("Modèles de demandes sur l'accueil", "Raccourcis « Expliquer du code », « Écrire un e-mail »… sous le champ de saisie", sw(!S.settings.hideTemplates, v => { saveSettings({ hideTemplates: !v }); renderTemplates(); })),
+    row("Outils web pour l'agent", "Recherche web et lecture de pages en modes Agent et Plan", sw(S.settings.webTools, v => saveSettings({ webTools: v }))),
+    row("Demander avant d'aller sur le web", "Une autorisation à chaque recherche ou page lue", sw(S.settings.webApproval, v => saveSettings({ webApproval: v }))));
+}
+
+const _appMenu = appMenu;
+appMenu = function () {
+  const items = _appMenu();
+  const file = items.find(x => x && x.label === "Fichier");
+  if (file) file.sub.splice(3, 0,
+    { label: "Comparer des modèles…", run: () => openCompare() },
+    { label: "Agents en parallèle…", run: () => openParallel() },
+    { label: "Partager la conversation…", disabled: !S.cur, run: openShare },
+    { label: "Règles du projet (CAMRA.md)…", run: editRules });
+  const go = items.find(x => x && x.label === "Aller à");
+  if (go) go.sub.splice(3, 0,
+    { label: "Consommation", run: () => openSettings("usage") },
+    { label: "Tâches programmées", run: () => openSettings("tasks") },
+    { label: "Panneau Git", run: () => { toggleRightPanel(true); setRpTab("git"); } },
+    { label: "Aperçu web", run: () => { toggleRightPanel(true); setRpTab("preview"); } });
+  const edit = items.find(x => x && x.label === "Édition");
+  if (edit) edit.sub.push("-", { label: "Dictée vocale", key: keyOf("dictate"), run: () => dictToggle(false) });
+  return items;
+};
+
+COMMANDS.push(
+  { n: "/plan", d: "Passer en mode Plan (explore et propose, sans modifier)" },
+  { n: "/rules", d: "Modifier les règles du projet (CAMRA.md)" },
+  { n: "/init", d: "Demander à l'agent d'écrire le CAMRA.md du projet" },
+  { n: "/compare", d: "Comparer des modèles sur une même question" },
+  { n: "/parallel", d: "Lancer plusieurs agents en parallèle (git worktrees)" },
+  { n: "/share", d: "Partager ou exporter la conversation" },
+  { n: "/usage", d: "Tableau de consommation" },
+  { n: "/tasks", d: "Tâches programmées" },
+  { n: "/git", d: "Panneau Git (statut, diff, commit)" },
+  { n: "/preview", d: "Aperçu d'un site local" },
+);
+const _runCommand = runCommand;
+runCommand = async function (cmd, arg) {
+  switch (cmd) {
+    case "/plan": return setMode("plan");
+    case "/rules": return editRules();
+    case "/init": return initRules();
+    case "/compare": return openCompare(arg);
+    case "/parallel": return openParallel(arg);
+    case "/share": return openShare();
+    case "/usage": return openSettings("usage");
+    case "/tasks": return openSettings("tasks");
+    case "/git": toggleRightPanel(true); return setRpTab("git");
+    case "/preview": toggleRightPanel(true); return setRpTab("preview");
+    default: return _runCommand(cmd, arg);
+  }
+};
+
+/* ------------------------------------------------------------------ boot */
+const _init3 = init;
+init = async function () {
+  await _init3();
+  bindRightPanel();
+  $("#cmp-back").onclick = () => closeSettings();
+  $("#cmp-run").onclick = runCompare;
+  $("#cmp-stop").onclick = () => CMP.runId && rpc("compare.stop", { runId: CMP.runId });
+  $("#cmp-text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || !e.shiftKey)) { e.preventDefault(); runCompare(); } });
+  document.addEventListener("click", e => { if (e.target.closest("#btn-mic")) { e.preventDefault(); dictToggle(false); } });
+  if (S.view === "home") { renderTemplates(); renderInstallBanner(); }
+};

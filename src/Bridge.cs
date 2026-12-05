@@ -10,6 +10,8 @@ public sealed class Bridge
     readonly MainForm _form;
     readonly CoreWebView2 _core;
     readonly Agent _agent;
+    readonly Compare _compare;
+    readonly Scheduler _scheduler;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
     public Bridge(MainForm form, CoreWebView2 core)
@@ -19,6 +21,8 @@ public sealed class Bridge
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         _core = core;
         _agent = new Agent(this);
+        _compare = new Compare(this);
+        _scheduler = new Scheduler(this, (sess, text) => { _agent.Send(sess, text, null); return true; });
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
@@ -53,6 +57,20 @@ public sealed class Bridge
     }
 
     static string S(JsonObject p, string k) => p[k]?.ToString() ?? "";
+
+    public static JsonObject TasksJson()
+    {
+        var now = DateTime.Now;
+        var arr = new JsonArray();
+        foreach (var t in Store.Instance.Settings.Tasks)
+        {
+            var o = JsonSerializer.SerializeToNode(t, Store.Json)!.AsObject();
+            var n = Scheduler.Next(t, now);
+            o["next"] = n.HasValue ? new DateTimeOffset(n.Value).ToUnixTimeMilliseconds() : null;
+            arr.Add(o);
+        }
+        return new JsonObject { ["tasks"] = arr };
+    }
 
     Session Sess(JsonObject p) => Store.Instance.GetSession(S(p, "id")) ?? throw new Exception("Session introuvable.");
 
@@ -195,7 +213,8 @@ public sealed class Bridge
                 var name = string.Concat(s.Title.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
                 var path = await OnUi(() =>
                 {
-                    using var d = new SaveFileDialog { FileName = name + ".md", Filter = "Markdown|*.md|Texte|*.txt", Title = "Exporter la conversation" };
+                    var html = S(p, "ext") == "html";
+                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? "Page web|*.html" : "Markdown|*.md|Texte|*.txt", Title = "Exporter la conversation" };
                     return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
                 });
                 if (path == null) return false;
@@ -237,6 +256,171 @@ public sealed class Bridge
                 return true;
             }
 
+            // ---------------- v0.3 ----------------
+            case "stats.usage": return await Task.Run(Features.Stats);
+
+            case "compare.start": return _compare.Start(p["models"] as JsonArray ?? new JsonArray(), S(p, "text"), p["images"] as JsonArray);
+            case "compare.stop": _compare.Stop(S(p, "runId")); return true;
+
+            case "git.status": return await Features.GitStatus(S(p, "cwd"));
+            case "git.diff": return await Features.GitDiff(S(p, "cwd"), p["path"]?.ToString());
+            case "git.commit": return await Features.GitCommit(S(p, "cwd"), S(p, "message"));
+            case "git.branch": return await Features.GitBranch(S(p, "cwd"), S(p, "name"), p["create"]?.GetValue<bool>() == true);
+            case "git.branches": return await Features.GitBranches(S(p, "cwd"));
+            case "git.message":
+            {
+                var model = S(p, "model");
+                if (model == "") model = store.Settings.DefaultModel;
+                return await Features.CommitMessage(S(p, "cwd"), model);
+            }
+            case "git.init":
+            {
+                var cwd = S(p, "cwd");
+                var (c1, o1) = await Features.Git(cwd, "init");
+                if (c1 != 0) throw new Exception(o1.Trim());
+                await Features.Git(cwd, "add", "-A");
+                var (c2, o2) = await Features.Git(cwd, "commit", "-m", "Premier commit");
+                return c2 == 0 ? "Dépôt créé." : o2.Trim();
+            }
+
+            case "parallel.start":
+            {
+                // creates one git worktree + one conversation per model, and sends the same prompt to each
+                var cwd = S(p, "cwd");
+                var text = S(p, "text");
+                if (text.Trim() == "") throw new Exception("Écris la tâche à confier aux agents.");
+                var models = (p["models"] as JsonArray ?? new JsonArray()).Select(m => m!.ToString()).Where(m => m != "").Take(4).ToList();
+                if (models.Count < 2) throw new Exception("Choisis au moins deux agents.");
+                var created = new JsonArray();
+                int i = 0;
+                foreach (var model in models)
+                {
+                    i++;
+                    var wt = await Features.WorktreeCreate(cwd, $"agent{i}-{model}");
+                    var sess = store.CreateSession(wt["path"]!.ToString());
+                    sess.Model = model;
+                    sess.Mode = "agent";
+                    sess.Worktree = wt["path"]!.ToString();
+                    sess.WorktreeBranch = wt["branch"]!.ToString();
+                    sess.WorktreeRoot = wt["root"]!.ToString();
+                    var shortTitle = text.Trim().Replace('\n', ' ');
+                    sess.Title = $"[{i}] " + (shortTitle.Length > 40 ? shortTitle[..40] + "…" : shortTitle);
+                    store.SaveSession(sess);
+                    created.Add(Store.Summary(sess));
+                }
+                foreach (var c in created)
+                {
+                    var sess = store.GetSession(c!["id"]!.ToString())!;
+                    _agent.Send(sess, text, null);
+                }
+                return created;
+            }
+            case "worktree.keep":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Attends la fin de la réponse de cet agent.");
+                var outp = await Features.WorktreeKeep(s);
+                return outp;
+            }
+            case "worktree.discard":
+            {
+                var s = Sess(p);
+                _agent.Stop(s.Id);
+                await Features.WorktreeRemove(s, p["deleteBranch"]?.GetValue<bool>() != false);
+                s.Archived = true;
+                s.Cwd = s.WorktreeRoot;
+                s.Worktree = "";
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                return true;
+            }
+
+            case "rules.get":
+            {
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
+                var r = Features.Rules(cwd);
+                return new JsonObject { ["path"] = r?.path ?? Path.Combine(cwd, "CAMRA.md"), ["exists"] = r != null, ["content"] = r?.text ?? "" };
+            }
+            case "rules.save":
+            {
+                var path = S(p, "path");
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Dossier de projet introuvable.");
+                if (path == "" || !Path.GetFullPath(path).StartsWith(Path.GetFullPath(cwd), StringComparison.OrdinalIgnoreCase)) path = Path.Combine(cwd, "CAMRA.md");
+                await File.WriteAllTextAsync(path, S(p, "content"), new System.Text.UTF8Encoding(false));
+                return path;
+            }
+
+            case "preview.detect": return await Features.DetectServers();
+
+            case "dictation.transcribe":
+            {
+                var b64 = S(p, "wav");
+                var i = b64.IndexOf(',');
+                var bytes = Convert.FromBase64String(i >= 0 ? b64[(i + 1)..] : b64);
+                if (bytes.Length > 25_000_000) throw new Exception("Enregistrement trop long.");
+                var lang = S(p, "lang");
+                if (lang == "") lang = store.Settings.DictationLang != "" ? store.Settings.DictationLang : store.Settings.Language;
+                return await Features.Transcribe(bytes, lang);
+            }
+            case "dictation.engines":
+            {
+                var arr = new JsonArray();
+                try { foreach (var r in System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()) arr.Add(r.Culture.Name); } catch { }
+                return new JsonObject { ["windows"] = arr };
+            }
+
+            case "share.create":
+            {
+                var s = Sess(p);
+                try
+                {
+                    var r = await SiteClient.Share(s.Title, S(p, "markdown"), s.Model, CancellationToken.None);
+                    var url = r?["url"]?.ToString() ?? throw new Exception("Réponse du site invalide.");
+                    return new JsonObject { ["url"] = url };
+                }
+                catch (ApiException ex) when (ex.Status is 404 or 405)
+                {
+                    throw new Exception("Le partage n'est pas encore disponible sur camra.fr. Utilise « Exporter en page web » en attendant.");
+                }
+            }
+            case "clipboard.set":
+                await OnUi(() => { Clipboard.SetText(S(p, "text")); return true; });
+                return true;
+
+            case "tasks.list": return TasksJson();
+            case "tasks.save":
+            {
+                // merge: keep LastRun/LastSession from the backend so a stale UI cannot re-trigger a task
+                var incoming = (p["tasks"] as JsonArray ?? new JsonArray()).Deserialize<List<ScheduledTask>>(Store.Json) ?? new();
+                foreach (var t in incoming)
+                {
+                    var old = store.Settings.Tasks.FirstOrDefault(x => x.Id == t.Id);
+                    if (old != null) { t.LastRun = old.LastRun; t.LastSession = old.LastSession; t.CreatedAt = old.CreatedAt; }
+                }
+                store.Settings.Tasks = incoming;
+                store.SaveSettings();
+                return TasksJson();
+            }
+            case "tasks.run": return _scheduler.Run(S(p, "id"));
+
+            case "install.status": return Installer.Status();
+            case "install.run":
+            {
+                Installer.Install(p["desktop"]?.GetValue<bool>() == true);
+                if (Installer.IsInstalled) return true;
+                // start the installed copy and close this one
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Installer.Exe) { UseShellExecute = true });
+                await OnUi(() => { _form.Quit(); return true; });
+                return true;
+            }
+            case "install.autostart":
+                Installer.SetAutoStart(p["on"]?.GetValue<bool>() == true);
+                store.Settings.AutoStart = Installer.AutoStartEnabled;
+                store.SaveSettings();
+                return Installer.AutoStartEnabled;
+
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
 
@@ -257,7 +441,7 @@ public sealed class Bridge
                 var cwd = p["cwd"]?.ToString();
                 var s = store.CreateSession(cwd);
                 if (p["model"]?.ToString() is { Length: > 0 } m) s.Model = m;
-                if (p["mode"]?.ToString() is "agent" or "chat") s.Mode = p["mode"]!.ToString();
+                if (p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
                 store.SaveSession(s);
                 return Store.Summary(s);
             }
@@ -274,7 +458,7 @@ public sealed class Bridge
                     if (rec.Count > 6) rec.RemoveRange(6, rec.Count - 6);
                     store.SaveSettings();
                 }
-                if (p["mode"] is JsonNode mo && mo.ToString() is "agent" or "chat") s.Mode = mo.ToString();
+                if (p["mode"] is JsonNode mo && mo.ToString() is "agent" or "chat" or "plan") s.Mode = mo.ToString();
                 if (p["effort"] is JsonNode ef) s.Effort = ef.ToString();
                 if (p["cwd"] is JsonNode c)
                 {

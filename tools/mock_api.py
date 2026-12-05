@@ -39,6 +39,15 @@ class H(BaseHTTPRequestHandler):
             b = "<h1>camra.fr (mock)</h1><p>Lien approuve automatiquement.</p>".encode()
             self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             return
+        if self.path.startswith("/search"):  # DuckDuckGo-like html (CAMRA_SEARCH_URL=http://127.0.0.1:8787/search)
+            b = ('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdoc">Exemple de doc</a>'
+                 '<a class="result__snippet">Un extrait de r&eacute;sultat de recherche.</a></div>').encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
+        if self.path.startswith("/s/"):
+            b = "<h1>Conversation partag&eacute;e (mock)</h1>".encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
         if not self._auth():
             return
         if self.path.endswith("/models"):
@@ -55,7 +64,19 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
-        body = json.loads(self.rfile.read(n) or b"{}")
+        raw = self.rfile.read(n)
+        if self.path.endswith("/audio/transcriptions"):
+            if not self._auth():
+                return
+            LOG.append({"transcription_bytes": n, "has_wav": b"RIFF" in raw, "model_whisper": b"whisper-1" in raw})
+            return self._json(200, {"text": "Bonjour, ceci est un test de dictée."})
+        body = json.loads(raw or b"{}")
+        if self.path == "/api/app/share":
+            if not self._auth():
+                return
+            LOG.append({"share": body.get("title"), "chars": len(body.get("markdown") or "")})
+            port = self.server.server_address[1]
+            return self._json(200, {"url": f"http://127.0.0.1:{port}/s/abc123"})
         # --- camra.fr site: desktop app account link ---
         if self.path == "/api/app/link/start":
             code = "dev_" + str(len(LINKS) + 1)
@@ -88,7 +109,15 @@ class H(BaseHTTPRequestHandler):
         users = [m for m in msgs if m.get("role") == "user"]
         first_user = users[-1].get("content") if users and isinstance(users[-1].get("content"), str) else ""
         mcp_tools = [t["function"]["name"] for t in body.get("tools") or [] if t["function"]["name"].startswith("mcp__")]
-        if body.get("tools") and "ECRIS" in first_user and last.get("role") in ("user", "tool") and len(tool_msgs) < 2 + (1 if mcp_tools else 0):
+        web = [t["function"]["name"] for t in body.get("tools") or [] if t["function"]["name"].startswith("web_")]
+        if web and "CHERCHE" in first_user and last.get("role") in ("user", "tool") and len(tool_msgs) < 2:
+            # web_search, then web_fetch on the mock search page
+            port = self.server.server_address[1]
+            call = ({"name": "web_search", "arguments": json.dumps({"query": "closures javascript"})} if last.get("role") == "user"
+                    else {"name": "web_fetch", "arguments": json.dumps({"url": f"http://127.0.0.1:{port}/s/abc123"})})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_web%d" % len(tool_msgs), "type": "function", "function": call}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        elif body.get("tools") and "ECRIS" in first_user and last.get("role") in ("user", "tool") and len(tool_msgs) < 2 + (1 if mcp_tools else 0):
             # write a file, then edit it, then (if an MCP tool exists) call it — tests changes/undo and MCP routing
             step = 0 if last.get("role") == "user" else len([m for m in msgs[msgs.index(users[-1]):] if m.get("role") == "tool"])
             if step == 0:

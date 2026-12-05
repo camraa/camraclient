@@ -760,9 +760,11 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell" }[n] || n);
+const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return a.command || "";
+  if (n === "web_search") return a.query || "";
+  if (n === "web_fetch") return a.url || "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
   return a.path || ".";
 }

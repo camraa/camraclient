@@ -88,7 +88,20 @@ public sealed class Agent(Bridge bridge)
             sb.Append("Lis avant de modifier, fais des changements ciblés, vérifie ton travail (build, tests) quand c'est pertinent, ");
             sb.Append("et termine par un court résumé de ce que tu as fait. N'exécute pas d'action destructive sans l'accord explicite de l'utilisateur.\n");
         }
+        else if (s.Mode == "plan")
+        {
+            sb.Append($"Mode PLAN. Dossier du projet : {(string.IsNullOrEmpty(s.Cwd) ? "(aucun)" : s.Cwd)}.\n");
+            sb.Append("Tu peux seulement lire, lister et chercher (aucune modification, aucune commande). Explore ce qu'il faut, ");
+            sb.Append("puis rédige un plan d'action numéroté, concret et vérifiable : fichiers à modifier, changements prévus, commandes de vérification, risques. ");
+            sb.Append("Termine par une question si un choix revient à l'utilisateur. N'exécute rien : l'utilisateur validera le plan, puis le fera exécuter en mode Agent.\n");
+        }
         else sb.Append("Mode CHAT : conversation simple, sans accès aux fichiers.\n");
+        if (s.Mode is "agent" or "plan" && st.WebTools)
+            sb.Append("Tu peux chercher sur le web (web_search) et lire des pages (web_fetch) quand une information récente ou une documentation est utile. Cite les URL utilisées.\n");
+        if (s.Mode is "agent" or "plan" && Features.Rules(s.Cwd) is var (rulesPath, rules))
+            sb.Append($"\nRègles du projet ({Path.GetFileName(rulesPath)}) — à respecter :\n").Append(rules.Trim()).Append('\n');
+        if (s.Worktree != "")
+            sb.Append($"\nTu travailles dans une copie de travail git isolée (branche {s.WorktreeBranch}). D'autres agents travaillent en parallèle sur la même tâche ; l'utilisateur gardera la meilleure version.\n");
         if (!string.IsNullOrWhiteSpace(st.CustomInstructions))
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         if (!string.IsNullOrEmpty(s.Summary))
@@ -127,8 +140,8 @@ public sealed class Agent(Bridge bridge)
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
         if (tools)
         {
-            var defs = Tools.Definitions();
-            foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
+            var defs = Tools.Definitions(s.Mode);
+            if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             p["tools"] = defs;
         }
         if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
@@ -148,7 +161,7 @@ public sealed class Agent(Bridge bridge)
             await MaybeCompact(s, cts.Token, false);
             for (int step = 0; step < 60; step++)
             {
-                var useTools = s.Mode == "agent";
+                var useTools = s.Mode is "agent" or "plan";
                 ChatResult r;
                 try
                 {
@@ -196,7 +209,7 @@ public sealed class Agent(Bridge bridge)
                     else
                     {
                         var allowed = true;
-                        if ((Tools.NeedsApproval.Contains(tc.Name) || tc.Name.StartsWith("mcp__")) && !Store.Instance.Settings.AutoAccept && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))
+                        if (Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && !Store.Instance.Settings.AutoAccept && !s.AutoApprove && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                             _approvals[s.Id + ":" + tc.Id] = tcs;

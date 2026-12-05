@@ -48,6 +48,23 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.3
+
+- **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par l'API CAMRA (`/v1/audio/transcriptions`, modèle `whisper-1` par défaut), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Réglages → Dictée vocale (moteur, modèle, langue, envoi automatique, test du micro).
+- **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
+- **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
+- **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
+- **Agents en parallèle** (`/parallel`) : plusieurs agents sur la même tâche, chacun dans sa copie du projet (git worktree + branche) ; **« Garder cette version »** fusionne le meilleur résultat et supprime les autres copies.
+- **Panneau Git** : statut, diff par fichier, message de commit généré par l'IA, commit, branches, initialisation du dépôt.
+- **Aperçu web** : navigateur intégré pour un site local (détection des serveurs de dev sur les ports courants).
+- **Outils web pour l'agent** : `web_search` et `web_fetch` (désactivables, autorisation optionnelle).
+- **Consommation** : graphique sur 30 jours, détail par modèle et par conversation, estimation des jours restants avec le solde actuel.
+- **Recharge depuis l'app** : après « Acheter des tokens », l'app surveille le solde et confirme dès que le paiement est arrivé.
+- **Tâches programmées** : prompts lancés tous les jours, en semaine ou toutes les N heures (CAMRA doit être ouvert ; option « Lancer au démarrage de Windows »).
+- **Partager une conversation** : lien public sur camra.fr, ou export en page web autonome / Markdown.
+- **Modèles de demandes** sur l'écran d'accueil.
+- **Installation** : bandeau « Installer CAMRA » (dans `%LOCALAPPDATA%\Programs\CAMRA`, sans droits admin), raccourci menu Démarrer (+ Bureau en option), désinstallation depuis Paramètres Windows → Applications, une seule instance à la fois.
+
 ## Données locales
 
 `%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée), `sessions\*.json` (une conversation par fichier) et `changes\` (copies des fichiers avant modification par l'agent, pour pouvoir annuler).
@@ -73,6 +90,8 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
+`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/v1/audio/transcriptions` et `/api/app/share`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 
 ## Architecture
@@ -86,6 +105,8 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Changes.cs` | Copies avant modification, diff et annulation des changements de l'agent |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
+| `src/Features.cs` | Statistiques, git et worktrees, règles du projet, outils web, dictée (API + Windows) |
+| `src/Extras.cs` | Comparaison de modèles, tâches programmées, installation/désinstallation, instance unique |
 | `src/Updater.cs` | Mise à jour automatique depuis GitHub |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |

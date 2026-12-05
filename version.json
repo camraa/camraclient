@@ -1,7 +1,7 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "url": "https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe",
-  "sha256": "92008b6cdc33cef55602f657d56f0750238ef19bda60082bf2f79c1cdf683863",
-  "notes": "v0.2 : barre de menus, skills, MCP, terminal, panneau des modifications (annulation), disposition Inbox, autocomplétion @ et $, configuration Claude Code/Codex, 8 langues, export Markdown, zone de notification, mises à jour automatiques. Corrige la perte des réglages au redémarrage.",
+  "sha256": "ac79b75383129c661b154fd514297369af5397564e1ce92eaca94a80e119d60d",
+  "notes": "v0.3 : dictée vocale, mode Plan, CAMRA.md, comparer des modèles, agents en parallèle (git worktrees), panneau Git, aperçu web, outils web, consommation, recharge, tâches programmées, partage, modèles de demandes, installation.",
   "date": "2026-12-05"
 }

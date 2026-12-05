@@ -29,6 +29,29 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
+
+    /// <summary>Tool definitions for a mode: agent = all, plan = read-only (+ web).</summary>
+    public static JsonArray Definitions(string mode)
+    {
+        var all = Definitions();
+        if (Store.Instance.Settings.WebTools)
+        {
+            all.Add(Fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets.",
+                new JsonObject { ["query"] = P("string", "Search query") }, "query"));
+            all.Add(Fn("web_fetch", "Download a web page (http/https) and return its readable text.",
+                new JsonObject { ["url"] = P("string", "Absolute URL") }, "url"));
+        }
+        if (mode != "plan") return all;
+        var ro = new JsonArray();
+        foreach (var d in all.ToList()) if (ReadOnly.Contains(d!["function"]!["name"]!.ToString())) { all.Remove(d); ro.Add(d); }
+        return ro;
+    }
+
+    public static bool RequiresApproval(string name) =>
+        NeedsApproval.Contains(name) || name.StartsWith("mcp__") ||
+        (name is "web_search" or "web_fetch" && Store.Instance.Settings.WebApproval);
+
     public static JsonArray Definitions() => new(
         Fn("list_dir", "List files and folders in a directory (relative to the project folder).",
             new JsonObject { ["path"] = P("string", "Directory path. Default: project folder.") }),
@@ -81,6 +104,8 @@ public static class Tools
         "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
+        "web_search" => Arg(args, "query"),
+        "web_fetch" => Arg(args, "url"),
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -91,7 +116,11 @@ public static class Tools
         var cwd = s.Cwd;
         try
         {
+            if (s.Mode == "plan" && !ReadOnly.Contains(name))
+                return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
+            if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
+            if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (name is "write_file" or "edit_file") Changes.Record(s, Resolve(cwd, Arg(args, "path")), name);
             return name switch
             {

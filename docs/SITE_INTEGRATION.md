@@ -70,5 +70,32 @@ Ajouter une entrée **« App de bureau »** en tête de liste (le document initi
 
 Ajouter aussi un bouton « Télécharger l'app de bureau » sur la page d'accueil (section Comment ça marche ou CTA final) et dans le footer (Ressources).
 
-## 4. Rien d'autre n'est requis
-L'app lit le solde via `GET https://api.camra.fr/v1/account` et les modèles via `GET /v1/models` avec la clé du client ; elle n'utilise pas d'autre route du site.
+### Retour après paiement (v0.3)
+Quand l'app ouvre `/panel?tab=subscriptions` ou `/panel?tab=wallet`, elle ajoute `&from=app` et surveille le solde (`GET /v1/account` toutes les 15 s pendant 15 min, et au retour dans la fenêtre). Dès que le solde augmente, l'app affiche « Solde rechargé ✓ ». Côté site, **il suffit que le solde de `/v1/account` soit crédité dès la confirmation du paiement**. Optionnel : si `from=app`, la page de succès peut afficher « Tu peux retourner dans l'app CAMRA ».
+
+## 4. Partage de conversation (v0.3) — `POST /api/app/share`
+
+Bouton « Partager » de l'app. Authentifié par la clé API du client :
+
+```
+POST https://camra.fr/api/app/share
+Authorization: Bearer <clé API camra du client>
+Content-Type: application/json
+
+{ "title": "Titre de la conversation", "model": "gpt-6.2-astra", "markdown": "# Titre\n\n**Toi :** …\n\n**GPT-6.2 Astra :** …" }
+```
+
+Réponse `200` : `{ "url": "https://camra.fr/s/<id>" }`.
+
+À faire côté site :
+- vérifier la clé (même table que l'API), lier le partage au compte ; limiter la taille (`markdown` ≤ 1 Mo) et le débit (ex. 30 partages / heure / compte) ;
+- stocker `title`, `model`, `markdown`, date ; id aléatoire non devinable (≥ 10 caractères) ;
+- page publique `GET /s/<id>` : rendu Markdown **assaini** (pas de HTML brut ni de scripts), `noindex`, titre, modèle, date, CTA « Essayer CAMRA » ;
+- dans le panel : liste « Mes partages » avec bouton Supprimer (→ 404 ensuite).
+
+Tant que la route renvoie 404/405, l'app affiche « Le partage n'est pas encore disponible » et propose l'export en page web.
+
+## 5. API utilisée par l'app
+- `GET /v1/account` (solde) et `GET /v1/models` avec la clé du client.
+- `POST /v1/audio/transcriptions` (v0.3, dictée vocale) : format OpenAI multipart — `file` (WAV 16 kHz mono), `model` (`whisper-1` par défaut, modifiable dans l'app), `language`, `response_format=json` → `{ "text": "…" }`. À router vers un modèle de transcription en amont et facturer selon la durée. Si la route n'existe pas, l'app utilise la reconnaissance vocale de Windows.
+- Recherche web de l'agent : faite directement par l'app (DuckDuckGo), rien côté site.

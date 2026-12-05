@@ -8,13 +8,21 @@ namespace CamraClient;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Contains("--uninstall"))
+        {
+            Installer.Uninstall(args.Contains("--quiet"));
+            return;
+        }
+        if (!SingleInstance.Acquire()) return; // the running window was brought to the front
         Updater.CleanupOld();
-        Application.Run(new MainForm());
+        var form = new MainForm(args.Contains("--hidden"));
+        SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));
+        Application.Run(form);
     }
 }
 
@@ -24,8 +32,11 @@ public sealed class MainForm : Form
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
     Bridge? _bridge;
 
-    public MainForm()
+    readonly bool _startHidden;
+
+    public MainForm(bool startHidden = false)
     {
+        _startHidden = startHidden;
         Text = "CAMRA";
         BackColor = Color.FromArgb(11, 10, 16);
         MinimumSize = new Size(900, 600);
@@ -200,10 +211,21 @@ public sealed class MainForm : Form
                 OpenExternal(a.Uri);
             }
         };
+        core.PermissionRequested += (_, a) =>
+        {
+            // microphone for dictation, clipboard for paste; only for the app's own pages
+            if (a.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase) &&
+                a.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead)
+            {
+                a.State = CoreWebView2PermissionState.Allow;
+                a.SavesInProfile = true;
+            }
+        };
         _bridge = new Bridge(this, core);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
         core.Navigate(Origin + "index.html");
+        if (_startHidden) BeginInvoke(Hide);
     }
 
     static void OpenExternal(string uri)

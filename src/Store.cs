@@ -61,6 +61,36 @@ public sealed class Settings
     public long LowBalanceAlert { get; set; } = 100000;
     public bool AutoUpdate { get; set; } = true;
     public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)
+
+    // ---- v0.3 ----
+    public List<ScheduledTask> Tasks { get; set; } = new();
+    public string DictationEngine { get; set; } = "auto";   // auto | api | windows
+    public string TranscribeModel { get; set; } = "whisper-1";
+    public string DictationLang { get; set; } = "";         // "" = interface language
+    public bool WebTools { get; set; } = true;
+    public bool WebApproval { get; set; }
+    public bool AutoStart { get; set; }
+    public bool InstallDismissed { get; set; }
+    public string PreviewUrl { get; set; } = "http://localhost:3000";
+    public bool HideTemplates { get; set; }
+}
+
+public sealed class ScheduledTask
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string Name { get; set; } = "";
+    public string Prompt { get; set; } = "";
+    public string Cwd { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string Mode { get; set; } = "agent";
+    public string Kind { get; set; } = "daily";   // daily | weekdays | interval
+    public string Time { get; set; } = "08:00";
+    public int EveryHours { get; set; } = 4;
+    public bool Enabled { get; set; } = true;
+    public bool AutoApprove { get; set; }
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long LastRun { get; set; }
+    public string LastSession { get; set; } = "";
 }
 
 public sealed class Skill
@@ -101,6 +131,11 @@ public sealed class Session
     public int PrepUpTo { get; set; }
     public int PrepBase { get; set; } = -1;
     public bool Unread { get; set; }
+    public string Worktree { get; set; } = "";         // parallel agents: worktree path
+    public string WorktreeBranch { get; set; } = "";
+    public string WorktreeRoot { get; set; } = "";     // original repository
+    public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
+    public string TaskId { get; set; } = "";
     public JsonArray Messages { get; set; } = new();
 }
 
@@ -256,5 +291,9 @@ public sealed class Store
         ["messageCount"] = s.Messages.Count,
         ["unread"] = s.Unread,
         ["balanceUsed"] = s.BalanceUsed,
+        ["worktree"] = s.Worktree,
+        ["worktreeBranch"] = s.WorktreeBranch,
+        ["worktreeRoot"] = s.WorktreeRoot,
+        ["taskId"] = s.TaskId,
     };
 }
