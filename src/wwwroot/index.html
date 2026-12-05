@@ -18,6 +18,8 @@
   <button class="icon-btn" id="btn-newtab" title="Nouvelle conversation (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
   <div class="spacer"></div>
   <button class="balance-pill" id="balance-pill" title="Solde du compte"><span class="dot"></span><span id="balance-text">—</span></button>
+  <button class="icon-btn" id="btn-skills" title="Skills et extensions"><svg viewBox="0 0 24 24"><path d="M5 4h6v6H5zM13 4h6v6h-6zM5 14h6v6H5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M16 14v6M13 17h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+  <button class="icon-btn" id="btn-panels" title="Panneaux"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.7"/></svg></button>
   <button class="icon-btn" id="btn-models" title="Modèles"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="17.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>
   <button class="icon-btn" id="btn-account" title="Compte"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
   <button class="icon-btn" id="btn-settings" title="Réglages (Ctrl+,)"><svg viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
@@ -53,6 +55,18 @@
       <div id="chat-composer-slot"></div>
     </section>
 
+    <!-- Extensions / skills -->
+    <section id="extensions" class="view hidden">
+      <div class="ext-tabs" id="ext-tabs">
+        <button data-tab="skills" class="active">Skills</button>
+        <button data-tab="tools">Outils</button>
+        <button data-tab="mcp">Serveurs MCP</button>
+        <span class="spacer"></span>
+        <button class="back" id="ext-back">✕</button>
+      </div>
+      <div class="ext-body" id="ext-body"></div>
+    </section>
+
     <!-- Settings -->
     <section id="settings" class="view hidden">
       <nav class="set-nav">
@@ -61,27 +75,64 @@
         <div class="set-links">
           <button data-page="preferences" class="active">Préférences</button>
           <button data-page="appearance">Apparence</button>
-          <button data-page="account">Compte &amp; clé API</button>
-          <button data-page="models">Modèles</button>
-          <button data-page="context">Contexte</button>
+          <button data-page="notifications">Notifications</button>
           <button data-page="shortcuts">Raccourcis</button>
+          <div class="set-sep"></div>
+          <button data-page="account">Fournisseurs &amp; compte</button>
+          <button data-page="models">Modèles</button>
+          <button data-page="extensions">Extensions</button>
+          <button data-page="projects">Projets</button>
+          <button data-page="server">Serveur</button>
+          <button data-page="context">Contexte</button>
+          <div class="set-sep"></div>
           <button data-page="about">À propos</button>
         </div>
       </nav>
       <div class="set-body" id="set-body"></div>
     </section>
   </main>
+  <aside id="rightpanel" class="hidden">
+    <div class="rp-head"><b id="rp-title">Fichiers &amp; modifications</b><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
+    <div class="rp-body" id="rp-body"></div>
+  </aside>
 </div>
+
+<div id="terminal" class="hidden">
+  <div class="term-head">
+    <span class="term-cwd" id="term-cwd"></span>
+    <span class="spacer"></span>
+    <button class="btn sm" id="term-cd">Changer de dossier</button>
+    <button class="btn sm" id="term-wt">Ouvrir Windows Terminal</button>
+    <button class="btn sm" id="term-clear">Effacer</button>
+    <button class="icon-btn sm" id="term-close" title="Fermer">✕</button>
+  </div>
+  <pre class="term-out" id="term-out"></pre>
+  <div class="term-in"><span>PS&gt;</span><input id="term-input" spellcheck="false" autocomplete="off" placeholder="Commande PowerShell"></div>
+</div>
+
+<footer id="statusbar">
+  <button class="sb-btn" id="sb-terminal">&gt;_ Terminal <span class="chev">⌃</span></button>
+  <span class="sb-item" id="sb-sessions"></span>
+  <button class="sb-btn hidden" id="sb-activity"></button>
+  <span class="spacer"></span>
+  <button class="sb-btn hidden" id="sb-update"></button>
+  <span class="sb-item" id="sb-cost"></span>
+  <span class="sb-item" id="sb-ctx"></span>
+  <button class="sb-btn" id="sb-model"><span class="dot"></span><span id="sb-model-name"></span></button>
+</footer>
 
 <!-- Composer template (moved between home and chat) -->
 <template id="tpl-composer">
   <div class="composer" id="composer">
+    <div class="activity" id="activity"></div>
     <div class="attachments" id="attachments"></div>
     <div class="cmd-pop hidden" id="cmd-pop"></div>
-    <textarea id="input" rows="1" placeholder="Demande n'importe quoi, / pour les commandes, ! pour le shell" spellcheck="true"></textarea>
+    <div class="mention-pop hidden" id="mention-pop"></div>
+    <textarea id="input" rows="1" placeholder="Demande n'importe quoi, / commandes, @ fichiers, $ skills, ! shell" spellcheck="true"></textarea>
     <div class="composer-bar">
       <button class="icon-btn sm" id="btn-plus" title="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <button class="pick" id="pick-model"><span id="pick-model-label">Modèle</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+      <button class="pick" id="pick-effort" title="Effort de raisonnement"><span id="pick-effort-label">Par défaut</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
       <button class="pick" id="pick-mode"><span id="pick-mode-label">Agent</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
       <div class="spacer"></div>
       <span class="ctx-meter" id="ctx-meter" title="Contexte utilisé"></span>
@@ -97,6 +148,8 @@
 
 <script src="md.js"></script>
 <script src="models.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
+<script src="app2.js"></script>
 </body>
 </html>

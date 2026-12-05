@@ -86,10 +86,13 @@ public static class Tools
 
     static string Trunc(string s) => s.Length <= MaxOutput ? s : s[..MaxOutput] + $"\n… [tronqué, {s.Length - MaxOutput} caractères de plus]";
 
-    public static async Task<string> Execute(string name, JsonNode? args, string cwd, CancellationToken ct)
+    public static async Task<string> Execute(string name, JsonNode? args, Session s, CancellationToken ct)
     {
+        var cwd = s.Cwd;
         try
         {
+            if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
+            if (name is "write_file" or "edit_file") Changes.Record(s, Resolve(cwd, Arg(args, "path")), name);
             return name switch
             {
                 "list_dir" => ListDir(Resolve(cwd, Arg(args, "path"))),
@@ -97,7 +100,7 @@ public static class Tools
                 "write_file" => WriteFile(Resolve(cwd, Arg(args, "path")), Arg(args, "content")),
                 "edit_file" => EditFile(Resolve(cwd, Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
                 "search" => Search(Resolve(cwd, Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob")),
-                "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct),
+                "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct, s.Id, "agent"),
                 _ => $"Erreur : outil inconnu « {name} »."
             };
         }
@@ -189,6 +192,50 @@ public static class Tools
         }
     }
 
+    /// <summary>Project files for @-mention autocomplete (relative paths, fuzzy-ranked).</summary>
+    public static JsonArray ListFiles(string cwd, string query, int limit = 40)
+    {
+        var res = new JsonArray();
+        if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) return res;
+        query = query.Replace('\\', '/').ToLowerInvariant();
+        var scored = new List<(int score, string rel)>();
+        int seen = 0;
+        foreach (var f in Walk(cwd, "*"))
+        {
+            if (++seen > 20000) break;
+            var rel = Path.GetRelativePath(cwd, f).Replace('\\', '/');
+            var low = rel.ToLowerInvariant();
+            int score;
+            if (query == "") score = 1000 - rel.Count(c => c == '/') * 100 - rel.Length;
+            else
+            {
+                var name = Path.GetFileName(low);
+                if (name.StartsWith(query)) score = 3000 - rel.Length;
+                else if (name.Contains(query)) score = 2000 - rel.Length;
+                else if (low.Contains(query)) score = 1000 - rel.Length;
+                else
+                {
+                    int qi = 0;
+                    foreach (var ch in low) if (qi < query.Length && ch == query[qi]) qi++;
+                    if (qi < query.Length) continue;
+                    score = 100 - rel.Length;
+                }
+            }
+            scored.Add((score, rel));
+        }
+        foreach (var (_, rel) in scored.OrderByDescending(x => x.score).Take(limit)) res.Add(rel);
+        return res;
+    }
+
+    public static string ReadForMention(string cwd, string rel)
+    {
+        var path = Resolve(cwd, rel);
+        if (!File.Exists(path)) return "";
+        var fi = new FileInfo(path);
+        if (fi.Length > 300_000) return $"(fichier trop gros pour être joint : {fi.Length} octets)";
+        return File.ReadAllText(path);
+    }
+
     static string? _shell;
     static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
 
@@ -201,7 +248,24 @@ public static class Tools
         return null;
     }
 
-    public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct)
+    // ---- running process registry (background activity) ----
+    public sealed record ProcInfo(string Id, string Command, string Cwd, string? SessionId, string Source, long Start, Process P);
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProcInfo> Procs = new();
+    public static Action<string, JsonObject>? OnProc;
+
+    public static JsonArray ProcList() => new(Procs.Values.OrderBy(p => p.Start).Select(p => (JsonNode)new JsonObject
+    {
+        ["id"] = p.Id, ["command"] = p.Command, ["cwd"] = p.Cwd, ["sessionId"] = p.SessionId, ["source"] = p.Source, ["start"] = p.Start,
+    }).ToArray());
+
+    public static bool Kill(string id)
+    {
+        if (!Procs.TryGetValue(id, out var p)) return false;
+        try { p.P.Kill(true); } catch { }
+        return true;
+    }
+
+    public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId = null, string source = "shell")
     {
         if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var psi = new ProcessStartInfo(Shell)
@@ -224,19 +288,30 @@ public static class Tools
         p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
         p.Start();
-        p.StandardInput.Close();
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
-        try { await p.WaitForExitAsync(cts.Token); }
-        catch (OperationCanceledException)
+        var info = new ProcInfo(Guid.NewGuid().ToString("N")[..8], command, cwd, sessionId, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), p);
+        Procs[info.Id] = info;
+        OnProc?.Invoke("proc.start", new JsonObject { ["id"] = info.Id, ["command"] = command, ["sessionId"] = sessionId, ["source"] = source, ["start"] = info.Start });
+        try
         {
-            try { p.Kill(true); } catch { }
-            if (ct.IsCancellationRequested) throw;
-            lock (output) return Trunc(output + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+            p.StandardInput.Close();
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+            try { await p.WaitForExitAsync(cts.Token); }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(true); } catch { }
+                if (ct.IsCancellationRequested) throw;
+                lock (output) return Trunc(output + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+            }
+            p.WaitForExit();
         }
-        p.WaitForExit();
+        finally
+        {
+            Procs.TryRemove(info.Id, out _);
+            OnProc?.Invoke("proc.end", new JsonObject { ["id"] = info.Id });
+        }
         string text;
         lock (output) text = output.ToString();
         return Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {p.ExitCode}]");

@@ -42,7 +42,9 @@
 
   function normalize(list) {
     const ids = (list || []).map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean);
-    return [...new Set(ids)].filter(id => family(id) !== "Autres" || id in RATES) // unknown upstream-internal ids are hidden.map(id => ({ id, name: pretty(id), family: family(id), rate: RATES[id] }));
+    // unknown upstream-internal ids are hidden
+    return [...new Set(ids)].filter(id => family(id) !== "Autres" || id in RATES)
+      .map(id => ({ id, name: pretty(id), family: family(id), rate: RATES[id] }));
   }
 
   const FALLBACK = Object.keys(RATES);

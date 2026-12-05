@@ -567,18 +567,43 @@ function placeMenu(m, x, y, dir) {
   if (top + r.height > innerHeight - 8) top = innerHeight - r.height - 8;
   m.style.left = Math.max(8, left) + "px"; m.style.top = Math.max(8, top) + "px";
 }
+let menuSeq = 0;
+function showSubMenu(x, y, items, parent) {
+  const m = buildMenu(items);
+  m.classList.add("sub");
+  m.dataset.parent = parent.dataset.id;
+  $("#menus").append(m);
+  const r = m.getBoundingClientRect();
+  if (x + r.width > innerWidth - 8) x = parent.getBoundingClientRect().left - r.width - 2;
+  m.style.left = Math.max(8, x) + "px";
+  m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+}
 function showMenu(x, y, items, dir) {
   closeMenus();
-  const m = h("div", { class: "menu" });
+  placeMenu(buildMenu(items), x, y, dir);
+}
+function buildMenu(items) {
+  const m = h("div", { class: "menu", "data-id": String(++menuSeq) });
   for (const it of items) {
     if (it === "-") { m.append(h("div", { class: "sep" })); continue; }
     if (it.header) { m.append(h("div", { class: "mh" }, it.header)); continue; }
-    m.append(h("button", {
+    const btn = h("button", {
       class: "mi", disabled: it.disabled, style: it.danger ? "color:var(--err)" : (it.disabled ? "opacity:.4" : null),
-      onclick: () => { closeMenus(); it.run && it.run(); }
-    }, it.check != null ? h("span", { style: "width:14px;color:var(--accent)" }, it.check ? "✓" : "") : null, it.label, it.key ? h("span", { class: "k" }, it.key) : null));
+      onclick: () => { if (it.sub) return; closeMenus(); it.run && it.run(); }
+    }, it.check != null ? h("span", { style: "width:14px;color:var(--accent)" }, it.check ? "✓" : "") : null, it.label,
+      it.key ? h("span", { class: "k" }, it.key) : null, it.sub ? h("span", { class: "chev" }, "›") : null);
+    if (it.sub) {
+      const open = () => {
+        $$(".menu.sub").forEach(x => { if (x.dataset.parent === m.dataset.id) x.remove(); });
+        const r = btn.getBoundingClientRect();
+        showSubMenu(r.right + 2, r.top - 6, it.sub, m);
+      };
+      btn.addEventListener("mouseenter", open);
+      btn.addEventListener("click", open);
+    } else btn.addEventListener("mouseenter", () => $$(".menu.sub").forEach(x => { if (x.dataset.parent === m.dataset.id) x.remove(); }));
+    m.append(btn);
   }
-  placeMenu(m, x, y, dir);
+  return m;
 }
 
 function openModelMenu(anchor) {
@@ -714,7 +739,7 @@ function appendMessage(m, index, animate = true) {
       if (m.content && !(m.tool_calls || []).length) {
         el.append(h("div", { class: "meta" },
           h("span", {}, Models.pretty(m.model || "")),
-          m.usage ? h("span", {}, `${fmtNum(m.usage.prompt)} → ${fmtNum(m.usage.completion)} tokens`) : null,
+          m.usage ? h("span", {}, `${fmtNum(m.usage.prompt)} → ${fmtNum(m.usage.completion)} tokens` + (Models.RATES[m.model] ? ` · ≈ ${fmtNum((m.usage.prompt + m.usage.completion) * Models.RATES[m.model])} du solde` : "")) : null,
           h("button", { onclick: () => { navigator.clipboard.writeText(m.content); toast("Copié", "ok"); } }, "Copier")));
       }
     }
@@ -992,154 +1017,7 @@ const sw = (on, fn) => { const b = h("button", { class: "switch" + (on ? " on" :
 const row = (title, sub, control) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), sub ? h("span", {}, sub) : null), control);
 const sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of opts) s.append(h("option", { value: v, selected: v === value }, l)); s.onchange = () => fn(s.value); return s; };
 
-function renderSettings() {
-  const body = $("#set-body");
-  body.innerHTML = "";
-  const st = S.settings;
-  const page = h("div", { class: "set-page" });
-  body.append(page);
-  const models = (S.models.length ? S.models : Models.normalize(Models.FALLBACK));
-  const modelOpts = models.map(m => [m.id, `${m.name} (${m.family})`]);
-
-  if (setPage === "preferences") {
-    const layouts = h("div", { class: "layouts" });
-    for (const [v, l] of [["top", "Onglets en haut"], ["side", "Onglets + historique"]]) {
-      const b = h("button", { class: "layout-opt" + (st.layout === v ? " sel" : "") }, h("div", { class: "pv", html: v === "top"
-        ? '<div style="position:absolute;left:8px;top:8px;display:flex;gap:4px"><i style="width:18px;height:5px;background:var(--accent);border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:20px;right:20px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>'
-        : '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:26px;display:flex;flex-direction:column;gap:4px"><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:44px;right:10px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>' }), h("div", { class: "l" }, l));
-      b.onclick = () => { saveSettings({ layout: v }); $("#sidebar").classList.toggle("hidden", v !== "side"); renderSidebar(); renderSettings(); };
-      layouts.append(b);
-    }
-    page.append(h("h2", {}, "Préférences"), h("p", { class: "sub" }, "Disposition, valeurs par défaut et comportement des conversations"),
-      h("h4", {}, "Général"),
-      h("div", { class: "card" },
-        row("Disposition", "Comment passer d'une conversation à l'autre", layouts),
-        row("Accepter automatiquement les permissions", "L'agent écrit des fichiers et lance des commandes sans demander. À activer seulement si tu fais confiance au modèle.", sw(st.autoAccept, v => saveSettings({ autoAccept: v }))),
-        row("Correcteur orthographique", "Souligne les fautes pendant la saisie", sw(st.spellCheck, v => saveSettings({ spellCheck: v }))),
-        row("Notification de fin", "Fait clignoter la fenêtre quand une réponse se termine en arrière-plan", sw(st.notifyOnDone, v => saveSettings({ notifyOnDone: v })))),
-      h("h4", {}, "Nouvelles conversations"),
-      h("div", { class: "card" },
-        row("Modèle", "Utilisé pour toute nouvelle conversation", sel(st.defaultModel, modelOpts, v => { S.draft.model = v; saveSettings({ defaultModel: v }); updateComposer(); })),
-        row("Mode", "Agent : accès aux fichiers et au shell. Chat : discussion simple.", sel(st.defaultMode, [["agent", "Agent"], ["chat", "Chat"]], v => { S.draft.mode = v; saveSettings({ defaultMode: v }); })),
-        row("Effort de raisonnement", "Pour les modèles qui le prennent en charge", sel(st.effort || "default", [["default", "Par défaut"], ["low", "Rapide"], ["medium", "Équilibré"], ["high", "Approfondi"]], v => { S.draft.effort = v; saveSettings({ effort: v }); })),
-        h("div", { class: "row col" }, h("div", { class: "lbl" }, h("b", {}, "Instructions personnalisées"), h("span", {}, "Ajoutées au prompt système de chaque conversation.")),
-          (() => { const t = h("textarea", { placeholder: "Ex. : Réponds en français, sois concis, utilise TypeScript…" }); t.value = st.customInstructions || ""; t.onchange = () => saveSettings({ customInstructions: t.value }); return t; })())),
-      h("h4", {}, "Fil de discussion"),
-      h("div", { class: "card" },
-        row("Largeur du fil", "Plus étroit = plus facile à lire", sel(st.timelineWidth, [["narrow", "Étroit"], ["comfortable", "Confortable"], ["wide", "Large"]], v => saveSettings({ timelineWidth: v }))),
-        row("Replier les longs messages", "Replie tes messages de plus de 12 lignes derrière « Lire la suite »", sw(st.collapseLong, v => saveSettings({ collapseLong: v })))));
-  }
-
-  if (setPage === "appearance") {
-    const sws = h("div", { class: "swatches" });
-    for (const c of ["#8b5cf6", "#22d3ee", "#f5a524", "#34d399", "#f472b6", "#60a5fa", "#f87171"]) {
-      const b = h("button", { class: "swatch" + (st.accent === c ? " sel" : ""), style: `background:${c}` });
-      b.onclick = () => { saveSettings({ accent: c }); renderSettings(); };
-      sws.append(b);
-    }
-    page.append(h("h2", {}, "Apparence"), h("p", { class: "sub" }, "Couleurs et fond animé"),
-      h("div", { class: "card" },
-        row("Couleur d'accent", null, sws),
-        row("Fond animé", "Affiché derrière l'écran d'accueil", sel(st.background, [["grid", "Grille lumineuse"], ["particles", "Constellation"], ["none", "Aucun"]], v => saveSettings({ background: v })))));
-  }
-
-  if (setPage === "account") {
-    const linked = st.linkedName || st.linkedKeyName;
-    const linkCard = h("div", { class: "card" },
-      row(linked ? `Connecté${st.linkedName ? " : " + st.linkedName : ""}` : "Compte camra.fr",
-        linked ? `Clé utilisée : ${st.linkedKeyName || st.keyMasked}. Délier supprime la clé de ce PC.` : "Connecte-toi avec ton compte camra.fr : la clé API est récupérée automatiquement.",
-        h("div", { style: "display:flex;gap:8px" },
-          st.linkedAvatar ? h("img", { src: st.linkedAvatar, class: "avatar" }) : null,
-          linked
-            ? h("button", { class: "btn danger", onclick: async () => { if (await confirmDialog("Délier ce PC ?", "La clé API sera supprimée de cet ordinateur. Elle reste active sur ton compte.", "Délier")) { S.settings = await rpc("link.unlink"); refreshAccount(); renderSettings(); } } }, "Délier")
-            : h("button", { class: "btn primary", onclick: startLink }, "Se connecter avec camra.fr"))),
-      row("Espace client", "Acheter des tokens, gérer tes clés, voir ta consommation", h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end" },
-        h("button", { class: "btn", onclick: () => site("packs") }, "Acheter des tokens ↗"),
-        h("button", { class: "btn", onclick: () => site("keys") }, "Mes clés ↗"),
-        h("button", { class: "btn", onclick: () => site("logs") }, "Consommation ↗"))));
-    const keyIn = h("input", { type: "password", id: "key-input", placeholder: st.hasKey ? `Clé enregistrée : ${st.keyMasked}` : "sk-…", autocomplete: "off" });
-    const save = h("button", { class: "btn primary" }, "Enregistrer");
-    const info = h("div", {});
-    save.onclick = async () => {
-      save.disabled = true; save.textContent = "Vérification…";
-      try {
-        const r = await rpc("key.set", { key: keyIn.value });
-        S.settings = await rpc("settings.get");
-        toast(keyIn.value ? "Clé API enregistrée" : "Clé supprimée", "ok");
-        keyIn.value = "";
-        await refreshAccount(); await loadModels();
-        renderSettings();
-      } catch (e) { toast("Clé refusée : " + e.message, "err"); }
-      save.disabled = false; save.textContent = "Enregistrer";
-    };
-    keyIn.onkeydown = e => { if (e.key === "Enter") save.click(); };
-    const base = h("input", { type: "text", value: st.baseUrl });
-    base.onchange = async () => { await saveSettings({ baseUrl: base.value.trim() }); refreshAccount(); loadModels(); };
-    page.append(h("h2", {}, "Compte & clé API"), h("p", { class: "sub" }, "Ta clé CAMRA est chiffrée sur ce PC (Windows DPAPI) et n'est envoyée qu'à l'API CAMRA."),
-      linkCard,
-      h("h4", {}, "Clé API manuelle"),
-      h("div", { class: "card" },
-        row("Clé API", st.hasKey ? "Une clé est enregistrée. Colle une nouvelle clé pour la remplacer, ou laisse vide et enregistre pour la supprimer." : "Colle la clé reçue dans ton espace client camra.fr.", h("div", { class: "key-input" }, keyIn, save)),
-        row("URL de l'API", "Ne change que si le support te le demande", base),
-        row("Adresse du site", "Utilisée pour la connexion et les liens de l'espace client", (() => { const i = h("input", { type: "text", value: st.siteUrl }); i.onchange = () => saveSettings({ siteUrl: i.value.trim().replace(/\/+$/, "") }); return i; })())),
-      h("h4", {}, "Solde"), info);
-    if (st.hasKey) {
-      info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Chargement…"))));
-      rpc("account.get").then(acc => {
-        info.innerHTML = "";
-        const kv = h("div", { class: "kv" });
-        const flat = (o, p = "") => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === "object" && !Array.isArray(v)) flat(v, p + k + "."); else kv.append(h("span", { class: "k" }, p + k), h("span", {}, typeof v === "number" ? v.toLocaleString("fr-FR") : String(v))); } };
-        flat(acc);
-        info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl" }, kv), h("button", { class: "btn", onclick: () => { refreshAccount(); renderSettings(); } }, "Actualiser"))));
-      }).catch(e => { info.innerHTML = ""; info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl", style: "color:var(--err)" }, e.message)))); });
-    } else info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Ajoute une clé pour voir ton solde."))));
-  }
-
-  if (setPage === "models") {
-    const tbl = h("table", { class: "models-table" }, h("tr", {}, h("th", {}, "Modèle"), h("th", {}, "Famille"), h("th", {}, "Identifiant"), h("th", { style: "text-align:right" }, "Consommation")));
-    for (const fam of Models.FAMILY_ORDER) for (const m of models.filter(x => x.family === fam))
-      tbl.append(h("tr", {}, h("td", {}, m.name), h("td", {}, h("span", { class: "fam" }, m.family)), h("td", { style: "font-family:var(--mono);font-size:12px;color:var(--muted)" }, m.id), h("td", { class: "r" }, m.rate != null ? "×" + m.rate : "—")));
-    page.append(h("h2", {}, "Modèles"), h("p", { class: "sub" }, `${models.length} modèles ${S.modelsLoaded ? "disponibles avec ta clé" : "(liste hors ligne)"}. Le multiplicateur indique combien de tokens de ton solde sont consommés par token traité.`),
-      h("div", { class: "card" }, tbl),
-      h("div", { style: "margin-top:12px" }, h("button", { class: "btn", onclick: async () => { await loadModels(); renderSettings(); } }, "Actualiser la liste")));
-  }
-
-  if (setPage === "context") {
-    const num = (v, fn, ph) => { const i = h("input", { type: "text", value: v ?? "", placeholder: ph || "" }); i.onchange = () => fn(i.value); return i; };
-    page.append(h("h2", {}, "Contexte de conversation"), h("p", { class: "sub" }, "Gestion automatique des longues conversations"),
-      h("div", { class: "card" },
-        row("Compaction automatique", "Crée un checkpoint (résumé) quand la conversation approche de la limite de contexte. Tes messages d'origine restent visibles.", sw(st.autoCompact, v => saveSettings({ autoCompact: v }))),
-        row("Limite de contexte", "Taille de contexte supposée du modèle, en tokens", num(st.contextLimit, v => saveSettings({ contextLimit: parseInt(v) || 200000 }))),
-        row("Tokens conservés", "Budget des messages récents gardés à côté d'un checkpoint (15 000 par défaut)", num(st.retainedTokens, v => saveSettings({ retainedTokens: parseInt(v) || 15000 }))),
-        row("Réserve de contexte", "Vide = 15 %. Nombre de tokens (16000) ou pourcentage (15%)", num(st.contextReserve, v => saveSettings({ contextReserve: v.trim() }), "Défaut")),
-        row("Modèle de résumé", "Quel modèle écrit les checkpoints", sel(st.summaryModel || "", [["", "Modèle de la conversation"], ...modelOpts], v => saveSettings({ summaryModel: v })))));
-  }
-
-  if (setPage === "shortcuts") {
-    const k = (keys, d) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, d)), h("span", {}, ...keys.map(x => h("kbd", {}, x))));
-    page.append(h("h2", {}, "Raccourcis"), h("p", { class: "sub" }, "Clavier et commandes du champ de saisie"),
-      h("div", { class: "card" },
-        k(["Ctrl", "N"], "Nouvelle conversation"), k(["Ctrl", "W"], "Fermer l'onglet"), k(["Ctrl", "Tab"], "Onglet suivant"),
-        k(["Ctrl", "K"], "Rechercher"), k(["Ctrl", "B"], "Historique"), k(["Ctrl", ","], "Réglages"), k(["Ctrl", "U"], "Joindre des fichiers"),
-        k(["Entrée"], "Envoyer"), k(["Maj", "Entrée"], "Nouvelle ligne"), k(["Échap"], "Arrêter la réponse")),
-      h("h4", {}, "Dans le champ de saisie"),
-      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, c.n), h("span", {}, c.d)))),
-        h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "!commande"), h("span", {}, "Exécute une commande PowerShell dans le dossier du projet et l'ajoute au contexte")))));
-  }
-
-  if (setPage === "about") {
-    page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
-      h("div", { class: "card" },
-        row("Version", null, h("span", { class: "muted" }, S.version)),
-        row("Données locales", "Conversations et réglages", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
-        row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
-        row("Site", null, h("button", { class: "btn", onclick: () => site("/") }, "camra.fr ↗"))));
-  }
-
-  // search filter
-  const q = $("#set-search").value.toLowerCase().trim();
-  if (q) $$(".row", page).forEach(r => r.classList.toggle("hidden", !r.textContent.toLowerCase().includes(q)));
-}
+/* renderSettings: see app2.js */
 
 /* ------------------------------------------------------------------ global bindings */
 function bindGlobal() {
@@ -1197,22 +1075,6 @@ function bindGlobal() {
     if (cp) { const code = cp.closest(".codeblock").querySelector("code").innerText; navigator.clipboard.writeText(code); cp.textContent = "Copié ✓"; setTimeout(() => cp.textContent = "Copier", 1500); }
     const a = e.target.closest("a[href^='http']");
     if (a) { e.preventDefault(); rpc("open.external", { url: a.href }); }
-  });
-  window.addEventListener("keydown", e => {
-    const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === "n") { e.preventDefault(); newTab(); }
-    else if (e.ctrlKey && k === "k") { e.preventDefault(); openPalette(); }
-    else if (e.ctrlKey && k === "b") { e.preventDefault(); toggleSidebar(); }
-    else if (e.ctrlKey && k === ",") { e.preventDefault(); openSettings(); }
-    else if (e.ctrlKey && k === "u") { e.preventDefault(); pickFiles(false); }
-    else if (e.ctrlKey && k === "w") { e.preventDefault(); closeTab(S.active); }
-    else if (e.ctrlKey && k === "tab") {
-      e.preventDefault();
-      const ids = S.tabs.length ? S.tabs : ["new"];
-      const i = ids.indexOf(S.active);
-      activate(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
-    }
-    else if (k === "escape") { closeMenus(); if (S.view === "settings" && !$(".overlay")) closeSettings(); }
   });
   window.addEventListener("focus", () => { if (Date.now() - (S.lastAcct || 0) > 60000) { S.lastAcct = Date.now(); refreshAccount(); } });
 }
@@ -1333,4 +1195,4 @@ const Mock = {
   },
 };
 
-init().catch(e => { console.error(e); toast("Erreur au démarrage : " + e.message, "err"); });
+document.addEventListener("DOMContentLoaded", () => init().catch(e => { console.error(e); toast("Erreur au démarrage : " + e.message, "err"); }));

@@ -85,7 +85,21 @@ class H(BaseHTTPRequestHandler):
         base = {"id": "cmpl-1", "object": "chat.completion.chunk", "model": body.get("model")}
 
         tool_msgs = [m for m in msgs if m.get("role") == "tool"]
-        if body.get("tools") and last.get("role") == "user":
+        users = [m for m in msgs if m.get("role") == "user"]
+        first_user = users[-1].get("content") if users and isinstance(users[-1].get("content"), str) else ""
+        mcp_tools = [t["function"]["name"] for t in body.get("tools") or [] if t["function"]["name"].startswith("mcp__")]
+        if body.get("tools") and "ECRIS" in first_user and last.get("role") in ("user", "tool") and len(tool_msgs) < 2 + (1 if mcp_tools else 0):
+            # write a file, then edit it, then (if an MCP tool exists) call it — tests changes/undo and MCP routing
+            step = 0 if last.get("role") == "user" else len([m for m in msgs[msgs.index(users[-1]):] if m.get("role") == "tool"])
+            if step == 0:
+                call = {"name": "write_file", "arguments": json.dumps({"path": "notes.txt", "content": "ligne 1\nligne 2\nligne 3\n"})}
+            elif step == 1:
+                call = {"name": "edit_file", "arguments": json.dumps({"path": "notes.txt", "old_string": "ligne 2", "new_string": "ligne 2 modifiée"})}
+            else:
+                call = {"name": mcp_tools[0], "arguments": json.dumps({"text": "salut"})}
+            self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_w%d" % step, "type": "function", "function": call}]}}]})
+            self._chunk({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        elif body.get("tools") and last.get("role") == "user":
             self._chunk({**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Je regarde le dossier du projet."}}]})
             self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_a", "type": "function", "function": {"name": "list_dir", "arguments": ""}}]}}]})
             self._chunk({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"path\":"}}]}}]})

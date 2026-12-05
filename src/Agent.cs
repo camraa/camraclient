@@ -46,7 +46,10 @@ public sealed class Agent(Bridge bridge)
         AddMsg(s, msg);
         if (s.Title == "New conversation" && text.Trim() != "")
         {
-            var t = text.Trim().Replace('\n', ' ');
+            var t = text;
+            foreach (var cut in new[] { "\n\n[Skill «", "\n\nFichier joint :" })
+                if (t.IndexOf(cut, StringComparison.Ordinal) is var ci and > 0) t = t[..ci];
+            t = t.Trim().Replace('\n', ' ');
             s.Title = t.Length > 48 ? t[..48].TrimEnd() + "…" : t;
         }
         Store.Instance.SaveSession(s);
@@ -122,7 +125,12 @@ public sealed class Agent(Bridge bridge)
     JsonObject Payload(Session s, JsonArray messages, bool tools)
     {
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
-        if (tools) p["tools"] = Tools.Definitions();
+        if (tools)
+        {
+            var defs = Tools.Definitions();
+            foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
+            p["tools"] = defs;
+        }
         if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
         return p;
     }
@@ -135,6 +143,8 @@ public sealed class Agent(Bridge bridge)
         string? error = null;
         try
         {
+            if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
+                try { await Mcp.Instance.EnsureStarted(); } catch { }
             await MaybeCompact(s, cts.Token, false);
             for (int step = 0; step < 60; step++)
             {
@@ -186,7 +196,7 @@ public sealed class Agent(Bridge bridge)
                     else
                     {
                         var allowed = true;
-                        if (Tools.NeedsApproval.Contains(tc.Name) && !Store.Instance.Settings.AutoAccept && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))
+                        if ((Tools.NeedsApproval.Contains(tc.Name) || tc.Name.StartsWith("mcp__")) && !Store.Instance.Settings.AutoAccept && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                             _approvals[s.Id + ":" + tc.Id] = tcs;
@@ -208,7 +218,7 @@ public sealed class Agent(Bridge bridge)
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
                         result = allowed
-                            ? await Tools.Execute(tc.Name, args, s.Cwd, cts.Token)
+                            ? await Tools.Execute(tc.Name, args, s, cts.Token)
                             : "L'utilisateur a refusé cette action. Demande-lui comment continuer ou propose une alternative.";
                     }
                     var tm = new JsonObject
@@ -231,6 +241,7 @@ public sealed class Agent(Bridge bridge)
         finally
         {
             _running.TryRemove(s.Id, out _);
+            s.Unread = true;
             if (error != null && error != "Arrêté.")
             {
                 var em = new JsonObject { ["role"] = "assistant", ["content"] = "", ["error"] = error, ["ts"] = Now };
@@ -247,6 +258,7 @@ public sealed class Agent(Bridge bridge)
                 ["title"] = s.Title,
             });
             bridge.Emit("session.updated", Store.Summary(s));
+            _ = Task.Run(() => Prepare(s));
         }
     }
 
@@ -265,15 +277,9 @@ public sealed class Agent(Bridge bridge)
         return Math.Max(4000, limit - reserve);
     }
 
-    public async Task<bool> MaybeCompact(Session s, CancellationToken ct, bool force)
+    int KeepFrom(Session s)
     {
         var st = Store.Instance.Settings;
-        if (!force && !st.AutoCompact) return false;
-        int total = Estimate(JsonValue.Create(s.Summary));
-        for (int i = s.SummaryUpTo; i < s.Messages.Count; i++) total += Estimate(s.Messages[i]);
-        if (!force && total < Threshold()) return false;
-
-        // keep the most recent messages within RetainedTokens, cutting at a user message
         int keepFrom = s.Messages.Count, kept = 0;
         for (int i = s.Messages.Count - 1; i > s.SummaryUpTo; i--)
             if ((string?)s.Messages[i]?["role"] == "user") { keepFrom = i; break; }
@@ -283,9 +289,19 @@ public sealed class Agent(Bridge bridge)
             if (kept > st.RetainedTokens) break;
             if ((string?)s.Messages[i]?["role"] == "user" && i < keepFrom) keepFrom = i;
         }
-        if (keepFrom <= s.SummaryUpTo) return false;
+        return keepFrom;
+    }
 
-        bridge.Emit("notice", new JsonObject { ["sessionId"] = s.Id, ["text"] = "Création d'un checkpoint de la conversation…" });
+    int Total(Session s)
+    {
+        int total = Estimate(JsonValue.Create(s.Summary));
+        lock (s) for (int i = s.SummaryUpTo; i < s.Messages.Count; i++) total += Estimate(s.Messages[i]);
+        return total;
+    }
+
+    async Task<string> BuildSummary(Session s, int keepFrom, CancellationToken ct)
+    {
+        var st = Store.Instance.Settings;
         var transcript = new StringBuilder();
         if (s.Summary != "") transcript.Append("Résumé précédent :\n").Append(s.Summary).Append("\n\n");
         for (int i = s.SummaryUpTo; i < keepFrom; i++)
@@ -307,11 +323,60 @@ public sealed class Agent(Bridge bridge)
                 new JsonObject { ["role"] = "user", ["content"] = "Résume cette conversation :\n\n" + transcript })
         };
         var r = await ApiClient.StreamChat(payload, _ => { }, _ => { }, ct);
-        if (string.IsNullOrWhiteSpace(r.Content)) return false;
-        s.Summary = r.Content.Trim();
-        s.SummaryUpTo = keepFrom;
+        return r.Content.Trim();
+    }
+
+    void Apply(Session s, string summary, int upTo)
+    {
+        s.Summary = summary;
+        s.SummaryUpTo = upTo;
+        s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1;
         Store.Instance.SaveSession(s);
-        bridge.Emit("session.compacted", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = keepFrom, ["summary"] = s.Summary });
+        bridge.Emit("session.compacted", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = upTo, ["summary"] = s.Summary });
+    }
+
+    public async Task<bool> MaybeCompact(Session s, CancellationToken ct, bool force)
+    {
+        var st = Store.Instance.Settings;
+        if (!force && !st.AutoCompact) return false;
+        if (!force && Total(s) < Threshold()) return false;
+        var keepFrom = KeepFrom(s);
+        if (keepFrom <= s.SummaryUpTo) return false;
+
+        // checkpoint prepared in the background and still valid → instant
+        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo && s.PrepUpTo > s.SummaryUpTo && s.PrepUpTo <= keepFrom)
+        {
+            Apply(s, s.PrepSummary, s.PrepUpTo);
+            if (!force && Total(s) < Threshold()) return true;
+            keepFrom = KeepFrom(s);
+            if (keepFrom <= s.SummaryUpTo) return true;
+        }
+
+        bridge.Emit("notice", new JsonObject { ["sessionId"] = s.Id, ["text"] = "Création d'un checkpoint de la conversation…" });
+        var summary = await BuildSummary(s, keepFrom, ct);
+        if (summary == "") return false;
+        Apply(s, summary, keepFrom);
         return true;
+    }
+
+    /// <summary>Background preparation: once the context passes 70 % of the threshold, pre-compute the next checkpoint.</summary>
+    public async Task Prepare(Session s)
+    {
+        var st = Store.Instance.Settings;
+        if (!st.AutoCompact || !st.BgPrepare || IsRunning(s.Id)) return;
+        if (Total(s) < Threshold() * 0.7) return;
+        var keepFrom = KeepFrom(s);
+        if (keepFrom <= s.SummaryUpTo) return;
+        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo && s.PrepUpTo == keepFrom) return;
+        try
+        {
+            var baseUpTo = s.SummaryUpTo;
+            var summary = await BuildSummary(s, keepFrom, CancellationToken.None);
+            if (summary == "" || s.SummaryUpTo != baseUpTo) return;
+            s.PrepSummary = summary; s.PrepUpTo = keepFrom; s.PrepBase = baseUpTo;
+            Store.Instance.SaveSession(s);
+            bridge.Emit("session.prepared", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = keepFrom });
+        }
+        catch { }
     }
 }

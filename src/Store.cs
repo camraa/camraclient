@@ -39,6 +39,45 @@ public sealed class Settings
     public int WindowWidth { get; set; }
     public int WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+
+    // ---- v0.2 ----
+    public string Language { get; set; } = "fr";
+    public string UiFont { get; set; } = "";
+    public string CodeFont { get; set; } = "";
+    public double Zoom { get; set; } = 1.0;
+    public string ReduceMotion { get; set; } = "system"; // system | on | off
+    public bool BgPrepare { get; set; } = true;          // prepare checkpoints in background
+    public bool ShowStatusBar { get; set; } = true;
+    public bool TerminalOpen { get; set; }
+    public List<string> HiddenModels { get; set; } = new();
+    public List<Skill> Skills { get; set; } = new();
+    public List<McpServerConfig> McpServers { get; set; } = new();
+    public Dictionary<string, string> Shortcuts { get; set; } = new();
+    public Dictionary<string, bool> Notify { get; set; } = new() { ["agent"] = true, ["permission"] = true, ["error"] = true };
+    public Dictionary<string, string> Sounds { get; set; } = new() { ["agent"] = "chime", ["permission"] = "blip", ["error"] = "nope" };
+    public bool CloseToTray { get; set; }
+    public bool HotkeyEnabled { get; set; } = true;
+    public string Hotkey { get; set; } = "Ctrl+Alt+Space";
+    public long LowBalanceAlert { get; set; } = 100000;
+    public bool AutoUpdate { get; set; } = true;
+    public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)
+}
+
+public sealed class Skill
+{
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Content { get; set; } = "";
+    public bool Builtin { get; set; }
+}
+
+public sealed class McpServerConfig
+{
+    public string Name { get; set; } = "";
+    public string Command { get; set; } = "";
+    public List<string> Args { get; set; } = new();
+    public Dictionary<string, string> Env { get; set; } = new();
+    public bool Enabled { get; set; } = true;
 }
 
 public sealed class Session
@@ -57,12 +96,16 @@ public sealed class Session
     public int SummaryUpTo { get; set; }               // messages before this index are summarized
     public long PromptTokens { get; set; }
     public long CompletionTokens { get; set; }
+    public double BalanceUsed { get; set; }            // estimated balance tokens consumed (tokens × model rate)
+    public string PrepSummary { get; set; } = "";      // checkpoint prepared in background
+    public int PrepUpTo { get; set; }
+    public int PrepBase { get; set; } = -1;
+    public bool Unread { get; set; }
     public JsonArray Messages { get; set; } = new();
 }
 
 public sealed class Store
 {
-    public static readonly Store Instance = new();
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -72,6 +115,8 @@ public sealed class Store
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     };
+    // must be declared after Json: static initializers run in textual order
+    public static readonly Store Instance = new();
 
     public string DataDir { get; }
     string SessionsDir => Path.Combine(DataDir, "sessions");
@@ -92,7 +137,12 @@ public sealed class Store
     static T? Load<T>(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : default; }
-        catch { return default; }
+        catch (Exception ex)
+        {
+            // keep the unreadable file instead of silently overwriting it later
+            try { File.Copy(path, path + ".corrupt", true); File.WriteAllText(path + ".error.txt", ex.ToString()); } catch { }
+            return default;
+        }
     }
 
     static void AtomicWrite(string path, string text)
@@ -204,5 +254,7 @@ public sealed class Store
         ["updatedAt"] = s.UpdatedAt,
         ["createdAt"] = s.CreatedAt,
         ["messageCount"] = s.Messages.Count,
+        ["unread"] = s.Unread,
+        ["balanceUsed"] = s.BalanceUsed,
     };
 }

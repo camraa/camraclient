@@ -7,14 +7,16 @@ namespace CamraClient;
 /// <summary>JSON-RPC bridge between the WebView UI and the .NET backend.</summary>
 public sealed class Bridge
 {
-    readonly Form _form;
+    readonly MainForm _form;
     readonly CoreWebView2 _core;
     readonly Agent _agent;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
-    public Bridge(Form form, CoreWebView2 core)
+    public Bridge(MainForm form, CoreWebView2 core)
     {
         _form = form;
+        Tools.OnProc = (ev, data) => Emit(ev, data);
+        Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         _core = core;
         _agent = new Agent(this);
         core.WebMessageReceived += (_, e) =>
@@ -136,6 +138,105 @@ public sealed class Bridge
                 return true;
             }
 
+            // ---------------- v0.2 ----------------
+            case "files.list":
+            {
+                var cwd = S(p, "cwd");
+                return Tools.ListFiles(cwd, S(p, "query"));
+            }
+            case "files.read":
+            {
+                var cwd = S(p, "cwd");
+                var res = new JsonObject();
+                foreach (var f in (p["paths"] as JsonArray ?? new JsonArray()))
+                    res[f!.ToString()] = Tools.ReadForMention(cwd, f.ToString());
+                return res;
+            }
+            case "proc.list": return Tools.ProcList();
+            case "proc.kill": return Tools.Kill(S(p, "id"));
+            case "terminal.run":
+            {
+                var cwd = S(p, "cwd");
+                if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                return await Tools.Run(S(p, "command"), cwd, 600, CancellationToken.None, null, "terminal");
+            }
+            case "terminal.open":
+            {
+                var cwd = S(p, "cwd");
+                if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", $"-d \"{cwd}\"") { UseShellExecute = true }); }
+                catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = cwd, UseShellExecute = true }); }
+                return true;
+            }
+            case "changes.list": return Changes.List(S(p, "id"));
+            case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
+            case "changes.revert": return Changes.RevertFrom(S(p, "id"), S(p, "changeId"));
+
+            case "mcp.status": return Mcp.Instance.Status();
+            case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();
+
+            case "integrations.status": return Integrations.Status();
+            case "integrations.preview": return Integrations.Preview(S(p, "target"));
+            case "integrations.apply": Integrations.Apply(S(p, "target")); return Integrations.Status();
+            case "integrations.remove": Integrations.Remove(S(p, "target")); return Integrations.Status();
+
+            case "update.check": return await Updater.Check();
+            case "update.install":
+            {
+                var ok = await Updater.Install(pr => Emit("update.progress", pr));
+                if (ok) await OnUi(() => { _form.Quit(); return true; });
+                return ok;
+            }
+
+            case "session.export":
+            {
+                var s = Sess(p);
+                var md = S(p, "markdown");
+                var name = string.Concat(s.Title.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+                var path = await OnUi(() =>
+                {
+                    using var d = new SaveFileDialog { FileName = name + ".md", Filter = "Markdown|*.md|Texte|*.txt", Title = "Exporter la conversation" };
+                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
+                });
+                if (path == null) return false;
+                await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
+                return path;
+            }
+
+            case "window.zoom":
+            {
+                var z = p["zoom"]?.GetValue<double>() ?? 1.0;
+                await OnUi(() => { _form.SetZoom(z); return true; });
+                return true;
+            }
+            case "window.topmost":
+                return await OnUi(() => { _form.TopMost = !_form.TopMost; return _form.TopMost; });
+            case "window.fullscreen":
+                await OnUi(() => { _form.ToggleFullscreen(); return true; });
+                return true;
+            case "window.minimize":
+                await OnUi(() => { _form.WindowState = FormWindowState.Minimized; return true; });
+                return true;
+            case "window.hotkey":
+                return await OnUi(() => _form.ApplyHotkey());
+            case "app.quit":
+                await OnUi(() => { _form.Quit(); return true; });
+                return true;
+            case "app.notify":
+            {
+                var title = S(p, "title"); var text = S(p, "text");
+                await OnUi(() =>
+                {
+                    if (Form.ActiveForm != _form || !_form.Visible)
+                    {
+                        _form.Balloon(title, text);
+                        FlashWindow.Flash(_form);
+                    }
+                    return true;
+                });
+                return true;
+            }
+
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
 
@@ -189,6 +290,7 @@ public sealed class Bridge
                 }
                 if (p["archived"] is JsonNode a) s.Archived = a.GetValue<bool>();
                 if (p["pinned"] is JsonNode pn) s.Pinned = pn.GetValue<bool>();
+                if (p["unread"] is JsonNode ur) s.Unread = ur.GetValue<bool>();
                 store.SaveSession(s);
                 var sum = Store.Summary(s);
                 Emit("session.updated", sum.DeepClone());

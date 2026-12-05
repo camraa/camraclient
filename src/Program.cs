@@ -13,11 +13,12 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Updater.CleanupOld();
         Application.Run(new MainForm());
     }
 }
 
-internal sealed class MainForm : Form
+public sealed class MainForm : Form
 {
     const string Origin = "https://app.camra.local/";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
@@ -35,13 +36,112 @@ internal sealed class MainForm : Form
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
         Controls.Add(_web);
         Load += async (_, _) => await InitAsync();
-        FormClosing += (_, _) =>
+        FormClosing += (_, e) =>
         {
             var st = Store.Instance.Settings;
+            if (st.CloseToTray && !_quitting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                Balloon("CAMRA", "L'application continue dans la zone de notification.");
+                return;
+            }
             st.WindowMaximized = WindowState == FormWindowState.Maximized;
-            if (WindowState == FormWindowState.Normal) { st.WindowWidth = Width; st.WindowHeight = Height; }
+            if (WindowState == FormWindowState.Normal && FormBorderStyle != FormBorderStyle.None) { st.WindowWidth = Width; st.WindowHeight = Height; }
             Store.Instance.SaveSettings();
         };
+        FormClosed += (_, _) =>
+        {
+            try { Mcp.Instance.StopAll(); } catch { }
+            _tray.Visible = false;
+            _tray.Dispose();
+        };
+        BuildTray();
+    }
+
+    // ---------------- tray, hotkey, window helpers ----------------
+    readonly NotifyIcon _tray = new();
+    bool _quitting;
+    bool _fullscreen;
+    FormWindowState _prevState;
+
+    void BuildTray()
+    {
+        try { _tray.Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { _tray.Icon = SystemIcons.Application; }
+        _tray.Text = "CAMRA";
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Ouvrir CAMRA", null, (_, _) => ShowFromTray());
+        menu.Items.Add("Nouvelle conversation", null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quitter", null, (_, _) => Quit());
+        _tray.ContextMenuStrip = menu;
+        _tray.DoubleClick += (_, _) => ShowFromTray();
+        _tray.BalloonTipClicked += (_, _) => ShowFromTray();
+        _tray.Visible = true;
+    }
+
+    public void Quit() { _quitting = true; Close(); }
+
+    public void ShowFromTray()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        BringToFront();
+        _web.Focus();
+    }
+
+    public void Balloon(string title, string text)
+    {
+        try { _tray.ShowBalloonTip(5000, title, text, ToolTipIcon.None); } catch { }
+    }
+
+    public void SetZoom(double z) { if (_web.CoreWebView2 != null) _web.ZoomFactor = Math.Clamp(z, 0.5, 2.0); }
+
+    public void ToggleFullscreen()
+    {
+        if (!_fullscreen) { _prevState = WindowState; FormBorderStyle = FormBorderStyle.None; WindowState = FormWindowState.Normal; WindowState = FormWindowState.Maximized; }
+        else { FormBorderStyle = FormBorderStyle.Sizable; WindowState = _prevState; }
+        _fullscreen = !_fullscreen;
+    }
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    const int HotkeyId = 0xCA3A;
+
+    public string ApplyHotkey()
+    {
+        UnregisterHotKey(Handle, HotkeyId);
+        var st = Store.Instance.Settings;
+        if (!st.HotkeyEnabled || string.IsNullOrWhiteSpace(st.Hotkey)) return "off";
+        uint mods = 0x4000; // MOD_NOREPEAT
+        Keys key = Keys.None;
+        foreach (var part in st.Hotkey.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            switch (part.ToLowerInvariant())
+            {
+                case "ctrl": case "control": mods |= 0x2; break;
+                case "alt": mods |= 0x1; break;
+                case "shift": mods |= 0x4; break;
+                case "win": mods |= 0x8; break;
+                case "space": key = Keys.Space; break;
+                default:
+                    if (Enum.TryParse<Keys>(part.Length == 1 ? part.ToUpperInvariant() : part, true, out var k)) key = k;
+                    break;
+            }
+        }
+        if (key == Keys.None) return "invalid";
+        return RegisterHotKey(Handle, HotkeyId, mods, (uint)key) ? "ok" : "taken";
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId)
+        {
+            if (Visible && Form.ActiveForm == this && WindowState != FormWindowState.Minimized) { if (Store.Instance.Settings.CloseToTray) Hide(); else WindowState = FormWindowState.Minimized; }
+            else { ShowFromTray(); _bridge?.Emit("app.quickask", null); }
+        }
+        base.WndProc(ref m);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -101,6 +201,8 @@ internal sealed class MainForm : Form
             }
         };
         _bridge = new Bridge(this, core);
+        SetZoom(Store.Instance.Settings.Zoom);
+        ApplyHotkey();
         core.Navigate(Origin + "index.html");
     }
 

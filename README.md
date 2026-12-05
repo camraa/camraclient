@@ -23,12 +23,34 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Compaction automatique** : quand la conversation approche de la limite de contexte, un checkpoint (résumé) est créé. Les messages d'origine restent visibles. Limite, réserve, budget conservé et modèle de résumé sont réglables.
 - **Liaison avec camra.fr** : connexion par code (comme une TV), liens directs vers l'espace client (acheter des tokens, clés, consommation, portefeuille, support), bouton « Acheter des tokens » quand le solde est épuisé (erreur 429). Spécification côté site : [docs/SITE_INTEGRATION.md](docs/SITE_INTEGRATION.md).
 - **Solde** du compte affiché en haut (via `GET /v1/account`).
-- **Instructions personnalisées**, couleur d'accent, fond animé, largeur du fil, disposition onglets / historique.
+- **Instructions personnalisées**, couleur d'accent, fond animé, polices, zoom, largeur du fil.
+
+### Nouveautés v0.2
+
+- **Barre de menus** (logo en haut à gauche) : Fichier, Édition, Affichage, Aller à, Fenêtre, Aide.
+- **Skills** (bouton en haut à droite, Ctrl+Shift+K) : blocs d'instructions réutilisables, insérés avec `$nom` (autocomplétion). 5 skills intégrés (`$review`, `$tests`, `$explain`, `$commit`, `$fix`), modifiables.
+- **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
+- **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
+- **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
+- **Terminal** intégré en bas (Ctrl+\`), historique des commandes, `cd`, bouton Windows Terminal.
+- **Barre d'état** : conversations en cours / en attente, processus en arrière-plan, coût estimé de la conversation, contexte utilisé, modèle actif.
+- **Activité en arrière-plan** : les commandes qui tournent s'affichent au-dessus du champ de saisie, avec bouton Arrêter.
+- **Préparation en arrière-plan** : le prochain checkpoint est préparé à 70 % du contexte pour une compaction instantanée.
+- **Sélecteur d'effort** à côté du modèle (Par défaut / Rapide / Équilibré / Approfondi).
+- **Disposition « Boîte de réception »** : conversations rangées par état (attend ton autorisation, en cours, non lues).
+- **Fournisseurs & compte** : configuration en un clic de **Claude Code**, **Codex CLI** et des variables `OPENAI_BASE_URL` / `OPENAI_API_KEY` (Cursor, scripts, SDK) avec ta clé CAMRA. Aperçu avant écriture, sauvegarde automatique, bouton Retirer.
+- **Notifications** Windows et sons (fin de réponse, autorisation, erreur), **alerte de solde bas**.
+- **Raccourcis modifiables** (Réglages → Raccourcis).
+- **8 langues** : français, anglais, espagnol, allemand, portugais, italien, chinois, russe.
+- **Export Markdown** d'une conversation (Ctrl+Shift+E).
+- **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut) pour poser une question depuis n'importe où.
+- **Mises à jour automatiques** depuis ce dépôt (`version.json`, vérification SHA-256).
+- Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
 ## Données locales
 
-`%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée) et `sessions\*.json` (une conversation par fichier).
+`%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée), `sessions\*.json` (une conversation par fichier) et `changes\` (copies des fichiers avant modification par l'agent, pour pouvoir annuler).
 
 ## Compiler
 
@@ -38,7 +60,7 @@ Prérequis : SDK .NET 11.
 ./build.ps1
 ```
 
-Le script publie `release/CamraClient.exe` (fichier unique, autonome, compressé).
+Le script publie `release/CamraClient.exe` (fichier unique, autonome, compressé) et écrit `version.json` (version, SHA-256, notes) utilisé par la mise à jour automatique. Pour publier une version : augmenter `<Version>` dans `src/CamraClient.csproj`, lancer `./build.ps1 -Notes "…"`, puis committer `release/` et `version.json`.
 
 ## Tester sans consommer de tokens
 
@@ -49,7 +71,9 @@ $env:CAMRA_BASE_URL="http://127.0.0.1:8787/v1"; $env:CAMRA_API_KEY="test"; $env:
 
 Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CAMRA_SITE_URL="http://127.0.0.1:8787"` : la fausse API simule aussi `/api/app/link/*`.
 
-Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`.
+Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
+
+Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 
 ## Architecture
 
@@ -58,8 +82,12 @@ Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMR
 | `src/Program.cs` | Fenêtre WinForms + WebView2, sert l'interface embarquée sur `https://app.camra.local/` |
 | `src/Bridge.cs` | Pont JSON-RPC entre l'interface et .NET (réglages, sessions, dialogues, chat) |
 | `src/Agent.cs` | Boucle de l'agent : appels streamés, outils, autorisations, compaction |
-| `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell) |
+| `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
+| `src/Changes.cs` | Copies avant modification, diff et annulation des changements de l'agent |
+| `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
+| `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
+| `src/Updater.cs` | Mise à jour automatique depuis GitHub |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
-| `tools/` | Générateur d'icône, fausse API pour les tests |
+| `tools/` | Générateur d'icône, fausse API et serveur MCP de test |
