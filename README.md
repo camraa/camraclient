@@ -85,7 +85,7 @@ Prérequis : SDK .NET 11.
 Le script produit `release/CamraClient.exe` (fichier unique, autonome, compressé).
 
 Publier une version : augmenter `<Version>` dans `src/CamraClient.csproj` et fusionner dans `main`, puis au choix :
-- avec GitHub : pousser le tag (`git tag v0.6.0 && git push origin v0.6.0`, la CI crée la release avec l'exe), puis `./tools/publish-update.ps1` ;
+- avec GitHub : la fusion dans `main` suffit (la CI crée la release `v<Version>` avec l'exe si elle n'existe pas ; un tag `v*` marche aussi), puis `./tools/publish-update.ps1` ;
 - sans GitHub : `./build.ps1` puis `./tools/publish-update.ps1 -Local`.
 
 `tools/publish-update.ps1` envoie l'exe sur le Pi (`/var/www/html/download/CamraClient-<version>.exe` et `CamraClient.exe`) et écrit `version.json` (version, URL camra.fr, miroir GitHub éventuel, SHA-256, notes) sur le Pi et à la racine du dépôt : committer ce fichier sur `main` pour que le secours GitHub soit à jour. L'app lit d'abord `https://camra.fr/download/version.json`, puis `version.json` sur `main` si camra.fr ne répond pas. Lien de téléchargement stable pour le site : `https://camra.fr/download/CamraClient.exe`.
