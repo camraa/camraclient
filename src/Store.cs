@@ -64,7 +64,8 @@ public sealed class Settings
 
     // ---- v0.3 ----
     public List<ScheduledTask> Tasks { get; set; } = new();
-    public string DictationEngine { get; set; } = "auto";   // auto | api | windows
+    public string DictationEngine { get; set; } = "auto";   // auto (local Whisper, then Windows) | local | api | windows
+    public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
     public string TranscribeModel { get; set; } = "whisper-1";
     public string DictationLang { get; set; } = "";         // "" = interface language
     public bool WebTools { get; set; } = true;
