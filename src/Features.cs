@@ -342,29 +342,38 @@ public static class Features
         _ => lang.Contains('-') ? lang : "fr-FR"
     };
 
-    public static async Task<JsonObject> Transcribe(byte[] wav, string lang)
+    /// <summary>
+    /// Engines: auto (local Whisper, then Windows), local, api (OpenAI-compatible /audio/transcriptions), windows.
+    /// The partner API has no transcription endpoint, so "auto" no longer tries it.
+    /// </summary>
+    public static async Task<JsonObject> Transcribe(byte[] wav, string lang, Action<double>? download = null)
     {
         var st = Store.Instance.Settings;
         var engine = st.DictationEngine;
         var culture = Culture(lang);
-        string? apiError = null;
-        if (engine is "auto" or "api")
+        string? firstError = null;
+        if (engine == "api")
+        {
+            var text = await ApiClient.Transcribe(wav, st.TranscribeModel, culture[..2], CancellationToken.None);
+            return new JsonObject { ["text"] = text, ["engine"] = "api" };
+        }
+        if (engine is "auto" or "local")
         {
             try
             {
-                var text = await ApiClient.Transcribe(wav, st.TranscribeModel, culture[..2], CancellationToken.None);
-                return new JsonObject { ["text"] = text, ["engine"] = "api" };
+                var text = await LocalWhisper.Transcribe(wav, culture[..2], st.WhisperModel, download, CancellationToken.None);
+                return new JsonObject { ["text"] = text, ["engine"] = "local" };
             }
-            catch (Exception ex) when (engine == "auto") { apiError = ex.Message; }
+            catch (Exception ex) when (engine == "auto") { firstError = ex.Message; }
         }
         try
         {
             var text = await Task.Run(() => WindowsSpeech(wav, culture));
-            return new JsonObject { ["text"] = text, ["engine"] = "windows", ["apiError"] = apiError };
+            return new JsonObject { ["text"] = text, ["engine"] = "windows", ["localError"] = firstError };
         }
         catch (Exception ex)
         {
-            throw new Exception(apiError != null ? $"Transcription impossible. API : {apiError} — Windows : {ex.Message}" : ex.Message);
+            throw new Exception(firstError != null ? $"Transcription impossible. Whisper : {firstError} — Windows : {ex.Message}" : ex.Message);
         }
     }
 
