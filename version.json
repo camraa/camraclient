@@ -1,10 +1,8 @@
 {
-  "version": "0.5.0",
-  "url": "https://camra.fr/download/CamraClient-0.5.0.exe",
-  "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.5.0/CamraClient.exe"
-  ],
-  "sha256": "805a1e49a533b175a412cb09be18df41e63292faa5388c0223ebd333bd8a5b34",
-  "notes": "v0.5 : revenir à un message précédent, rapports d'erreur (opt-in), tests et CI.",
+  "version": "0.6.0",
+  "url": "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe",
+  "mirrors": [],
+  "sha256": "f982b9943ef7d4505d4dcf131d877179d9bc2acd84a59e6ee99a62ff00001c38",
+  "notes": "v0.6 : dictée vocale hors ligne avec Whisper (gratuite, rien n'est envoyé), mises à jour depuis camra.fr.",
   "date": "2026-12-06"
 }
