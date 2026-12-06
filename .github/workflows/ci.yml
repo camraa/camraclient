@@ -1,7 +1,7 @@
 # Builds and tests CAMRA Client on Windows for every push and pull request.
 # The built exe is attached to the run (Actions → this run → Artifacts) so it can be tried before a release.
 # Pushing a tag v* (e.g. git tag v0.5.0 && git push origin v0.5.0) also creates the GitHub release with the exe,
-# only if the build and the tests pass.
+# only if the build and the tests pass. A push to main whose <Version> has no release yet creates it too.
 name: CI
 
 on:
@@ -69,3 +69,14 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe --verify-tag \
             --title "CAMRA Client ${GITHUB_REF_NAME#v}" --generate-notes
+
+      - name: GitHub release when main has a new <Version> (no tag needed)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
+          if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
+          gh release create "v$ver" dist/CamraClient.exe --target "$GITHUB_SHA" \
+            --title "CAMRA Client $ver" --generate-notes
