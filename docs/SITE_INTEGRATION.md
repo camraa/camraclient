@@ -64,7 +64,7 @@ L'app ouvre ces adresses dans le navigateur (elles doivent exister et rediriger 
 ## 3. Onglet « Installation » (`/panel?tab=setup`)
 
 Ajouter une entrée **« App de bureau »** en tête de liste (le document initial disait « sans l'app de bureau » : c'est maintenant à inclure) :
-1. Télécharger : https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe (Windows 10/11 x64, aucune installation).
+1. Télécharger : https://github.com/camraa/camraclient/releases/latest/download/CamraClient.exe (Windows 10/11 x64, aucune installation).
 2. Lancer `CamraClient.exe` → « Se connecter avec camra.fr » → valider sur la page qui s'ouvre.
 3. Alternative : Réglages → Compte & clé API → coller la clé (pré-remplie avec la clé choisie dans le sélecteur de l'onglet).
 
@@ -126,3 +126,22 @@ Règles :
 - `GET /v1/account` (solde) et `GET /v1/models` avec la clé du client.
 - `POST /v1/audio/transcriptions` (v0.3, dictée vocale) : format OpenAI multipart — `file` (WAV 16 kHz mono), `model` (`whisper-1` par défaut, modifiable dans l'app), `language`, `response_format=json` → `{ "text": "…" }`. À router vers un modèle de transcription en amont et facturer selon la durée. Si la route n'existe pas, l'app utilise la reconnaissance vocale de Windows.
 - Recherche web de l'agent : faite directement par l'app (DuckDuckGo), rien côté site.
+
+## 7. Rapports d'erreur (v0.5) — `POST /api/app/crash`
+
+Envoyés seulement avec l'accord du client (réglage « Rapports d'erreur » : `ask` par défaut, `always`, `never`). Corps JSON, ≤ 64 Ko, clé API facultative (`Authorization: Bearer …`, pour relier le rapport au compte) :
+
+```json
+{ "version": "0.5.0", "os": "Microsoft Windows NT 10.0.26100.0 x64", "kind": "ui | fatal | task | js", "message": "…", "stack": "…", "at": 1765000000000 }
+```
+
+L'app masque avant l'envoi : chemins du profil Windows, nom d'utilisateur et de PC, clés (`sk-…`), `Bearer …`, e-mails, `token=`/`key=`/`password=`. Jamais de contenu de conversation. Réponse `200 {"ok":true}` ; `400` (vide) et `413` : l'app jette le rapport ; `404`/`429`/`5xx` : elle le garde pour le prochain démarrage (20 au plus).
+
+## État côté camra.fr (2026-12-05)
+
+Tout ce document est implémenté côté site (camra-api `app-routes.js`, tests `test/app.test.js`) :
+- §1 : `verify_url` = `https://camra.fr/app/link/?code=XXXX-XXXX` (page de validation avec choix de la clé, retour automatique après connexion).
+- §4 : l'URL renvoyée est `https://camra.fr/s/?id=<16 caractères>` ; liste « Mes partages » dans l'onglet Conversations du panel.
+- §6 : routes de synchro + onglet `/panel/?tab=conversations` (liste, lecture, suppression → tombstone). Le serveur vérifie lui-même `stored:false` : un client doit **ne pas** avancer son curseur `rev` quand `stored` vaut `false`.
+- §7 : rapports d'erreur, conservés 90 jours.
+

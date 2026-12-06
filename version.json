@@ -1,7 +1,7 @@
 {
-  "version": "0.4.0",
-  "url": "https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe",
-  "sha256": "6a24d284ccb0bb01d34059f011a089f35220003703e58fd4a1c79cb95a1f64e6",
-  "notes": "v0.4 : synchronisation des conversations entre tous tes PC (et lecture sur camra.fr), avec ton compte camra.",
-  "date": "2026-12-05"
+  "version": "0.5.0",
+  "url": "https://github.com/camraa/camraclient/releases/download/v0.5.0/CamraClient.exe",
+  "sha256": "805a1e49a533b175a412cb09be18df41e63292faa5388c0223ebd333bd8a5b34",
+  "notes": "v0.5 : revenir à un message précédent, rapports d'erreur (opt-in), tests et CI.",
+  "date": "2026-12-06"
 }

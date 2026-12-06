@@ -511,6 +511,28 @@ public sealed class Bridge
                 _sync.MarkDeleted(S(p, "id"));
                 return true;
 
+            case "session.rewindInfo":
+            {
+                var s = Sess(p);
+                return Rewind.Info(s, p["index"]?.GetValue<int>() ?? -1);
+            }
+            case "session.rewind":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                var r = Rewind.To(s, p["index"]?.GetValue<int>() ?? -1, p["restoreFiles"]?.GetValue<bool>() == true);
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                return r;
+            }
+
+            case "crash.pending": return Crash.Pending();
+            case "crash.send": return await Crash.Send(CancellationToken.None);
+            case "crash.discard": Crash.Discard(); return true;
+            case "crash.js":
+                Crash.CaptureJs(S(p, "message"), S(p, "stack"));
+                return true;
+
             case "session.compact":
             {
                 var s = Sess(p);
