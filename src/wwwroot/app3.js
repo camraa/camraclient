@@ -586,6 +586,12 @@ async function dictStop(cancel) {
   Dict.busy = true;
   btn && btn.classList.add("busy");
   try {
+    const eng = S.settings.dictationEngine || "auto";
+    if ((eng === "auto" || eng === "local") && !Dict.modelOk) {
+      const st = await rpc("dictation.engines").catch(() => null);
+      if (st && st.local && !st.local.installed) toast(`Premier usage : téléchargement du modèle de dictée (${st.local.sizeMb} Mo, une seule fois)…`);
+      else if (st && st.local) Dict.modelOk = true;
+    }
     const wav = await blobToDataUrl(encodeWav(Dict.chunks, Dict.rate));
     Dict.chunks = [];
     const r = await rpc("dictation.transcribe", { wav });
@@ -593,7 +599,7 @@ async function dictStop(cancel) {
     if (!text) toast("Je n'ai rien entendu. Parle plus près du micro ?");
     else {
       insertAtCursor(text);
-      if (r.engine === "windows" && r.apiError && !Dict.warned) { Dict.warned = true; toast("Transcription faite par Windows (l'API de transcription n'a pas répondu).", ""); }
+      if (r.engine === "windows" && r.localError && !Dict.warned) { Dict.warned = true; toast("Transcription faite par Windows (Whisper : " + r.localError + ").", ""); }
       if (localStorage.getItem("camra.dictSend") === "1") submit();
     }
   } catch (e) { toast(e.message, "err"); }
@@ -622,6 +628,16 @@ document.addEventListener("keyup", e => {
 }, true);
 window.addEventListener("keydown", e => { if (e.key === "Escape" && Dict.on) { e.stopPropagation(); dictStop(true); toast("Dictée annulée"); } }, true);
 
+// model download progress (first dictation, or the button in Settings → Dictée vocale)
+on("dictation.progress", p => {
+  const pct = Math.round(p * 100);
+  const el = $("#dict-dl");
+  if (el) el.textContent = pct >= 100 ? "Modèle installé." : `Téléchargement… ${pct} %`;
+  const btn = $("#btn-mic");
+  if (btn) btn.title = pct >= 100 ? "Dictée vocale" : `Téléchargement du modèle de dictée… ${pct} %`;
+  if (pct >= 100) Dict.modelOk = true;
+});
+
 async function renderDictationPage(page) {
   const st = S.settings;
   const engines = await rpc("dictation.engines").catch(() => ({ windows: [] }));
@@ -636,13 +652,21 @@ async function renderDictationPage(page) {
   };
   page.append(h("h2", {}, "Dictée vocale"), h("p", { class: "sub" }, "Parle au lieu de taper : clique sur le micro du champ de saisie, ou maintiens Ctrl+Shift+Espace pendant que tu parles (Échap pour annuler)."),
     h("div", { class: "card" },
-      row("Moteur de transcription", "Automatique : l'API CAMRA (meilleure qualité, consomme un peu de solde), puis la reconnaissance vocale de Windows si l'API ne répond pas (hors ligne, gratuite).",
-        sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["api", "API CAMRA uniquement"], ["windows", "Windows uniquement (hors ligne)"]], v => saveSettings({ dictationEngine: v }))),
-      row("Modèle de transcription", "Modèle audio de l'API (compatible OpenAI /audio/transcriptions)", txt(st.transcribeModel, v => saveSettings({ transcribeModel: v.trim() || "whisper-1" }), "whisper-1")),
+      row("Moteur de transcription", "Automatique : Whisper sur ton PC (gratuit, hors ligne, rien n'est envoyé), puis la reconnaissance vocale de Windows en secours.",
+        sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["local", "Whisper local uniquement"], ["windows", "Windows uniquement"], ["api", "API compatible OpenAI (avancé)"]], v => { saveSettings({ dictationEngine: v }).then(renderSettings); })),
+      row("Modèle Whisper", "Téléchargé une seule fois. « small » suffit pour le français ; « large-v3-turbo » est plus précis mais plus lent sur un petit PC.",
+        sel(st.whisperModel || "small", (engines.local?.models || []).map(m => [m.id, m.label + (m.installed ? " ✓" : "")]), v => { Dict.modelOk = false; saveSettings({ whisperModel: v }).then(renderSettings); })),
+      row("État du modèle", h("span", { id: "dict-dl" }, engines.local?.installed ? "Installé." : `Pas encore téléchargé (${engines.local?.sizeMb ?? "?"} Mo).`),
+        engines.local?.installed ? h("span", {}) : (() => {
+          const b = h("button", { class: "btn" }, "Télécharger maintenant");
+          b.onclick = async () => { b.disabled = true; try { await rpc("dictation.download"); Dict.modelOk = true; renderSettings(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
+          return b;
+        })()),
+      ...(st.dictationEngine === "api" ? [row("Modèle de transcription (API)", "Modèle audio de l'API (compatible OpenAI /audio/transcriptions). Le fournisseur CAMRA actuel n'en propose pas.", txt(st.transcribeModel, v => saveSettings({ transcribeModel: v.trim() || "whisper-1" }), "whisper-1"))] : []),
       row("Langue parlée", "Par défaut : la langue de l'interface", sel(st.dictationLang || "", [["", "Langue de l'interface"], ...LANGS], v => saveSettings({ dictationLang: v }))),
       row("Envoyer automatiquement", "Envoie le message dès que la transcription est terminée", sw(localStorage.getItem("camra.dictSend") === "1", v => localStorage.setItem("camra.dictSend", v ? "1" : "0"))),
       row("Raccourci", "Modifiable dans Réglages → Raccourcis", h("kbd", {}, keyOf("dictate") || "—")),
-      row("Reconnaissance Windows installée", engines.windows.length ? engines.windows.join(", ") : "Aucune langue installée : Paramètres > Heure et langue > Langue > options de la langue > Reconnaissance vocale.", h("span", {})),
+      row("Reconnaissance Windows (secours)", engines.windows.length ? engines.windows.join(", ") : "Aucune langue installée : Paramètres > Heure et langue > Langue > options de la langue > Reconnaissance vocale.", h("span", {})),
       row("Essai", out, test)));
 }
 

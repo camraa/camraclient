@@ -10,7 +10,7 @@
     <RootNamespace>CamraClient</RootNamespace>
     <Product>CAMRA Client</Product>
     <Company>CAMRA</Company>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <ApplicationIcon>camra.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- Single exe -->
@@ -28,7 +28,19 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3485.44" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
+    <!-- Offline dictation (whisper.cpp). The runtime package only supplies the win-x64 CPU DLLs, embedded below and
+         extracted on first use by LocalWhisper.cs (Whisper.net's loader cannot find them inside a single-file exe). -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" ExcludeAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)/build/win-x64/*.dll" LogicalName="whisper/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckWhisperNative" BeforeTargets="Build">
+    <Error Condition="!Exists('$(PkgWhisper_net_Runtime)/build/win-x64/whisper.dll')" Text="whisper.dll introuvable dans le paquet Whisper.net.Runtime ($(PkgWhisper_net_Runtime))." />
+  </Target>
 
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />

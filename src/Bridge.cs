@@ -371,13 +371,18 @@ public sealed class Bridge
                 if (bytes.Length > 25_000_000) throw new Exception("Enregistrement trop long.");
                 var lang = S(p, "lang");
                 if (lang == "") lang = store.Settings.DictationLang != "" ? store.Settings.DictationLang : store.Settings.Language;
-                return await Features.Transcribe(bytes, lang);
+                return await Features.Transcribe(bytes, lang, pr => Emit("dictation.progress", pr));
             }
             case "dictation.engines":
             {
                 var arr = new JsonArray();
                 try { foreach (var r in System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()) arr.Add(r.Culture.Name); } catch { }
-                return new JsonObject { ["windows"] = arr };
+                return new JsonObject { ["windows"] = arr, ["local"] = LocalWhisper.Status(store.Settings.WhisperModel) };
+            }
+            case "dictation.download":
+            {
+                await LocalWhisper.EnsureModel(store.Settings.WhisperModel, pr => Emit("dictation.progress", pr), CancellationToken.None);
+                return LocalWhisper.Status(store.Settings.WhisperModel);
             }
 
             case "share.create":

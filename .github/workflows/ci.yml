@@ -40,7 +40,9 @@ jobs:
       - name: Build (Release)
         run: dotnet build src/CamraClient.csproj -c Release
 
-      - name: Unit tests
+      - name: Unit tests (+ real Whisper transcription)
+        env:
+          CAMRA_WHISPER_E2E: '1'
         run: dotnet test tests/CamraClient.Tests/CamraClient.Tests.csproj -c Release --logger "console;verbosity=normal"
 
       - name: Mock API answers (python tools/mock_api.py)
