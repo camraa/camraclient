@@ -44,7 +44,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **8 langues** : français, anglais, espagnol, allemand, portugais, italien, chinois, russe.
 - **Export Markdown** d'une conversation (Ctrl+Shift+E).
 - **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut) pour poser une question depuis n'importe où.
-- **Mises à jour automatiques** depuis ce dépôt (`version.json`, vérification SHA-256).
+- **Mises à jour automatiques** depuis camra.fr (`https://camra.fr/download/version.json`, vérification SHA-256), GitHub en secours.
+- **Dictée vocale hors ligne** avec Whisper (whisper.cpp) : le modèle (60 à 575 Mo) est téléchargé une fois dans `%LOCALAPPDATA%\CamraClient\whisper`, la reconnaissance Windows sert de secours.
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
@@ -81,7 +82,13 @@ Prérequis : SDK .NET 11.
 ./build.ps1
 ```
 
-Le script publie `release/CamraClient.exe` (fichier unique, autonome, compressé) et écrit `version.json` (version, SHA-256, notes) utilisé par la mise à jour automatique. Pour publier une version : augmenter `<Version>` dans `src/CamraClient.csproj`, fusionner dans `main`, pousser le tag (`git tag v0.6.0 && git push origin v0.6.0` : la CI crée la release GitHub avec l'exe), puis mettre dans `version.json` la version, l'URL `releases/download/v0.6.0/CamraClient.exe` et le SHA-256 de l'exe de la release (`gh release view v0.6.0 --json assets`). L'app lit `version.json` sur `main` : la mise à jour n'est proposée qu'une fois ce fichier fusionné. Lien de téléchargement stable pour le site : `https://github.com/camraa/camraclient/releases/latest/download/CamraClient.exe`.
+Le script produit `release/CamraClient.exe` (fichier unique, autonome, compressé).
+
+Publier une version : augmenter `<Version>` dans `src/CamraClient.csproj` et fusionner dans `main`, puis au choix :
+- avec GitHub : pousser le tag (`git tag v0.6.0 && git push origin v0.6.0`, la CI crée la release avec l'exe), puis `./tools/publish-update.ps1` ;
+- sans GitHub : `./build.ps1` puis `./tools/publish-update.ps1 -Local`.
+
+`tools/publish-update.ps1` envoie l'exe sur le Pi (`/var/www/html/download/CamraClient-<version>.exe` et `CamraClient.exe`) et écrit `version.json` (version, URL camra.fr, miroir GitHub éventuel, SHA-256, notes) sur le Pi et à la racine du dépôt : committer ce fichier sur `main` pour que le secours GitHub soit à jour. L'app lit d'abord `https://camra.fr/download/version.json`, puis `version.json` sur `main` si camra.fr ne répond pas. Lien de téléchargement stable pour le site : `https://camra.fr/download/CamraClient.exe`.
 
 ## Tester sans consommer de tokens
 
@@ -112,7 +119,9 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Features.cs` | Statistiques, git et worktrees, règles du projet, outils web, dictée (API + Windows) |
 | `src/Sync.cs` | Synchronisation des conversations avec le compte camra.fr |
 | `src/Extras.cs` | Comparaison de modèles, tâches programmées, installation/désinstallation, instance unique |
-| `src/Updater.cs` | Mise à jour automatique depuis GitHub |
+| `src/Updater.cs` | Mise à jour automatique (camra.fr, GitHub en secours) |
+| `src/LocalWhisper.cs` | Dictée vocale hors ligne (Whisper.net, DLL intégrées à l'exe, modèle téléchargé au premier usage) |
+| `tools/publish-update.ps1` | Publication d'une version sur camra.fr/download |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
