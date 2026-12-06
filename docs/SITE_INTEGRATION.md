@@ -64,7 +64,7 @@ L'app ouvre ces adresses dans le navigateur (elles doivent exister et rediriger 
 ## 3. Onglet « Installation » (`/panel?tab=setup`)
 
 Ajouter une entrée **« App de bureau »** en tête de liste (le document initial disait « sans l'app de bureau » : c'est maintenant à inclure) :
-1. Télécharger : https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe (Windows 10/11 x64, aucune installation).
+1. Télécharger : https://github.com/camraa/camraclient/releases/latest/download/CamraClient.exe (Windows 10/11 x64, aucune installation).
 2. Lancer `CamraClient.exe` → « Se connecter avec camra.fr » → valider sur la page qui s'ouvre.
 3. Alternative : Réglages → Compte & clé API → coller la clé (pré-remplie avec la clé choisie dans le sélecteur de l'onglet).
 
