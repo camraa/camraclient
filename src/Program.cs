@@ -19,6 +19,16 @@ internal static class Program
             return;
         }
         if (!SingleInstance.Acquire()) return; // the running window was brought to the front
+        // unexpected errors are kept on this PC (Crash.cs); they are only sent with the user's consent
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+        {
+            Crash.Capture(e.Exception, "ui");
+            using var dlg = new ThreadExceptionDialog(e.Exception);
+            if (dlg.ShowDialog() == DialogResult.Abort) Application.Exit();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Crash.Capture(ex, "fatal"); };
+        TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
         Updater.CleanupOld();
         var form = new MainForm(args.Contains("--hidden"));
         SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));

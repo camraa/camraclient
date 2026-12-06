@@ -81,7 +81,7 @@ Prérequis : SDK .NET 11.
 ./build.ps1
 ```
 
-Le script publie `release/CamraClient.exe` (fichier unique, autonome, compressé) et écrit `version.json` (version, SHA-256, notes) utilisé par la mise à jour automatique. Pour publier une version : augmenter `<Version>` dans `src/CamraClient.csproj`, lancer `./build.ps1 -Notes "…"`, puis committer `release/` et `version.json`.
+Le script publie `release/CamraClient.exe` (fichier unique, autonome, compressé) et écrit `version.json` (version, SHA-256, notes) utilisé par la mise à jour automatique. Pour publier une version : augmenter `<Version>` dans `src/CamraClient.csproj`, fusionner dans `main`, pousser le tag (`git tag v0.6.0 && git push origin v0.6.0` : la CI crée la release GitHub avec l'exe), puis mettre dans `version.json` la version, l'URL `releases/download/v0.6.0/CamraClient.exe` et le SHA-256 de l'exe de la release (`gh release view v0.6.0 --json assets`). L'app lit `version.json` sur `main` : la mise à jour n'est proposée qu'une fois ce fichier fusionné. Lien de téléchargement stable pour le site : `https://github.com/camraa/camraclient/releases/latest/download/CamraClient.exe`.
 
 ## Tester sans consommer de tokens
 

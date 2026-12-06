@@ -1,4 +1,6 @@
-# Builds release/CamraClient.exe (single self-contained file) and version.json (update manifest)
+# Builds release/CamraClient.exe (single self-contained file) and version.json (update manifest).
+# The manifest points at the GitHub release v<Version>: push the tag first (CI attaches the exe),
+# then set sha256 in version.json to the release asset's hash (gh release view v<Version> --json assets).
 param([string]$Notes = "")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -11,7 +13,7 @@ $version = ([xml](Get-Content src/CamraClient.csproj)).Project.PropertyGroup.Ver
 $sha = (Get-FileHash release/CamraClient.exe -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifest = [ordered]@{
   version = "$version"
-  url     = "https://github.com/camraa/camraclient/raw/main/release/CamraClient.exe"
+  url     = "https://github.com/camraa/camraclient/releases/download/v$version/CamraClient.exe"
   sha256  = $sha
   notes   = $Notes
   date    = (Get-Date).ToString("yyyy-MM-dd")
