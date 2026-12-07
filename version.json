@@ -1,8 +1,10 @@
 {
   "version": "0.6.0",
-  "url": "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe",
-  "mirrors": [],
+  "url": "https://camra.fr/download/CamraClient-0.6.0.exe",
+  "mirrors": [
+    "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe"
+  ],
   "sha256": "f982b9943ef7d4505d4dcf131d877179d9bc2acd84a59e6ee99a62ff00001c38",
   "notes": "v0.6 : dictée vocale hors ligne avec Whisper (gratuite, rien n'est envoyé), mises à jour depuis camra.fr.",
-  "date": "2026-12-06"
+  "date": "2026-12-07"
 }
