@@ -14,7 +14,7 @@
     "qwen3.8-max": 3.5, "qwen3.8-flash": 0.98,
     "deepseek-v4-pro": 0.7, "deepseek-v4.1-flash": 0.14, "deepseek-v4-flash": 0.14,
     "mimo-v2.6-pro": 0.42, "mimo-v2.6-flash": 0.14, "minimax-m3.1-flash": 0.42, "hy4-preview": 1.4,
-    "camra-gpt": 4.2, "camra-arion": 3.5,
+    "camra-gpt": 4.2, "camra-arion": 3.5, "camra-beast": 3.5,
   };
 
   const FAMILIES = [
