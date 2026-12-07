@@ -30,6 +30,7 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Crash.Capture(ex, "fatal"); };
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
         Updater.CleanupOld();
+        if (Launcher.UpdateAndRelaunch(args)) return; // a newer version was installed and started
         var form = new MainForm(args.Contains("--hidden"));
         SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));
         Application.Run(form);

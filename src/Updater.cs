@@ -7,6 +7,7 @@ namespace CamraClient;
 /// <summary>
 /// Self-update. The manifest (version.json) and the exe are hosted on camra.fr/download (tools/publish-update.ps1);
 /// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, date, mirrors[].
+/// At every start, Launcher.cs uses this to install a newer version before the window opens.
 /// </summary>
 public static class Updater
 {
@@ -26,7 +27,7 @@ public static class Updater
         catch { }
     }
 
-    static async Task<JsonObject> Manifest()
+    static async Task<JsonObject> Manifest(TimeSpan timeout, CancellationToken ct)
     {
         var errors = new List<string>();
         foreach (var url in ManifestUrls)
@@ -35,7 +36,8 @@ public static class Updater
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, url + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
                 req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(timeout);
                 using var res = await Http.SendAsync(req, cts.Token);
                 res.EnsureSuccessStatusCode();
                 var m = JsonNode.Parse(await res.Content.ReadAsStringAsync(cts.Token))!.AsObject();
@@ -43,21 +45,27 @@ public static class Updater
                 m["source"] = url;
                 return m;
             }
-            catch (Exception ex) { errors.Add($"{new Uri(url).Host} : {ex.Message}"); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { errors.Add($"{new Uri(url).Host} : {ex.Message}"); }
         }
+        ct.ThrowIfCancellationRequested();
         throw new Exception("Vérification des mises à jour impossible (" + string.Join(" ; ", errors) + ").");
     }
 
-    public static async Task<JsonObject> Check()
+    /// <summary>True when <paramref name="latest"/> is strictly newer than <paramref name="current"/>.</summary>
+    public static bool IsNewer(string? latest, string? current) =>
+        Version.TryParse(latest, out var lv) && Version.TryParse(current, out var cv) && lv > cv;
+
+    public static Task<JsonObject> Check() => Check(TimeSpan.FromSeconds(20), CancellationToken.None);
+
+    public static async Task<JsonObject> Check(TimeSpan timeout, CancellationToken ct)
     {
-        var m = await Manifest();
+        var m = await Manifest(timeout, ct);
         var latest = m["version"]?.ToString() ?? "0.0.0";
-        var newer = Version.TryParse(latest, out var lv) && Version.TryParse(Bridge.Version, out var cv) && lv > cv;
         return new JsonObject
         {
             ["current"] = Bridge.Version,
             ["latest"] = latest,
-            ["available"] = newer,
+            ["available"] = IsNewer(latest, Bridge.Version),
             ["notes"] = m["notes"]?.DeepClone(),
             ["url"] = m["url"]?.DeepClone(),
             ["mirrors"] = m["mirrors"]?.DeepClone(),
@@ -77,15 +85,27 @@ public static class Updater
         return list;
     }
 
-    /// <summary>Downloads, verifies and swaps the exe, then restarts. Returns false if nothing to do.</summary>
+    /// <summary>From the app (Settings → About): downloads, verifies and swaps the exe, then restarts. False if nothing to do.</summary>
     public static async Task<bool> Install(Action<double>? progress)
     {
         var info = await Check();
         if (info["available"]?.GetValue<bool>() != true) return false;
+        await Apply(info, progress, CancellationToken.None);
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true });
+        return true;
+    }
+
+    /// <summary>
+    /// Downloads the exe described by <paramref name="info"/> (url, then mirrors), checks its SHA-256 and puts it in place of
+    /// <paramref name="exe"/> (the running exe by default: Windows lets a running exe be renamed). The previous exe stays as
+    /// *.old.exe until the next start (CleanupOld). Restarts nothing. On any failure the current exe is left as it was.
+    /// </summary>
+    public static async Task Apply(JsonObject info, Action<double>? progress, CancellationToken ct, string? exe = null)
+    {
         var urls = DownloadUrls(info);
         if (urls.Count == 0) throw new Exception("URL de mise à jour manquante.");
         var expected = info["sha256"]?.ToString()?.ToLowerInvariant() ?? "";
-        var exe = Environment.ProcessPath!;
+        exe ??= Environment.ProcessPath!;
         var dir = Path.GetDirectoryName(exe)!;
         var tmp = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".new.exe");
 
@@ -95,12 +115,12 @@ public static class Updater
         {
             try
             {
-                await Download(url, tmp, progress);
+                await Download(url, tmp, progress, ct);
                 if (expected != "")
                 {
                     string hash;
                     await using (var fs = File.OpenRead(tmp))
-                        hash = Convert.ToHexString(await SHA256.HashDataAsync(fs)).ToLowerInvariant();
+                        hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
                     if (hash != expected) throw new Exception("le fichier téléchargé ne correspond pas (SHA-256)");
                 }
                 ok = true;
@@ -108,33 +128,38 @@ public static class Updater
             }
             catch (Exception ex)
             {
-                last = new Exception($"{new Uri(url).Host} : {ex.Message}");
                 try { File.Delete(tmp); } catch { }
+                if (ct.IsCancellationRequested) throw new OperationCanceledException("Mise à jour annulée.", ex, ct);
+                last = new Exception($"{new Uri(url).Host} : {ex.Message}");
             }
         }
         if (!ok) throw new Exception("Mise à jour annulée : " + last?.Message);
         var old = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".old.exe");
         if (File.Exists(old)) File.Delete(old);
-        File.Move(exe, old);        // a running exe can be renamed on Windows
-        File.Move(tmp, exe);
-        Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
-        return true;
+        File.Move(exe, old);
+        try { File.Move(tmp, exe); }
+        catch
+        {
+            File.Move(old, exe); // put the working version back
+            try { File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
-    static async Task Download(string url, string tmp, Action<double>? progress)
+    static async Task Download(string url, string tmp, Action<double>? progress, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
-        using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+        using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         res.EnsureSuccessStatusCode();
         var total = res.Content.Headers.ContentLength ?? 0;
-        await using var src = await res.Content.ReadAsStreamAsync();
+        await using var src = await res.Content.ReadAsStreamAsync(ct);
         await using var dst = File.Create(tmp);
         var buf = new byte[1 << 16];
         long done = 0; int n;
-        while ((n = await src.ReadAsync(buf)) > 0)
+        while ((n = await src.ReadAsync(buf, ct)) > 0)
         {
-            await dst.WriteAsync(buf.AsMemory(0, n));
+            await dst.WriteAsync(buf.AsMemory(0, n), ct);
             done += n;
             if (total > 0) progress?.Invoke((double)done / total);
         }
