@@ -256,6 +256,14 @@ public static class SingleInstance
         return false;
     }
 
+    /// <summary>Frees the name before relaunching a freshly updated exe (Launcher.cs). Same thread as Acquire.</summary>
+    public static void Release()
+    {
+        try { _mutex?.ReleaseMutex(); } catch { }
+        _mutex?.Dispose();
+        _mutex = null;
+    }
+
     public static void Listen(Action onShow)
     {
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, Name + "-show");

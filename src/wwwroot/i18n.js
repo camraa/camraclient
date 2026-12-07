@@ -210,7 +210,7 @@ const I18N = (() => {
     "Fermer dans la zone de notification": "Close to system tray",
     "Raccourci global": "Global hotkey",
     "Mises à jour automatiques": "Automatic updates",
-    "Vérifie au démarrage si une nouvelle version est disponible": "Check for a new version at startup",
+    "Installe automatiquement les nouvelles versions à chaque lancement": "Installs new versions automatically at every start",
     "Utilisé pour toute nouvelle conversation": "Used for every new conversation",
     "Largeur du fil": "Thread width",
     "Replier les longs messages": "Collapse long messages",
