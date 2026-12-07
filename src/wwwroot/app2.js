@@ -912,7 +912,7 @@ window.renderSettings = function () {
       h("div", { class: "card" },
         row("Fermer dans la zone de notification", "La croix cache la fenêtre au lieu de quitter. Les réponses continuent en arrière-plan.", sw(st.closeToTray, v => saveSettings({ closeToTray: v }))),
         row("Raccourci global", "Ouvre CAMRA sur une nouvelle question depuis n'importe quelle application", h("div", { style: "display:flex;gap:8px;align-items:center" }, sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
-        row("Mises à jour automatiques", "Vérifie au démarrage si une nouvelle version est disponible", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
+        row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
       h("h4", {}, "Nouvelles conversations"),
       h("div", { class: "card" },
         row("Modèle", "Utilisé pour toute nouvelle conversation", sel(st.defaultModel, modelOpts, v => { S.draft.model = v; saveSettings({ defaultModel: v }); updateComposer(); })),
@@ -1228,7 +1228,11 @@ init = async function () {
   refreshMcp();
   applyAppearance();
   renderSidebar();
-  if (S.settings.autoUpdate) setTimeout(() => checkUpdate(false), 4000);
+  if (S.settings.autoUpdate) {
+    setTimeout(() => checkUpdate(false), 4000);
+    // left open for days (tray, autostart): look again every 6 h, the update itself is installed at the next start
+    setInterval(() => { if (S.settings.autoUpdate) checkUpdate(false); }, 6 * 3600 * 1000);
+  }
   setInterval(updateStatus, 5000);
 };
 

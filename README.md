@@ -90,6 +90,8 @@ Publier une version : augmenter `<Version>` dans `src/CamraClient.csproj` et fus
 
 `tools/publish-update.ps1` envoie l'exe sur le Pi (`/var/www/html/download/CamraClient-<version>.exe` et `CamraClient.exe`) et écrit `version.json` (version, URL camra.fr, miroir GitHub éventuel, SHA-256, notes) sur le Pi et à la racine du dépôt : committer ce fichier sur `main` pour que le secours GitHub soit à jour. L'app lit d'abord `https://camra.fr/download/version.json`, puis `version.json` sur `main` si camra.fr ne répond pas. Lien de téléchargement stable pour le site : `https://camra.fr/download/CamraClient.exe`.
 
+**Mise à jour au lancement (≥ 0.7.0)** : à chaque démarrage, avant d'ouvrir la fenêtre, l'app lit le manifeste (4 s max). Si une version plus récente existe, une petite fenêtre « Mise à jour vers la version X… » la télécharge, vérifie le SHA-256, remplace l'exe et relance CAMRA (bouton « Plus tard » pour passer). Hors ligne, camra.fr lent, dossier en lecture seule ou erreur : la version actuelle démarre normalement. Au démarrage automatique (`--hidden`), la mise à jour se fait sans fenêtre. Désactivable dans Réglages (« Mises à jour automatiques »), avec `--no-update` ou `CAMRA_NO_UPDATE=1` ; jamais pour les builds de dev (`bin\`, `dist\`). Publier une version mineure = `publish-update.ps1`, les clients la reçoivent au lancement suivant.
+
 ## Tester sans consommer de tokens
 
 ```powershell
@@ -120,6 +122,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Sync.cs` | Synchronisation des conversations avec le compte camra.fr |
 | `src/Extras.cs` | Comparaison de modèles, tâches programmées, installation/désinstallation, instance unique |
 | `src/Updater.cs` | Mise à jour automatique (camra.fr, GitHub en secours) |
+| `src/Launcher.cs` | Vérification et installation de la mise à jour à chaque lancement |
 | `src/LocalWhisper.cs` | Dictée vocale hors ligne (Whisper.net, DLL intégrées à l'exe, modèle téléchargé au premier usage) |
 | `tools/publish-update.ps1` | Publication d'une version sur camra.fr/download |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
