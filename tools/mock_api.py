@@ -11,7 +11,7 @@ import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon",
-          "deepseek-v4-flash", "camra-gpt", "camra-arion", "internal-upstream-model"]
+          "deepseek-v4-flash", "camra-gpt", "camra-arion", "camra-beast", "internal-upstream-model"]
 LOG = []
 LINKS = {}  # code -> polls
 SYNC = {}   # account -> {session id -> {id, rev, updated_at, deleted, title, data}}
