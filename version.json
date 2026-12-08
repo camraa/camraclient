@@ -1,10 +1,10 @@
 {
-  "version": "0.8.0",
-  "url": "https://camra.fr/download/CamraClient-0.8.0.exe",
+  "version": "0.8.1",
+  "url": "https://camra.fr/download/CamraClient-0.8.1.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.8.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.8.1/CamraClient.exe"
   ],
-  "sha256": "5e6abb6c5c59dc70b54f72cc0c28388e404cf7ee642d53503c77238e193ec447",
-  "notes": "v0.8.0 : piloter ce PC depuis camra.fr/app/ (option dans Réglages → Compte)",
+  "sha256": "d9a9715b8ee56bd179613bcee704ab36bb79e49179cf058fc149de2e469c21d7",
+  "notes": "v0.8.1 : pilotage depuis camra.fr activé par défaut pour les revendeurs et admins",
   "date": "2026-12-08"
 }
