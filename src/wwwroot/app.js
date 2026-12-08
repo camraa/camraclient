@@ -1169,6 +1169,8 @@ const Mock = {
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
       case "site.open": return true;
+      case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
+      case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, status: c.enabled ? "ready" : "stopped", error: "", tools: c.enabled ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
       case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];

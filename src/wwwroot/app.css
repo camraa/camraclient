@@ -504,3 +504,26 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .rw-warn{color:#f5a524;font-size:13px}
 .rw-note{opacity:.75;font-size:13px}
 .rw-pre{max-height:120px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
+
+/* v0.9 : menu Extensions (MCP, Plugins, Skills) */
+.x-menu{min-width:240px}
+.x-sub{min-width:270px;max-height:70vh;overflow:auto}
+.menu .x-ic{width:18px;height:18px;display:grid;place-items:center;color:var(--muted);flex:none}
+.menu .x-ic svg{width:16px;height:16px}
+.menu .mi .k+.chev{margin-left:6px;padding-left:0}
+.menu .x-row{cursor:default}
+.menu .x-row .x-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.menu .x-row .switch{transform:scale(.85);transform-origin:right center}
+.x-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+.x-dot.ready{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.x-dot.starting{background:var(--amber);animation:pulse 1s infinite}
+.x-dot.error{background:var(--err)}
+.x-dot.stopped{background:var(--ok);opacity:.55}
+.menu .x-plugin .x-name{flex:1}
+.x-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.x-path code{font:12px var(--mono);word-break:break-all}
+.skill-card .top .x-ic{width:18px;height:18px;color:var(--accent)}
+.skill-card .top .x-ic svg{width:16px;height:16px}
+.skill-card .badge.x-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.skill-card .badge.x-miss{background:color-mix(in srgb,var(--err) 18%,transparent);color:var(--err)}
+.x-pre{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
