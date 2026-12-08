@@ -63,15 +63,27 @@ public sealed class Mcp
         await _startLock.WaitAsync();
         try
         {
+            McpConfig.Sync();
+            StopChanged();
             var cfgs = Store.Instance.Settings.McpServers;
-            foreach (var name in _conns.Keys.ToList())
-                if (!cfgs.Any(c => c.Name == name && c.Enabled)) StopOne(name);
             var tasks = cfgs.Where(c => c.Enabled && !string.IsNullOrWhiteSpace(c.Command))
                 .Where(c => !_conns.TryGetValue(c.Name, out var x) || x.Status is "stopped" || (x.Status == "error" && x.P?.HasExited != false))
                 .Select(StartOne);
             await Task.WhenAll(tasks);
         }
         finally { _startLock.Release(); }
+    }
+
+    static bool SameCmd(McpServerConfig a, McpServerConfig b) =>
+        a.Command == b.Command && a.Args.SequenceEqual(b.Args) && a.Env.OrderBy(k => k.Key).SequenceEqual(b.Env.OrderBy(k => k.Key));
+
+    /// <summary>Stops the servers that were removed, switched off or whose command changed (e.g. mcp.json edited).</summary>
+    public void StopChanged()
+    {
+        var cfgs = Store.Instance.Settings.McpServers;
+        foreach (var (name, c) in _conns.ToList())
+            if (!cfgs.Any(x => x.Name == name && x.Enabled && SameCmd(x, c.Cfg))) StopOne(name);
+        Notify();
     }
 
     public async Task Restart(string? name)
@@ -99,7 +111,9 @@ public sealed class Mcp
         Notify();
         try
         {
-            var psi = new ProcessStartInfo("cmd.exe")
+            // an absolute .exe (e.g. C:\Users\x\.bun\bin\bunx.exe) runs directly: cmd /c mangles quoted paths
+            var direct = Path.IsPathRooted(cfg.Command) && cfg.Command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(cfg.Command);
+            var psi = new ProcessStartInfo(direct ? cfg.Command : "cmd.exe")
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -110,9 +124,12 @@ public sealed class Mcp
                 StandardErrorEncoding = new UTF8Encoding(false),
                 StandardInputEncoding = new UTF8Encoding(false),
             };
-            psi.ArgumentList.Add("/d");
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add(cfg.Command);
+            if (!direct)
+            {
+                psi.ArgumentList.Add("/d");
+                psi.ArgumentList.Add("/c");
+                psi.ArgumentList.Add(cfg.Command);
+            }
             foreach (var a in cfg.Args) psi.ArgumentList.Add(a);
             foreach (var kv in cfg.Env) psi.Environment[kv.Key] = kv.Value;
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -128,7 +145,8 @@ public sealed class Mcp
             p.BeginErrorReadLine();
             _ = Task.Run(() => ReadLoop(c));
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            // first start of a bunx/npx server downloads the package: give it time
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
             await Request(c, "initialize", new JsonObject
             {
                 ["protocolVersion"] = "2025-06-18",
