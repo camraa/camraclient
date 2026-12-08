@@ -67,6 +67,9 @@ public sealed class SyncService
         catch { }
     }
 
+    /// <summary>The camra.fr account is a reseller or admin: remote control is on by default (Remote.cs).</summary>
+    public static bool RemoteDefault { get; private set; }
+
     public bool Active => Store.Instance.Settings.SyncEnabled && Store.Instance.ApiKey != "";
 
     public JsonObject Status() => new()
@@ -155,6 +158,7 @@ public sealed class SyncService
             // 0. account check: a different account => start from scratch (never mix two accounts' conversations)
             var me = await Send(HttpMethod.Get, "/api/app/sync/status", null, ct);
             var account = me?["account"]?.ToString() ?? "";
+            RemoteDefault = me?["remote_default"]?.GetValue<bool>() ?? false;
             if (_st.Account != "" && account != "" && _st.Account != account) { var d = _st.Device; _st = new SyncState { Device = d }; }
             _st.Account = account;
 

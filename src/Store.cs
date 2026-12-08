@@ -75,6 +75,7 @@ public sealed class Settings
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
     public string RemoteDeviceId { get; set; } = "";  // random id of this PC for camra.fr
+    public string RemoteChoice { get; set; } = "";    // "" = never chosen: resellers/admins get remote control on by default; "on" | "off" once chosen
     public bool AutoStart { get; set; }
     public bool InstallDismissed { get; set; }
     public string PreviewUrl { get; set; } = "http://localhost:3000";

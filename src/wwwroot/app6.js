@@ -25,7 +25,7 @@ function remoteCardEl() {
     row("Piloter ce PC depuis camra.fr", "Depuis camra.fr/app/ (sur ton téléphone par exemple), envoie des messages à l'agent de ce PC et suis la réponse en direct. L'application doit rester ouverte.",
       sw(!!S.settings.remoteEnabled, async v => {
         if (v && !confirm("Activer le pilotage depuis camra.fr ?\n\nToute personne connectée à ton compte camra.fr pourra envoyer des messages à l'agent de ce PC. Chaque modification de fichier et chaque commande devra quand même être autorisée, sur le téléphone ou ici. La double authentification (2FA) est obligatoire sur ton compte.")) { renderSettings(); return; }
-        await saveSettings({ remoteEnabled: v });
+        await saveSettings({ remoteEnabled: v, remoteChoice: v ? "on" : "off" });
         await remoteStatus(); refreshRemoteCard();
       })),
     row("Dossier de travail", "Les nouvelles conversations lancées depuis le web travaillent uniquement dans ce dossier. Les conversations existantes gardent le leur.",
@@ -54,6 +54,11 @@ window.renderSettings = function () {
 };
 
 on("remote.status", st => { Remote.st = st; refreshRemoteCard(); });
+on("remote.defaulted", st => {
+  Remote.st = st; S.settings.remoteEnabled = true; S.settings.remoteChoice = "default";
+  toast("📱 Pilotage depuis camra.fr activé (compte revendeur / admin). Désactivable dans Réglages → Compte.");
+  if (S.view === "settings" && setPage === "account") renderSettings();
+});
 on("remote.command", d => {
   if (d.type === "send") toast(`📱 Message reçu depuis camra.fr : « ${d.text} »`);
   else if (d.type === "stop") toast("📱 Arrêt demandé depuis camra.fr.");
