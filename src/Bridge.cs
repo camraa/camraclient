@@ -230,7 +230,7 @@ public sealed class Bridge
                 var path = await OnUi(() =>
                 {
                     var html = S(p, "ext") == "html";
-                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? "Page web|*.html" : "Markdown|*.md|Texte|*.txt", Title = "Exporter la conversation" };
+                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? L.T("Page web") + "|*.html" : "Markdown|*.md|" + L.T("Texte") + "|*.txt", Title = L.T("Exporter la conversation") };
                     return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
                 });
                 if (path == null) return false;
@@ -580,7 +580,7 @@ public sealed class Bridge
             case "dialog.folder":
                 return await OnUi(() =>
                 {
-                    using var d = new FolderBrowserDialog { Description = "Choisir le dossier du projet", UseDescriptionForTitle = true, ShowNewFolderButton = true };
+                    using var d = new FolderBrowserDialog { Description = L.T("Choisir le dossier du projet"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
                     var init = S(p, "initial");
                     if (Directory.Exists(init)) d.InitialDirectory = init;
                     return d.ShowDialog(_form) == DialogResult.OK ? d.SelectedPath : null;
@@ -591,8 +591,8 @@ public sealed class Bridge
                 var images = p["images"]?.GetValue<bool>() == true;
                 var paths = await OnUi(() =>
                 {
-                    using var d = new OpenFileDialog { Multiselect = true, Title = images ? "Ajouter des images" : "Ajouter des fichiers" };
-                    if (images) d.Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|Tous les fichiers|*.*";
+                    using var d = new OpenFileDialog { Multiselect = true, Title = images ? L.T("Ajouter des images") : L.T("Ajouter des fichiers") };
+                    if (images) d.Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|" + L.T("Tous les fichiers") + "|*.*";
                     var init = S(p, "initial");
                     if (Directory.Exists(init)) d.InitialDirectory = init;
                     return d.ShowDialog(_form) == DialogResult.OK ? d.FileNames : null;

@@ -179,7 +179,7 @@ public static class Installer
         Directory.CreateDirectory(Dir);
         var src = Environment.ProcessPath!;
         if (!IsInstalled) File.Copy(src, Exe, true);
-        Shortcut(StartMenuLink, Exe, "CAMRA — tous les modèles d'IA, une seule clé");
+        Shortcut(StartMenuLink, Exe, L.T("CAMRA — tous les modèles d'IA, une seule clé"));
         if (desktopShortcut) Shortcut(DesktopLink, Exe, "CAMRA");
         using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
         k.SetValue("DisplayName", "CAMRA");
@@ -199,8 +199,8 @@ public static class Installer
     /// <summary>Called with --uninstall (from Windows "Apps" settings).</summary>
     public static void Uninstall(bool quiet)
     {
-        if (!quiet && MessageBox.Show("Désinstaller CAMRA de ce PC ?", "CAMRA", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        var deleteData = !quiet && MessageBox.Show("Supprimer aussi tes conversations et réglages (dossier %APPDATA%\\CamraClient) ?\n\nNon = les garder pour une réinstallation.",
+        if (!quiet && MessageBox.Show(L.T("Désinstaller CAMRA de ce PC ?"), "CAMRA", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        var deleteData = !quiet && MessageBox.Show(L.T("Supprimer aussi tes conversations et réglages (dossier %APPDATA%\\CamraClient) ?\n\nNon = les garder pour une réinstallation."),
             "CAMRA", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         try { File.Delete(StartMenuLink); } catch { }
         try { File.Delete(DesktopLink); } catch { }
@@ -209,7 +209,7 @@ public static class Installer
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CamraClient");
         var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{Dir}\"" + (deleteData ? $" & rmdir /s /q \"{data}\"" : "");
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
-        if (!quiet) MessageBox.Show("CAMRA a été désinstallé.", "CAMRA", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!quiet) MessageBox.Show(L.T("CAMRA a été désinstallé."), "CAMRA", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     public static bool AutoStartEnabled

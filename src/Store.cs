@@ -41,7 +41,7 @@ public sealed class Settings
     public bool WindowMaximized { get; set; }
 
     // ---- v0.2 ----
-    public string Language { get; set; } = "fr";
+    public string Language { get; set; } = L.SystemDefault();
     public string UiFont { get; set; } = "";
     public string CodeFont { get; set; } = "";
     public double Zoom { get; set; } = 1.0;

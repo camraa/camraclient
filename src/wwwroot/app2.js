@@ -24,7 +24,7 @@ const BUILTIN_SKILLS = [
 const allSkills = () => {
   const user = S.settings.skills || [];
   const names = new Set(user.map(s => s.name.toLowerCase()));
-  return [...user, ...BUILTIN_SKILLS.filter(b => !names.has(b.name))];
+  return [...user, ...BUILTIN_SKILLS.filter(b => !names.has(b.name)).map(b => ({ ...b, description: I18N.t(b.description), content: I18N.t(b.content) }))];
 };
 
 /* ------------------------------------------------------------------ view switching (adds "extensions") */
@@ -522,7 +522,7 @@ refreshAccount = async function () {
 function toMarkdown(s) {
   const lines = [`# ${s.title}`, "", `- Modèle : ${Models.pretty(s.model)} (\`${s.model}\`)`, `- Mode : ${s.mode}`];
   if (s.cwd) lines.push(`- Dossier : \`${s.cwd}\``);
-  lines.push(`- Exporté le : ${new Date().toLocaleString("fr-FR")}`, "");
+  lines.push(`- Exporté le : ${new Date().toLocaleString(I18N.locale)}`, "");
   if (s.summary) lines.push("> **Checkpoint** — " + s.summary.replace(/\n/g, "\n> "), "");
   for (const m of s.messages || []) {
     if (m.role === "user") lines.push("## Toi", "", msgText(m.content), "");
@@ -1022,7 +1022,7 @@ window.renderSettings = function () {
   if (setPage === "extensions") {
     page.append(h("h2", {}, "Extensions"), h("p", { class: "sub" }, "Skills et serveurs MCP"),
       h("div", { class: "card" },
-        row("Skills", `${allSkills().length} skill(s), dont ${(st.skills || []).length} personnalisé(s)`, h("button", { class: "btn", onclick: () => openExtensions("skills") }, "Gérer")),
+        row("Skills", I18N.f("{X} skill(s), dont {X} personnalisé(s)", allSkills().length, (st.skills || []).length), h("button", { class: "btn", onclick: () => openExtensions("skills") }, "Gérer")),
         row("Outils de l'agent", "Lecture, écriture, recherche, shell et outils MCP", h("button", { class: "btn", onclick: () => openExtensions("tools") }, "Voir"))),
       h("h4", {}, "Serveurs MCP"));
     const box = h("div", {});
@@ -1116,7 +1116,7 @@ function renderAccountPage(page, st) {
     h("div", { class: "top" }, st.linkedAvatar ? h("img", { src: st.linkedAvatar, class: "avatar" }) : h("div", { class: "brand-mark", style: "width:26px;height:26px;margin:0" }),
       h("b", {}, "CAMRA"), h("span", { class: "pill " + (st.hasKey ? "ok" : "warn") }, st.hasKey ? (linked ? "connecté" : "clé manuelle") : "non connecté")),
     h("p", {}, st.hasKey ? `${st.linkedName ? st.linkedName + " · " : ""}clé ${st.linkedKeyName || st.keyMasked}` : "Connecte ton compte camra.fr pour utiliser tes tokens."),
-    b ? h("div", {}, h("div", { style: "font-size:20px;font-weight:600" }, b.value.toLocaleString("fr-FR")), h("div", { class: "muted", style: "font-size:12px" }, "tokens restants")) : null,
+    b ? h("div", {}, h("div", { style: "font-size:20px;font-weight:600" }, b.value.toLocaleString(I18N.locale)), h("div", { class: "muted", style: "font-size:12px" }, "tokens restants")) : null,
     h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
       linked
         ? h("button", { class: "btn sm danger", onclick: async () => { if (await confirmDialog("Délier ce PC ?", "La clé API sera supprimée de cet ordinateur. Elle reste active sur ton compte.", "Délier")) { S.settings = await rpc("link.unlink"); refreshAccount(); renderSettings(); } } }, "Délier")
@@ -1174,7 +1174,7 @@ function renderAccountPage(page, st) {
     page.append(h("h4", {}, "Détails du compte"), info);
     rpc("account.get").then(acc => {
       const kv = h("div", { class: "kv" });
-      const flat = (o, p = "") => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === "object" && !Array.isArray(v)) flat(v, p + k + "."); else kv.append(h("span", { class: "k" }, p + k), h("span", {}, typeof v === "number" ? v.toLocaleString("fr-FR") : String(v))); } };
+      const flat = (o, p = "") => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === "object" && !Array.isArray(v)) flat(v, p + k + "."); else kv.append(h("span", { class: "k" }, p + k), h("span", {}, typeof v === "number" ? v.toLocaleString(I18N.locale) : String(v))); } };
       flat(acc);
       info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl" }, kv), h("button", { class: "btn", onclick: () => { refreshAccount().then(renderSettings); } }, "Actualiser"))));
     }).catch(e => info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl", style: "color:var(--err)" }, e.message)))));

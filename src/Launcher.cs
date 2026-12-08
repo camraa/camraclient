@@ -56,7 +56,7 @@ public static class Launcher
         catch { return false; } // offline or camra.fr slow: start the current version, no waiting
         if (info["available"]?.GetValue<bool>() != true) return false;
 
-        ui?.Status($"Mise à jour vers la version {info["latest"]}…", true);
+        ui?.Status(L.T("Mise à jour vers la version {0}…", info["latest"]?.ToString() ?? ""), true);
         try
         {
             await Updater.Apply(info, p => ui?.Progress(p), ct);
@@ -81,9 +81,9 @@ public static class Launcher
 /// <summary>Small start window: "Recherche de mises à jour…", then a progress bar while the new version downloads.</summary>
 sealed class Splash : Form
 {
-    readonly Label _label = new() { AutoSize = false, Dock = DockStyle.Top, Height = 34, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(220, 218, 230), Text = "Recherche de mises à jour…" };
+    readonly Label _label = new() { AutoSize = false, Dock = DockStyle.Top, Height = 34, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(220, 218, 230), Text = L.T("Recherche de mises à jour…") };
     readonly ProgressBar _bar = new() { Dock = DockStyle.Top, Height = 6, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 25 };
-    readonly LinkLabel _later = new() { AutoSize = true, Text = "Plus tard", Visible = false, LinkColor = Color.FromArgb(160, 140, 230), ActiveLinkColor = Color.White };
+    readonly LinkLabel _later = new() { AutoSize = true, Text = L.T("Plus tard"), Visible = false, LinkColor = Color.FromArgb(160, 140, 230), ActiveLinkColor = Color.White };
     readonly CancellationTokenSource _cts = new();
     public bool Updated { get; private set; }
 
@@ -100,7 +100,7 @@ sealed class Splash : Form
         var title = new Label { Text = "CAMRA", Dock = DockStyle.Top, Height = 34, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f) };
         _label.Font = new Font("Segoe UI", 9.5f);
         _later.Font = new Font("Segoe UI", 9f);
-        _later.LinkClicked += (_, _) => { _later.Enabled = false; _label.Text = "Annulation…"; _cts.Cancel(); };
+        _later.LinkClicked += (_, _) => { _later.Enabled = false; _label.Text = L.T("Annulation…"); _cts.Cancel(); };
         var bottom = new Panel { Dock = DockStyle.Top, Height = 26 };
         _later.Location = new Point(0, 6);
         bottom.Controls.Add(_later);
