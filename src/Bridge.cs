@@ -13,6 +13,7 @@ public sealed class Bridge
     readonly Compare _compare;
     readonly Scheduler _scheduler;
     readonly SyncService _sync;
+    readonly RemoteService _remote;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
     public Bridge(MainForm form, CoreWebView2 core)
@@ -25,6 +26,7 @@ public sealed class Bridge
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text) => { _agent.Send(sess, text, null); return true; });
         _sync = new SyncService(this, id => _agent.IsRunning(id));
+        _remote = new RemoteService(this, _agent);
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
@@ -43,7 +45,11 @@ public sealed class Bridge
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
     public void SyncSoon() => _ = Task.Delay(3000).ContinueWith(_ => _sync.Run(false));
 
-    public void Emit(string ev, JsonNode? data) => Post(new JsonObject { ["event"] = ev, ["data"] = data });
+    public void Emit(string ev, JsonNode? data)
+    {
+        _remote?.OnEmit(ev, data);
+        Post(new JsonObject { ["event"] = ev, ["data"] = data });
+    }
 
     async Task Handle(JsonNode? msg)
     {
@@ -118,6 +124,7 @@ public sealed class Bridge
                 next.ApiKeyProtected = store.Settings.ApiKeyProtected;
                 store.Settings = next;
                 store.SaveSettings();
+                _remote.Apply();
                 return SettingsJson();
             }
 
@@ -440,6 +447,10 @@ public sealed class Bridge
 
             case "sync.status":
                 return _sync.Status();
+
+            case "remote.status":
+                _remote.Apply();
+                return _remote.Status();
 
             case "sync.run":
                 return await _sync.Run(true);

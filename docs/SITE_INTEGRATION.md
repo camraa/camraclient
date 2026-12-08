@@ -145,3 +145,18 @@ Tout ce document est implémenté côté site (camra-api `app-routes.js`, tests 
 - §6 : routes de synchro + onglet `/panel/?tab=conversations` (liste, lecture, suppression → tombstone). Le serveur vérifie lui-même `stored:false` : un client doit **ne pas** avancer son curseur `rev` quand `stored` vaut `false`.
 - §7 : rapports d'erreur, conservés 90 jours.
 
+
+## Pilotage depuis camra.fr/app/ (v0.8.0, `src/Remote.cs`)
+
+Option « Piloter ce PC depuis camra.fr » (Réglages → Compte), désactivée par défaut. L'application ouvre une requête
+sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'a pas la 2FA ou moins de 50 € d'achats.
+
+- `POST /api/app/remote/poll` (clé) `{ device, name, version, folder }` → attend jusqu'à 25 s et renvoie `{ commands: [...] }` :
+  `{ type: "send", session, text, model? }`, `{ type: "stop", session }`, `{ type: "approve", session, call_id, decision: "allow"|"deny" }`.
+  Erreurs : 403 `ERR_REMOTE_2FA`, 403 `ERR_WEB_LOCKED`.
+- `POST /api/app/remote/events` (clé) `{ device, events: [{ ev, data }] }` : les événements de l'interface
+  (`turn.start`, `turn.end`, `msg.delta`, `msg.reasoning`, `msg.append`, `tool.approval`, `tool.running`, `notice`, `session.updated`),
+  envoyés par lots toutes les 400 ms, textes d'outils coupés à 4000 caractères, images retirées.
+- Un tour demandé depuis le web demande toujours l'autorisation pour `write_file`, `edit_file` et `run_command`, même si
+  « Toujours autoriser » ou l'acceptation automatique sont actifs sur le PC. « Toujours autoriser » n'existe pas côté web.
+- Une conversation nouvelle lancée depuis le web travaille dans `RemoteFolder` (refusée s'il n'est pas choisi).

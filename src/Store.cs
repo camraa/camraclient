@@ -72,6 +72,9 @@ public sealed class Settings
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)
     public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
+    public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
+    public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
+    public string RemoteDeviceId { get; set; } = "";  // random id of this PC for camra.fr
     public bool AutoStart { get; set; }
     public bool InstallDismissed { get; set; }
     public string PreviewUrl { get; set; } = "http://localhost:3000";

@@ -9,6 +9,10 @@ public sealed class Agent(Bridge bridge)
     readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
     readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _approvals = new();
     readonly ConcurrentDictionary<string, bool> _alwaysAllow = new(); // sessionId:tool
+    readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
+
+    /// <summary>The next turn of this session was asked from camra.fr (Remote.cs).</summary>
+    public void MarkRemote(string id) => _remote[id] = true;
 
     public bool IsRunning(string id) => _running.ContainsKey(id);
 
@@ -209,7 +213,7 @@ public sealed class Agent(Bridge bridge)
                     else
                     {
                         var allowed = true;
-                        if (Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && !Store.Instance.Settings.AutoAccept && !s.AutoApprove && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))
+                        if (Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && (_remote.ContainsKey(s.Id) || (!Store.Instance.Settings.AutoAccept && !s.AutoApprove && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))))
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                             _approvals[s.Id + ":" + tc.Id] = tcs;
@@ -254,6 +258,7 @@ public sealed class Agent(Bridge bridge)
         finally
         {
             _running.TryRemove(s.Id, out _);
+            _remote.TryRemove(s.Id, out _);
             s.Unread = true;
             if (error != null && error != "Arrêté.")
             {
