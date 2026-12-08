@@ -98,7 +98,7 @@ async function renderUsagePage(page) {
   for (const f of [0.5, 1]) svg.push(`<line x1="0" x2="${W}" y1="${H - (H - 8) * f}" y2="${H - (H - 8) * f}" class="grid"/><text x="2" y="${H - (H - 8) * f + 12}" class="ax" text-anchor="start">${esc(fmtTok(max * f))}</text>`);
   days.forEach((d, i) => {
     const v = byDay[d], hgt = v / max * (H - 8);
-    svg.push(`<rect x="${i * bw + 2}" y="${H - hgt}" width="${bw - 4}" height="${Math.max(hgt, v > 0 ? 2 : 0)}" rx="3" class="ub${i === 29 ? " today" : ""}"><title>${d} : ${Math.round(v).toLocaleString("fr-FR")} tokens</title></rect>`);
+    svg.push(`<rect x="${i * bw + 2}" y="${H - hgt}" width="${bw - 4}" height="${Math.max(hgt, v > 0 ? 2 : 0)}" rx="3" class="ub${i === 29 ? " today" : ""}"><title>${d} : ${Math.round(v).toLocaleString(I18N.locale)} tokens</title></rect>`);
     if (i % 5 === 4 || i === 29) svg.push(`<text x="${i * bw + bw / 2}" y="${H + 16}" class="ax" text-anchor="middle">${d.slice(8)}/${d.slice(5, 7)}</text>`);
   });
   svg.push("</svg>");
@@ -331,7 +331,7 @@ async function executePlan() {
   $$(".plan-bar").forEach(x => x.remove());
   await setMode("agent");
   const ta = $("#input");
-  ta.value = "Le plan est validé. Exécute-le étape par étape, puis vérifie ton travail (build, tests) et résume ce qui a été fait.";
+  ta.value = I18N.t("Le plan est validé. Exécute-le étape par étape, puis vérifie ton travail (build, tests) et résume ce qui a été fait.");
   submit();
 }
 const _renderTimeline = renderTimeline;
@@ -362,7 +362,7 @@ async function initRules() {
   if (S.view !== "chat" && S.view !== "home") closeSettings(true);
   if (ctxMode() !== "agent") await setMode("agent");
   const ta = $("#input");
-  ta.value = "Analyse ce projet (structure, langage, framework, commandes de build/test/lancement, conventions de code) puis écris un fichier CAMRA.md à la racine : un guide court et concret pour un agent IA qui va travailler sur ce projet. Ne modifie aucun autre fichier.";
+  ta.value = I18N.t("Analyse ce projet (structure, langage, framework, commandes de build/test/lancement, conventions de code) puis écris un fichier CAMRA.md à la racine : un guide court et concret pour un agent IA qui va travailler sur ce projet. Ne modifie aucun autre fichier.");
   submit();
 }
 
@@ -726,7 +726,7 @@ async function renderTasksPage(page) {
   const card = h("div", { class: "card" });
   if (!list.length) card.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucune tâche.")));
   list.forEach((t, i) => {
-    const next = t.next ? new Date(t.next).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "—";
+    const next = t.next ? new Date(t.next).toLocaleString(I18N.locale, { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "—";
     const last = t.lastRun ? timeAgo(t.lastRun) : "jamais";
     card.append(row(t.name, `${taskWhen(t)} · ${Models.pretty(t.model || S.settings.defaultModel)} · ${t.mode}${t.cwd ? " · " + baseName(t.cwd) : ""} — prochaine : ${t.enabled ? next : "désactivée"} · dernière : ${last}`,
       h("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end" },
@@ -740,14 +740,14 @@ async function renderTasksPage(page) {
     h("button", { class: "btn primary", onclick: async () => { const v = await taskDialog(null); if (v) { delete v.id; saveTasks([...list.map(strip), v]); } } }, "+ Nouvelle tâche"),
     ...[["Résumé quotidien du projet", "Fais le point sur ce projet : modifications git depuis hier, TODO restants, problèmes évidents. Résume en 10 lignes maximum.", "daily"],
       ["Vérification des tests", "Lance les tests du projet. S'ils échouent, explique pourquoi et propose un correctif (sans l'appliquer).", "interval"]].map(([n, p, k]) =>
-      h("button", { class: "btn", onclick: async () => { const v = await taskDialog({ id: "", name: n, prompt: p, cwd: curCwd(), model: S.settings.defaultModel, mode: "agent", kind: k, time: "08:30", everyHours: 4, enabled: true, autoApprove: false }); if (v) { delete v.id; saveTasks([...list.map(strip), v]); } } }, "Modèle : " + n))));
+      h("button", { class: "btn", onclick: async () => { const v = await taskDialog({ id: "", name: I18N.t(n), prompt: I18N.t(p), cwd: curCwd(), model: S.settings.defaultModel, mode: "agent", kind: k, time: "08:30", everyHours: 4, enabled: true, autoApprove: false }); if (v) { delete v.id; saveTasks([...list.map(strip), v]); } } }, "Modèle : " + n))));
 }
 
 /* ------------------------------------------------------------------ 13. share a conversation */
 function toHtml(s) {
   const css = "body{font:15px/1.6 -apple-system,Segoe UI,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1d1b26;background:#fff}h1{font-size:22px}.meta{color:#777;font-size:13px;margin-bottom:28px}.m{margin:18px 0;padding:14px 18px;border-radius:12px}.u{background:#f1eefc}.a{background:#fafafa;border:1px solid #eee}.who{font-size:12px;font-weight:600;color:#7c5cdb;margin-bottom:6px}pre{background:#16141d;color:#eee;padding:12px;border-radius:8px;overflow:auto}code{font-family:Consolas,monospace;font-size:13px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}.codeblock .bar,.codeblock button{display:none}footer{margin:40px 0;color:#999;font-size:12px;text-align:center}";
-  const parts = [`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)}</title><style>${css}</style></head><body>`,
-    `<h1>${esc(s.title)}</h1><div class="meta">${esc(Models.pretty(s.model))} · ${new Date().toLocaleDateString("fr-FR")}</div>`];
+  const parts = [`<!doctype html><html lang="${I18N.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)}</title><style>${css}</style></head><body>`,
+    `<h1>${esc(s.title)}</h1><div class="meta">${esc(Models.pretty(s.model))} · ${new Date().toLocaleDateString(I18N.locale)}</div>`];
   for (const m of s.messages || []) {
     if (m.role === "user" && !m.shell) parts.push(`<div class="m u"><div class="who">Question</div>${MD.render(msgText(m.content).replace(/\n\n\[Skill «[\s\S]*$/, ""))}</div>`);
     else if (m.role === "assistant" && m.content) parts.push(`<div class="m a"><div class="who">${esc(Models.pretty(m.model || s.model))}</div>${MD.render(msgText(m.content))}</div>`);
@@ -798,10 +798,11 @@ const TEMPLATES = [
 function useTemplate(tp) {
   const ta = $("#input");
   if (!ta) return;
-  ta.value = tp.p;
+  const p = I18N.t(tp.p);
+  ta.value = p;
   ta.dispatchEvent(new Event("input"));
   ta.focus();
-  const i = tp.p.indexOf("«"), j = tp.p.indexOf("»", i);
+  const i = p.indexOf("«"), j = p.indexOf("»", i);
   if (i >= 0 && j > i) ta.setSelectionRange(i, j + 1);
 }
 function renderTemplates() {

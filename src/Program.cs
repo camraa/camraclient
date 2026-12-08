@@ -92,10 +92,10 @@ public sealed class MainForm : Form
         try { _tray.Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { _tray.Icon = SystemIcons.Application; }
         _tray.Text = "CAMRA";
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Ouvrir CAMRA", null, (_, _) => ShowFromTray());
-        menu.Items.Add("Nouvelle conversation", null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
+        menu.Items.Add(L.T("Ouvrir CAMRA"), null, (_, _) => ShowFromTray());
+        menu.Items.Add(L.T("Nouvelle conversation"), null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Quitter", null, (_, _) => Quit());
+        menu.Items.Add(L.T("Quitter"), null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowFromTray();
         _tray.BalloonTipClicked += (_, _) => ShowFromTray();
@@ -188,7 +188,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("WebView2 Runtime introuvable. Installe-le depuis https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n" + ex.Message,
+            MessageBox.Show(L.T("WebView2 Runtime introuvable. Installe-le depuis https://go.microsoft.com/fwlink/p/?LinkId=2124703") + "\n\n" + ex.Message,
                 "CAMRA", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;

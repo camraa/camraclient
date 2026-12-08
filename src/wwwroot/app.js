@@ -58,14 +58,14 @@ function toast(text, kind = "") {
   $("#toasts").append(t);
   setTimeout(() => t.remove(), kind === "err" ? 7000 : 3500);
 }
-const fmtNum = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " Md" : n >= 1e6 ? (n / 1e6).toFixed(2) + " M" : n >= 1e4 ? (n / 1e3).toFixed(1) + " k" : String(Math.round(n));
+const fmtNum = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " " + ({ fr: "Md", de: "Mrd", it: "Mld", ru: "млрд" }[I18N.lang] || "B") : n >= 1e6 ? (n / 1e6).toFixed(2) + " M" : n >= 1e4 ? (n / 1e3).toFixed(1) + " k" : String(Math.round(n));
 const timeAgo = ts => {
   const d = (Date.now() - ts) / 1000;
-  if (d < 60) return "à l'instant";
+  if (d < 60) return I18N.t("à l'instant");
   if (d < 3600) return Math.floor(d / 60) + " min";
   if (d < 86400) return Math.floor(d / 3600) + " h";
-  if (d < 86400 * 7) return Math.floor(d / 86400) + " j";
-  return new Date(ts).toLocaleDateString("fr-FR");
+  if (d < 86400 * 7) return Math.floor(d / 86400) + " " + ({ fr: "j", de: "T", it: "g", zh: "天", ru: "д" }[I18N.lang] || "d");
+  return new Date(ts).toLocaleDateString(I18N.locale);
 };
 /* camra.fr customer area: /panel?tab=… */
 const SITE_TABS = { overview: "/panel?tab=overview", packs: "/panel?tab=subscriptions", keys: "/panel?tab=keys", logs: "/panel?tab=logs", setup: "/panel?tab=setup", wallet: "/panel?tab=wallet", profile: "/panel?tab=profile", support: "/panel?tab=support", login: "/login" };
@@ -1032,7 +1032,7 @@ function bindGlobal() {
     if (!S.settings.hasKey) return showWelcome();
     const b = findBalance(S.account);
     showMenu(r.left, r.bottom + 4, [
-      { header: b ? `Solde : ${b.value.toLocaleString("fr-FR")} tokens` : "Solde indisponible" },
+      { header: b ? `Solde : ${b.value.toLocaleString(I18N.locale)} tokens` : "Solde indisponible" },
       { label: "Actualiser le solde", run: refreshAccount },
       "-", ...siteMenuItems(), "-",
       { label: "Compte & clé API", run: () => openSettings("account") },

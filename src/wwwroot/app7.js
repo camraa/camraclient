@@ -25,7 +25,7 @@ const MCP_CATALOG = [
       "Ne mets aucun mot de passe ni cookie de navigateur dans cette conversation ni dans le fichier de configuration. Si une connexion ou une vérification du navigateur est nécessaire, laisse-moi la faire dans la fenêtre Chrome dédiée du serveur.",
       "N'ajoute pas de champ enabled : l'activation se fait avec l'interrupteur de CAMRA. Laisse le serveur désactivé jusqu'à ce que je l'active dans Extensions > MCP.",
       "Quand la configuration est faite, dis-moi comment l'activer et vérifier la connexion avec l'outil check_login.",
-    ].join(" "),
+    ].map(s => I18N.t(s)).join(" "),
   },
 ];
 const genericMcpPrompt = path => [
@@ -35,7 +35,7 @@ const genericMcpPrompt = path => [
   "Garde tous les serveurs existants et leurs réglages ; si une entrée pour ce serveur existe déjà, inspecte-la au lieu d'en ajouter une deuxième.",
   "Ne mets aucun mot de passe, jeton ou cookie dans cette conversation ni dans le fichier : s'il en faut, dis-moi où les saisir moi-même.",
   "N'ajoute pas de champ enabled : l'activation se fait avec l'interrupteur de CAMRA (Extensions > MCP).",
-].join(" ");
+].map(s => I18N.t(s)).join(" ");
 
 /* Nouvelle conversation Agent, dossier = dossier de config MCP, demande collée dans le champ de saisie. */
 async function startMcpSetup(prompt, selectText) {
@@ -57,7 +57,7 @@ async function startMcpSetup(prompt, selectText) {
   ta.scrollTop = 0;
 }
 const connectCatalog = item => startMcpSetup(item.prompt);
-const addServerWithAgent = () => startMcpSetup(genericMcpPrompt, "[lien du dépôt ou nom du paquet]");
+const addServerWithAgent = () => startMcpSetup(genericMcpPrompt, I18N.t("[lien du dépôt ou nom du paquet]"));
 async function openMcpFile(folder) {
   closeMenus();
   try { await rpc("mcp.config.open", { folder: !!folder }); } catch (e) { toast(e.message, "err"); }
@@ -142,7 +142,7 @@ function skillSubItems() {
     const user = S.settings.skills || [];
     if (user.some(s => s.name.toLowerCase() === v.name.toLowerCase())) return toast("Un skill porte déjà ce nom.", "err");
     await saveSettings({ skills: [...user, v] });
-    toast("Skill $" + v.name + " ajouté.");
+    toast(I18N.f("Skill ${X} ajouté.", v.name));
   } }, ico("plus"), "Nouveau skill"), h("button", { class: "mi", onclick: () => { closeMenus(); openExtensions("skills"); } }, ico("list"), "Gérer les skills"));
   return box;
 }
