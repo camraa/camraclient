@@ -11,8 +11,8 @@ public sealed class Agent(Bridge bridge)
     readonly ConcurrentDictionary<string, bool> _alwaysAllow = new(); // sessionId:tool
     readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
 
-    /// <summary>The next turn of this session was asked from camra.fr (Remote.cs).</summary>
-    public void MarkRemote(string id) => _remote[id] = true;
+    /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
+    public bool IsRemote(string id) => _remote.ContainsKey(id);
 
     public bool IsRunning(string id) => _running.ContainsKey(id);
 
@@ -32,9 +32,11 @@ public sealed class Agent(Bridge bridge)
 
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    public void Send(Session s, string text, JsonArray? images)
+    /// <param name="remote">Asked from camra.fr: every write/command waits for "allow", web downloads too, and files are limited to the remote-control folder.</param>
+    public void Send(Session s, string text, JsonArray? images, bool remote = false)
     {
         if (IsRunning(s.Id)) throw new InvalidOperationException("Une réponse est déjà en cours dans cette session.");
+        if (remote) _remote[s.Id] = true;
         JsonNode content;
         if (images is { Count: > 0 })
         {
@@ -213,7 +215,11 @@ public sealed class Agent(Bridge bridge)
                     else
                     {
                         var allowed = true;
-                        if (Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && (_remote.ContainsKey(s.Id) || (!Store.Instance.Settings.AutoAccept && !s.AutoApprove && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name))))
+                        var remote = _remote.ContainsKey(s.Id);
+                        var ask = remote
+                            ? (Tools.RequiresApproval(tc.Name) && s.Mode != "plan") || tc.Name == "web_fetch"   // from camra.fr: always ask, and a download could send files out
+                            : Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && !Store.Instance.Settings.AutoAccept && !s.AutoApprove && !_alwaysAllow.ContainsKey(s.Id + ":" + tc.Name);
+                        if (ask)
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                             _approvals[s.Id + ":" + tc.Id] = tcs;
@@ -235,7 +241,7 @@ public sealed class Agent(Bridge bridge)
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
                         result = allowed
-                            ? await Tools.Execute(tc.Name, args, s, cts.Token)
+                            ? await Tools.Execute(tc.Name, args, s, cts.Token, remote ? Store.Instance.Settings.RemoteFolder ?? "" : null)
                             : "L'utilisateur a refusé cette action. Demande-lui comment continuer ou propose une alternative.";
                     }
                     var tm = new JsonObject

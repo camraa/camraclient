@@ -111,30 +111,75 @@ public static class Tools
 
     static string Trunc(string s) => s.Length <= MaxOutput ? s : s[..MaxOutput] + $"\n… [tronqué, {s.Length - MaxOutput} caractères de plus]";
 
-    public static async Task<string> Execute(string name, JsonNode? args, Session s, CancellationToken ct)
+    /// <param name="jail">Turns asked from camra.fr: the only folder the file tools may touch (see <see cref="Confine"/>). null = no limit.</param>
+    public static async Task<string> Execute(string name, JsonNode? args, Session s, CancellationToken ct, string? jail = null)
     {
         var cwd = s.Cwd;
         try
         {
+            string P(string? path) => jail == null ? Resolve(cwd, path) : Confine(jail, Resolve(string.IsNullOrEmpty(cwd) ? jail : cwd, path));
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
-            if (name is "write_file" or "edit_file") Changes.Record(s, Resolve(cwd, Arg(args, "path")), name);
+            if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
+                return "Refusé : le filtre de fichiers ne peut pas contenir de dossier ni « .. ».";
+            if (name is "write_file" or "edit_file") Changes.Record(s, P(Arg(args, "path")), name);
             return name switch
             {
-                "list_dir" => ListDir(Resolve(cwd, Arg(args, "path"))),
-                "read_file" => ReadFile(Resolve(cwd, Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
-                "write_file" => WriteFile(Resolve(cwd, Arg(args, "path")), Arg(args, "content")),
-                "edit_file" => EditFile(Resolve(cwd, Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
-                "search" => Search(Resolve(cwd, Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob")),
+                "list_dir" => ListDir(P(Arg(args, "path"))),
+                "read_file" => ReadFile(P(Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
+                "write_file" => WriteFile(P(Arg(args, "path")), Arg(args, "content")),
+                "edit_file" => EditFile(P(Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
+                "search" => Search(P(Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob"), jail != null),
                 "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct, s.Id, "agent"),
                 _ => $"Erreur : outil inconnu « {name} »."
             };
         }
         catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException ex) when (jail != null) { return ex.Message; }
         catch (Exception ex) { return "Erreur : " + ex.Message; }
+    }
+
+    static bool SafeGlob(string glob) => glob.IndexOfAny(['/', '\\', ':']) < 0 && !glob.Contains("..");
+
+    static readonly StringComparison PathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>
+    /// Turns asked from camra.fr may only touch files inside <paramref name="root"/> (the folder chosen for remote control):
+    /// the path must stay under it once "..", "~" and variables are resolved, and nothing between the root and the target
+    /// may be a symbolic link or a junction (they could lead anywhere on the PC). Throws <see cref="UnauthorizedAccessException"/>.
+    /// </summary>
+    public static string Confine(string root, string path)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            throw new UnauthorizedAccessException("Refusé : aucun dossier de pilotage choisi dans l'application (Réglages → Compte).");
+        var top = Path.GetFullPath(root);
+        if (!Path.EndsInDirectorySeparator(top)) top += Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(path);
+        var inside = (full + Path.DirectorySeparatorChar).Equals(top, PathCmp) || full.StartsWith(top, PathCmp);
+        // "file.txt:stream" (NTFS alternate streams) and device paths are refused too
+        if (!inside || full.IndexOf(':', Math.Min(full.Length, 2)) >= 0)
+            throw new UnauthorizedAccessException($"Refusé : depuis camra.fr, seul le dossier {top.TrimEnd(Path.DirectorySeparatorChar)} est accessible.");
+        var cur = top.TrimEnd(Path.DirectorySeparatorChar);
+        if (full.Length > top.Length)
+            foreach (var part in full[top.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                cur = Path.Combine(cur, part);
+                if (IsLink(cur)) throw new UnauthorizedAccessException($"Refusé : {cur} est un lien (lien symbolique ou jonction), interdit depuis camra.fr.");
+            }
+        return full;
+    }
+
+    static bool IsLink(string p)
+    {
+        try
+        {
+            if (!File.Exists(p) && !Directory.Exists(p)) return false; // will be created as a plain file / folder
+            return (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch { return true; }
     }
 
     static string ListDir(string dir)
@@ -180,13 +225,13 @@ public static class Tools
 
     static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase) { ".git", "node_modules", "bin", "obj", ".venv", "dist", "build" };
 
-    static string Search(string dir, string pattern, string glob)
+    static string Search(string dir, string pattern, string glob, bool noLinks = false)
     {
         if (!Directory.Exists(dir)) return $"Erreur : dossier introuvable : {dir}";
         var rx = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(2));
         var sb = new StringBuilder();
         int hits = 0;
-        foreach (var f in Walk(dir, string.IsNullOrEmpty(glob) ? "*" : glob))
+        foreach (var f in Walk(dir, string.IsNullOrEmpty(glob) ? "*" : glob, noLinks))
         {
             try
             {
@@ -207,7 +252,7 @@ public static class Tools
         return hits == 0 ? "Aucun résultat." : Trunc(sb.ToString());
     }
 
-    static IEnumerable<string> Walk(string dir, string glob)
+    static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
     {
         var stack = new Stack<string>();
         stack.Push(dir);
@@ -216,8 +261,8 @@ public static class Tools
             var d = stack.Pop();
             string[] files = [], dirs = [];
             try { files = Directory.GetFiles(d, glob); dirs = Directory.GetDirectories(d); } catch { }
-            foreach (var f in files) yield return f;
-            foreach (var sd in dirs) if (!SkipDirs.Contains(Path.GetFileName(sd))) stack.Push(sd);
+            foreach (var f in files) if (!noLinks || !IsLink(f)) yield return f;
+            foreach (var sd in dirs) if (!SkipDirs.Contains(Path.GetFileName(sd)) && (!noLinks || !IsLink(sd))) stack.Push(sd);
         }
     }
 

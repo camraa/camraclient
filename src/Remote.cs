@@ -126,8 +126,12 @@ public sealed class RemoteService
                 m["content"] = string.Join("\n", parts.OfType<JsonObject>().Where(p => (string?)p["type"] == "text").Select(p => (string?)p["text"] ?? ""));
         }
         if (o["args"] is JsonObject a)
-            foreach (var k in new[] { "content", "old_string", "new_string" })
-                if (a[k] is JsonValue av && av.TryGetValue<string>(out var s) && s.Length > MaxField) a[k] = s[..MaxField] + "\n…";
+            foreach (var k in new[] { "content", "old_string", "new_string", "command" })
+                if (a[k] is JsonValue av && av.TryGetValue<string>(out var s) && s.Length > MaxField)
+                {
+                    a[k] = s[..MaxField] + "\n…";
+                    o["truncated"] = true; // the web cannot show all of it: it only lets the PC answer this request
+                }
     }
 
     HttpRequestMessage Req(string path, JsonObject body)
@@ -225,6 +229,45 @@ public sealed class RemoteService
         }
     }
 
+    /// <summary>Why this folder cannot be driven from the web (null = fine): it must exist and not be a whole drive, the user folder or a system folder.</summary>
+    public static string? FolderProblem(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return "Aucun dossier de travail choisi pour le pilotage dans l'application (Réglages → Compte).";
+        string full;
+        try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)); } catch { return "Dossier de pilotage invalide."; }
+        var cmp = StringComparer.OrdinalIgnoreCase;
+        if (Path.GetPathRoot(full) is { } root && cmp.Equals(Path.TrimEndingDirectorySeparator(root), full))
+            return "Le dossier de pilotage ne peut pas être un disque entier : choisis un dossier de projet dans l'application.";
+        foreach (var sf in new[] { Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles,
+                     Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
+                     Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.Desktop })
+        {
+            var p = Environment.GetFolderPath(sf);
+            if (p != "" && Covers(full, p))
+                return "Le dossier de pilotage ne peut pas être ton dossier utilisateur, Documents, Bureau, un dossier système ou un dossier qui les contient : choisis un dossier de projet dans l'application.";
+        }
+        var data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Store.Instance.DataDir));
+        if (Covers(full, data) || Covers(data, full))
+            return "Le dossier de pilotage ne peut pas contenir les données de CAMRA Client : choisis un autre dossier.";
+        return null;
+    }
+
+    /// <summary><paramref name="folder"/> is <paramref name="path"/> or one of its parents.</summary>
+    static bool Covers(string folder, string path)
+    {
+        folder = Path.TrimEndingDirectorySeparator(folder);
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The folder is the remote-control folder or inside it (links and junctions refused).</summary>
+    public static bool Inside(string root, string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try { Tools.Confine(root, path); return true; } catch { return false; }
+    }
+
     void Ack(string id, string session, bool ok, string error = "") =>
         _out.Enqueue(new JsonObject { ["ev"] = "notice", ["data"] = new JsonObject { ["sessionId"] = session, ["command"] = id, ["ok"] = ok, ["text"] = error } });
 
@@ -243,20 +286,21 @@ public sealed class RemoteService
                 {
                     var text = ((string?)c["text"] ?? "").Trim();
                     if (text == "") return;
+                    if (FolderProblem(St.RemoteFolder) is { } problem) { Ack(id, session, false, problem); return; }
                     var s = Store.Instance.GetSession(session);
                     if (s == null)
                     {
-                        if (St.RemoteFolder == "" || !Directory.Exists(St.RemoteFolder))
-                        {
-                            Ack(id, session, false, "Aucun dossier de travail choisi pour le pilotage dans l'application (Réglages → Compte).");
-                            return;
-                        }
                         s = new Session { Id = session, Model = St.DefaultModel, Mode = "agent", Effort = St.Effort, Cwd = St.RemoteFolder };
                         if ((string?)c["model"] is { Length: > 0 } m) s.Model = m;
                         Store.Instance.ImportSession(s);
                     }
-                    _agent.MarkRemote(s.Id);
-                    _agent.Send(s, text, null);
+                    else if (s.Mode != "chat" && !Inside(St.RemoteFolder, s.Cwd))
+                    {
+                        // conversations of this PC (or synced from elsewhere) that work in another folder stay on this PC
+                        Ack(id, session, false, "Cette conversation travaille hors du dossier de pilotage : continue-la sur le PC, ou commence une nouvelle conversation.");
+                        return;
+                    }
+                    _agent.Send(s, text, null, remote: true);
                     _bridge.Emit("remote.command", new JsonObject { ["sessionId"] = s.Id, ["type"] = "send", ["title"] = s.Title, ["text"] = text.Length > 120 ? text[..120] + "…" : text });
                     break;
                 }
@@ -265,6 +309,7 @@ public sealed class RemoteService
                     _bridge.Emit("remote.command", new JsonObject { ["sessionId"] = session, ["type"] = "stop" });
                     break;
                 case "approve":
+                    if (!_agent.IsRemote(session)) return; // only the turns asked from camra.fr can be answered from it
                     var decision = (string?)c["decision"] == "allow" ? "allow" : "deny"; // "always" is only given on this PC
                     _agent.Approve(session, (string?)c["call_id"] ?? "", decision);
                     break;
