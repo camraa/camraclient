@@ -30,6 +30,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Barre de menus** (logo en haut à gauche) : Fichier, Édition, Affichage, Aller à, Fenêtre, Aide.
 - **Skills** (bouton en haut à droite, Ctrl+Shift+K) : blocs d'instructions réutilisables, insérés avec `$nom` (autocomplétion). 5 skills intégrés (`$review`, `$tests`, `$explain`, `$commit`, `$fix`), modifiables.
 - **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
+- **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Connecter UnknownCheats » ou « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
 - **Terminal** intégré en bas (Ctrl+\`), historique des commandes, `cd`, bouton Windows Terminal.
@@ -117,6 +118,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
 | `src/Changes.cs` | Copies avant modification, diff et annulation des changements de l'agent |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
+| `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
 | `src/Features.cs` | Statistiques, git et worktrees, règles du projet, outils web, dictée (API + Windows) |
 | `src/Sync.cs` | Synchronisation des conversations avec le compte camra.fr |
