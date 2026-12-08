@@ -1,10 +1,10 @@
 {
-  "version": "0.8.2",
-  "url": "https://camra.fr/download/CamraClient-0.8.2.exe",
+  "version": "0.9.0",
+  "url": "https://camra.fr/download/CamraClient-0.9.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.8.2/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.9.0/CamraClient.exe"
   ],
-  "sha256": "574796cb78b784f4b5de04da54091cb88373a339b6034cf3a444d0f1e096969d",
-  "notes": "v0.8.2 : pilotage depuis camra.fr limité au dossier choisi (correctif de sécurité)",
+  "sha256": "2297f9e5a58d9e36b8de221c19ded7008ae870cea2dbf37fe62d01925fa340b6",
+  "notes": "v0.9.0 : menu Extensions (MCP, Plugins, Skills), mcp.json et connexion UnknownCheats en un clic",
   "date": "2026-12-08"
 }
