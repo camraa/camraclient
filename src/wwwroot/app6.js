@@ -24,7 +24,7 @@ function remoteCardEl() {
   remoteCard = h("div", { class: "card" },
     row("Piloter ce PC depuis camra.fr", "Depuis camra.fr/app/ (sur ton téléphone par exemple), envoie des messages à l'agent de ce PC et suis la réponse en direct. L'application doit rester ouverte.",
       sw(!!S.settings.remoteEnabled, async v => {
-        if (v && !confirm("Activer le pilotage depuis camra.fr ?\n\nToute personne connectée à ton compte camra.fr pourra envoyer des messages à l'agent de ce PC. Chaque modification de fichier et chaque commande devra quand même être autorisée, sur le téléphone ou ici. La double authentification (2FA) est obligatoire sur ton compte.")) { renderSettings(); return; }
+        if (v && !confirm(I18N.t("Activer le pilotage depuis camra.fr ?\n\nToute personne connectée à ton compte camra.fr pourra envoyer des messages à l'agent de ce PC. Chaque modification de fichier et chaque commande devra quand même être autorisée, sur le téléphone ou ici. La double authentification (2FA) est obligatoire sur ton compte."))) { renderSettings(); return; }
         await saveSettings({ remoteEnabled: v, remoteChoice: v ? "on" : "off" });
         await remoteStatus(); refreshRemoteCard();
       })),

@@ -26,16 +26,16 @@ async function rewindTo(index) {
   restore.checked = info.fileCount > 0;
   const files = info.fileCount
     ? h("div", { class: "rw-files" },
-        h("label", { class: "rw-check" }, restore, ` Restaurer aussi ${info.fileCount} fichier${info.fileCount > 1 ? "s" : ""} modifié${info.fileCount > 1 ? "s" : ""} par l'agent depuis ce message`),
-        h("ul", {}, ...info.files.slice(0, 8).map(f => h("li", { class: "mono" }, f)), info.fileCount > 8 ? h("li", {}, `… et ${info.fileCount - 8} autre(s)`) : null))
+        h("label", { class: "rw-check" }, restore, " " + I18N.f("Restaurer aussi {X} fichier{s} modifié{s} par l'agent depuis ce message", info.fileCount)),
+        h("ul", {}, ...info.files.slice(0, 8).map(f => h("li", { class: "mono" }, f)), info.fileCount > 8 ? h("li", {}, I18N.f("… et {X} autre(s)", info.fileCount - 8)) : null))
     : h("p", { class: "rw-note" }, "Aucun fichier n'a été modifié par l'agent depuis ce message.");
-  const warn = info.commands ? h("p", { class: "rw-warn" }, `⚠ ${info.commands} commande${info.commands > 1 ? "s" : ""} lancée${info.commands > 1 ? "s" : ""} par l'agent (installations, git, scripts…) ne ${info.commands > 1 ? "peuvent" : "peut"} pas être annulée${info.commands > 1 ? "s" : ""} : seuls les fichiers écrits par l'agent sont restaurés.`) : null;
+  const warn = info.commands ? h("p", { class: "rw-warn" }, I18N.f("⚠ {X} commande{s} lancée{s} par l'agent (installations, git, scripts…) ne {peut|peuvent} pas être annulée{s} : seuls les fichiers écrits par l'agent sont restaurés.", info.commands)) : null;
   const ok = await new Promise(res => {
     let done = false;
     const finish = v => { if (done) return; done = true; close(); res(v); };
     const dlg = h("div", { class: "dialog rw-dialog" },
       h("h3", {}, "Revenir à ce message ?"),
-      h("p", {}, `${info.messages} message${info.messages > 1 ? "s" : ""} (celui-ci compris) ${info.messages > 1 ? "seront retirés" : "sera retiré"} de la conversation. Ton message revient dans le champ de saisie pour que tu puisses le modifier et le renvoyer.`),
+      h("p", {}, I18N.f("{X} message{s} (celui-ci compris) {sera retiré|seront retirés} de la conversation. Ton message revient dans le champ de saisie pour que tu puisses le modifier et le renvoyer.", info.messages)),
       files, warn,
       h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => finish(false) }, "Annuler"), h("button", { class: "btn primary", onclick: () => finish(true) }, "Revenir ici")));
     const close = modal(dlg, () => finish(false));
@@ -52,7 +52,7 @@ async function rewindTo(index) {
     ta.focus();
     ta.setSelectionRange(ta.value.length, ta.value.length);
   }
-  toast(r.restored ? `Conversation reprise ici · ${r.restored} fichier${r.restored > 1 ? "s" : ""} restauré${r.restored > 1 ? "s" : ""}` : "Conversation reprise ici", "ok");
+  toast(r.restored ? I18N.f("Conversation reprise ici · {X} fichier{s} restauré{s}", r.restored) : "Conversation reprise ici", "ok");
 }
 
 /* ------------------------------------------------------------------ 2. crash reports (opt-in) */
@@ -72,7 +72,7 @@ async function crashCheck() {
     const finish = v => { if (done) return; done = true; close(); res(v); };
     const dlg = h("div", { class: "dialog" },
       h("h3", {}, "CAMRA a rencontré une erreur"),
-      h("p", {}, `Veux-tu envoyer ${p.count > 1 ? `les ${p.count} rapports d'erreur` : "le rapport d'erreur"} à CAMRA pour nous aider à corriger le problème ? Il contient la version de l'app, celle de Windows et le message technique de l'erreur. Jamais tes conversations ni tes fichiers ; les chemins, ton nom d'utilisateur, tes clés et e-mails sont masqués. Si tu es connecté, il est lié à ton compte pour que le support puisse te répondre.`),
+      h("p", {}, I18N.f("Veux-tu envoyer {X} à CAMRA pour nous aider à corriger le problème ? Il contient la version de l'app, celle de Windows et le message technique de l'erreur. Jamais tes conversations ni tes fichiers ; les chemins, ton nom d'utilisateur, tes clés et e-mails sont masqués. Si tu es connecté, il est lié à ton compte pour que le support puisse te répondre.", I18N.f(p.count > 1 ? "les {X} rapports d'erreur" : "le rapport d'erreur", p.count))),
       first.message ? h("pre", { class: "rw-pre" }, first.message) : null,
       h("div", { class: "btns" },
         h("button", { class: "btn", onclick: () => finish("never") }, "Ne jamais envoyer"),

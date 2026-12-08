@@ -1,7 +1,7 @@
 "use strict";
 /* CAMRA Client — UI translation. The UI is written in French; this layer translates
    visible text nodes and placeholder/title attributes on the fly (MutationObserver).
-   Entry: "fr": [en, es, de, pt, it, zh, ru] or "fr": "en" (other languages fall back to English).
+   Entry: "fr": [en, es, de, pt, it, zh, ru]. More entries: i18n-more.js (I18N.add).
    Conversation content (.md, code, terminal, diffs) is never translated. */
 const I18N = (() => {
   const LANGS = ["en", "es", "de", "pt", "it", "zh", "ru"];
@@ -268,38 +268,75 @@ const I18N = (() => {
     "Raisonnement": "Reasoning", "Réflexion…": "Thinking…",
   };
   const PATTERNS = [
-    [/^(\d+) conversations?$/, { en: "$1 conversation(s)" }],
-    [/^Contexte (\d+)%$/, { en: "Context $1%" }],
-    [/^≈ (.+) tokens de solde$/, { en: "≈ $1 balance tokens" }],
-    [/^● (\d+) processus en arrière-plan$/, { en: "● $1 background process(es)" }],
-    [/^Activité en arrière-plan \((\d+)\)$/, { en: "Background activity ($1)" }],
-    [/^(.+) tokens$/, { en: "$1 tokens" }],
-    [/^Boîte de réception · (\d+)$/, { en: "Inbox · $1" }],
-    [/^Attend ton autorisation · (\d+)$/, { en: "Waiting for approval · $1" }],
-    [/^En cours · (\d+)$/, { en: "Running · $1" }],
-    [/^Non lues · (\d+)$/, { en: "Unread · $1" }],
-    [/^⬆ Mise à jour (.+)$/, { en: "⬆ Update $1" }],
+    [/^(\d+) conversations?$/, ["$1 conversation(s)", "$1 conversación(es)", "$1 Unterhaltung(en)", "$1 conversa(s)", "$1 conversazione/i", "$1 个对话", "Диалогов: $1"]],
+    [/^Contexte (\d+)%$/, ["Context $1%", "Contexto $1%", "Kontext $1%", "Contexto $1%", "Contesto $1%", "上下文 $1%", "Контекст $1%"]],
+    [/^(.+) tokens$/, ["$1 tokens", "$1 tokens", "$1 Tokens", "$1 tokens", "$1 token", "$1 tokens", "$1 токенов"]],
+    [/^Boîte de réception · (\d+)$/, ["Inbox · $1", "Bandeja de entrada · $1", "Posteingang · $1", "Caixa de entrada · $1", "In arrivo · $1", "收件箱 · $1", "Входящие · $1"]],
+    [/^Attend ton autorisation · (\d+)$/, ["Waiting for approval · $1", "Esperando tu autorización · $1", "Wartet auf deine Freigabe · $1", "Aguardando sua autorização · $1", "In attesa della tua autorizzazione · $1", "等待你的授权 · $1", "Ждёт разрешения · $1"]],
+    [/^En cours · (\d+)$/, ["Running · $1", "En curso · $1", "Läuft · $1", "Em andamento · $1", "In corso · $1", "进行中 · $1", "Выполняется · $1"]],
+    [/^Non lues · (\d+)$/, ["Unread · $1", "No leídas · $1", "Ungelesen · $1", "Não lidas · $1", "Non lette · $1", "未读 · $1", "Непрочитанные · $1"]],
   ];
+  /* Keys containing {X} (a value inserted by the code) become patterns. In a translation,
+     {X} takes the values in order; {1}, {2}… pick one explicitly. */
+  const TPL = [], TK = {};
+  const norm = s => s.replace(/\s+/g, " ");
+  function add(dict) {
+    for (const [k, v] of Object.entries(dict)) {
+      const key = norm(k.trim());
+      if (!key.includes("{X}")) { D[key] = v; continue; }
+      TK[key] = v;
+      const parts = key.split("{X}").map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      TPL.unshift([new RegExp("^" + parts.join("([\\s\\S]*?)") + "$"), v]);
+    }
+  }
+  /* {s} = "s" and {one|many} = the right form, after the first value (plural when > 1). */
+  function fill(fmt, groups) {
+    let i = 0;
+    const many = Math.abs(parseFloat(groups[0])) > 1;
+    return fmt.replace(/\{([^{}|]*)\|([^{}]*)\}/g, (_, one, more) => many ? more : one).replace(/\{s\}/g, many ? "s" : "").replace(/\{(X|\d)\}/g, (_, n) => groups[n === "X" ? i++ : +n - 1] ?? "");
+  }
+  function pick(e, li) { return typeof e === "string" ? e : (e[li] || e[0]); }
+  /* Translate one whole string (null when unknown). */
+  function lookup(t) {
+    const li = LANGS.indexOf(lang);
+    if (li < 0) return null;
+    const k = norm(t);
+    const e = D[k];
+    if (e != null) return pick(e, li);
+    for (const [re, v] of TPL) { const m = k.match(re); if (m) return fill(pick(v, li), m.slice(1).map(g => lookup(g) ?? g)); }
+    for (const [re, v] of PATTERNS) if (re.test(k)) return k.replace(re, pick(v, li));
+    // "Libellé : détail" (error messages, file names…): translate the known label, keep the rest
+    const c = k.match(/^(.+?\s?:)\s+([\s\S]+)$/);
+    if (c && D[c[1]] != null) return pick(D[c[1]], li) + " " + (lookup(c[2]) ?? c[2]);
+    return null;
+  }
   let lang = "fr", obs = null, busy = false;
   const orig = new WeakMap();        // node -> original French text
   const attrOrig = new WeakMap();    // element -> {attr: original}
-  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.mention-item,.act,.toast,.approval pre";
+  /* Free text (conversation content, titles typed by the user, paths…) is never translated,
+     except default titles written by the app itself. */
+  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.mention-item,.act,.approval pre";
+  const SAFE = new Set(["Nouvelle conversation", "Tâche programmée"]);
 
   function tr(s) {
     if (lang === "fr" || !s) return s;
     const t = s.trim();
     if (!t) return s;
-    const li = LANGS.indexOf(lang);
-    let out = null;
-    const e = D[t];
-    if (e != null) out = typeof e === "string" ? e : (e[li] || e[0]);
-    else for (const [re, m] of PATTERNS) if (re.test(t)) { out = t.replace(re, m[lang] || m.en); break; }
+    const out = lookup(t);
     if (out == null) return s;
     return s.replace(t, out);
   }
+  /* I18N.f("Il reste {X} tokens.", n): template + values, in the interface language. */
+  function f(key, ...vals) {
+    const k = norm(key), li = LANGS.indexOf(lang), e = TK[k] ?? D[k];
+    return fill(lang === "fr" || li < 0 || e == null ? k : pick(e, li), vals.map(String));
+  }
+  const LOCALES = { fr: "fr-FR", en: "en-US", es: "es-ES", de: "de-DE", pt: "pt-BR", it: "it-IT", zh: "zh-CN", ru: "ru-RU" };
+  /* For text the code puts in an input or sends (prompts, templates): translated with its line breaks. */
+  function t(s) { if (lang === "fr" || !s) return s; const o = lookup(s.trim()); return o == null ? s : o; }
   function skip(el) { return !el || (el.closest && el.closest(SKIP)); }
   function doText(n) {
-    if (skip(n.parentElement)) return;
+    if (skip(n.parentElement) && !SAFE.has((orig.get(n) ?? n.nodeValue).trim().replace(/^⏰ /, ""))) return;
     let o = orig.get(n);
     if (o == null || (n.nodeValue !== tr(o) && n.nodeValue !== o)) { o = n.nodeValue; orig.set(n, o); }
     const v = tr(o);
@@ -347,5 +384,5 @@ const I18N = (() => {
       obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title"] });
     }
   }
-  return { set, tr, get lang() { return lang; } };
+  return { set, tr, t, f, add, get lang() { return lang; }, get locale() { return LOCALES[lang] || "fr-FR"; } };
 })();

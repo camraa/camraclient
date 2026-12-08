@@ -2,7 +2,7 @@
 /* CAMRA Client — v0.4: conversation sync with the camra.fr account (all devices + website). Loaded after app3.js. */
 
 const Sync = { st: null, lastFocus: 0, manual: false };
-const syncAgo = ts => { const t = timeAgo(ts); return t.includes("instant") ? t : t.includes("/") ? "le " + t : "il y a " + t; };
+const syncAgo = ts => { const d = Date.now() - ts, t = timeAgo(ts); return d < 60000 ? t : d >= 7 * 86400000 ? I18N.f("le {X}", t) : I18N.f("il y a {X}", t); };
 
 function syncLabel(st) {
   if (!st || !st.available || !st.enabled) return null;
@@ -32,7 +32,7 @@ async function syncNow(quiet) {
     if (!quiet) {
       if (r.unavailable) toast("La synchronisation n'est pas encore disponible sur camra.fr.");
       else if (r.error) toast(r.error, "err");
-      else toast(`Synchronisé ✓${r.pulled ? ` · ${r.pulled} reçue(s)` : ""}${r.pushed ? ` · ${r.pushed} envoyée(s)` : ""}`, "ok");
+      else toast(I18N.f("Synchronisé ✓") + (r.pulled ? I18N.f(" · {X} reçue(s)", r.pulled) : "") + (r.pushed ? I18N.f(" · {X} envoyée(s)", r.pushed) : ""), "ok");
     }
     return r;
   } catch (e) { if (!quiet) toast(e.message, "err"); }
@@ -81,7 +81,7 @@ function refreshSyncCard() {
     : !st.enabled ? "Désactivée : tes conversations restent uniquement sur ce PC."
     : st.unavailable ? "Le site camra.fr ne propose pas encore la synchronisation : elle démarrera automatiquement dès qu'elle sera en ligne."
     : st.error ? "⚠ " + st.error
-    : st.lastRun ? `Dernière synchronisation ${syncAgo(st.lastRun)} · ${st.remote} conversation(s) sur ton compte${st.pending ? ` · ${st.pending} en attente d'envoi` : ""}.`
+    : st.lastRun ? I18N.f("Dernière synchronisation {X} · {X} conversation(s) sur ton compte", syncAgo(st.lastRun), st.remote) + (st.pending ? I18N.f(" · {X} en attente d'envoi", st.pending) : "") + "."
     : "En attente de la première synchronisation…";
 }
 function syncCardEl() {

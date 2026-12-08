@@ -1,0 +1,73 @@
+using System.Globalization;
+
+namespace CamraClient;
+
+/// <summary>Native texts (tray menu, start window, Windows dialogs) in the interface language.
+/// The web interface has its own translations (wwwroot/i18n.js + i18n-more.js).</summary>
+static class L
+{
+    public static readonly string[] Langs = ["fr", "en", "es", "de", "pt", "it", "zh", "ru"];
+
+    /// <summary>Language for a new install: the Windows display language when CAMRA has it, else English.</summary>
+    public static string SystemDefault()
+    {
+        try
+        {
+            var two = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            return Array.IndexOf(Langs, two) >= 0 ? two : "en";
+        }
+        catch { return "fr"; }
+    }
+
+    static string Lang
+    {
+        get { try { return Store.Instance.Settings.Language is { Length: > 0 } l ? l : "fr"; } catch { return "fr"; } }
+    }
+
+    // "French": [en, es, de, pt, it, zh, ru]
+    static readonly Dictionary<string, string[]> D = new()
+    {
+        ["Ouvrir CAMRA"] = ["Open CAMRA", "Abrir CAMRA", "CAMRA öffnen", "Abrir o CAMRA", "Apri CAMRA", "打开 CAMRA", "Открыть CAMRA"],
+        ["Nouvelle conversation"] = ["New conversation", "Nueva conversación", "Neue Unterhaltung", "Nova conversa", "Nuova conversazione", "新对话", "Новый диалог"],
+        ["Quitter"] = ["Quit", "Salir", "Beenden", "Sair", "Esci", "退出", "Выйти"],
+        ["Recherche de mises à jour…"] = ["Checking for updates…", "Buscando actualizaciones…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…", "正在检查更新…", "Поиск обновлений…"],
+        ["Mise à jour vers la version {0}…"] = ["Updating to version {0}…", "Actualizando a la versión {0}…", "Update auf Version {0}…", "Atualizando para a versão {0}…", "Aggiornamento alla versione {0}…", "正在更新到版本 {0}…", "Обновление до версии {0}…"],
+        ["Plus tard"] = ["Later", "Más tarde", "Später", "Mais tarde", "Più tardi", "稍后", "Позже"],
+        ["Annulation…"] = ["Canceling…", "Cancelando…", "Wird abgebrochen…", "Cancelando…", "Annullamento…", "正在取消…", "Отмена…"],
+        ["Désinstaller CAMRA de ce PC ?"] = ["Uninstall CAMRA from this PC?", "¿Desinstalar CAMRA de este PC?", "CAMRA von diesem PC deinstallieren?", "Desinstalar o CAMRA deste PC?", "Disinstallare CAMRA da questo PC?", "从此电脑卸载 CAMRA？", "Удалить CAMRA с этого ПК?"],
+        ["Supprimer aussi tes conversations et réglages (dossier %APPDATA%\\CamraClient) ?\n\nNon = les garder pour une réinstallation."] = [
+            "Also delete your conversations and settings (%APPDATA%\\CamraClient folder)?\n\nNo = keep them for a reinstall.",
+            "¿Eliminar también tus conversaciones y ajustes (carpeta %APPDATA%\\CamraClient)?\n\nNo = conservarlos para una reinstalación.",
+            "Auch deine Unterhaltungen und Einstellungen löschen (Ordner %APPDATA%\\CamraClient)?\n\nNein = für eine Neuinstallation behalten.",
+            "Excluir também suas conversas e configurações (pasta %APPDATA%\\CamraClient)?\n\nNão = mantê-las para uma reinstalação.",
+            "Eliminare anche le tue conversazioni e impostazioni (cartella %APPDATA%\\CamraClient)?\n\nNo = conservarle per una reinstallazione.",
+            "同时删除你的对话和设置（%APPDATA%\\CamraClient 文件夹）？\n\n否 = 保留以便重新安装。",
+            "Удалить также диалоги и настройки (папка %APPDATA%\\CamraClient)?\n\nНет — сохранить для переустановки."],
+        ["CAMRA a été désinstallé."] = ["CAMRA has been uninstalled.", "CAMRA se ha desinstalado.", "CAMRA wurde deinstalliert.", "O CAMRA foi desinstalado.", "CAMRA è stato disinstallato.", "CAMRA 已卸载。", "CAMRA удалён."],
+        ["WebView2 Runtime introuvable. Installe-le depuis https://go.microsoft.com/fwlink/p/?LinkId=2124703"] = [
+            "WebView2 Runtime not found. Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "No se encuentra WebView2 Runtime. Instálalo desde https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "WebView2 Runtime nicht gefunden. Installiere es von https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "WebView2 Runtime não encontrado. Instale-o em https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "WebView2 Runtime non trovato. Installalo da https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "找不到 WebView2 Runtime。请从 https://go.microsoft.com/fwlink/p/?LinkId=2124703 安装",
+            "WebView2 Runtime не найден. Установи его отсюда: https://go.microsoft.com/fwlink/p/?LinkId=2124703"],
+        ["Exporter la conversation"] = ["Export the conversation", "Exportar la conversación", "Unterhaltung exportieren", "Exportar a conversa", "Esporta la conversazione", "导出对话", "Экспорт диалога"],
+        ["Page web"] = ["Web page", "Página web", "Webseite", "Página web", "Pagina web", "网页", "Веб-страница"],
+        ["Texte"] = ["Text", "Texto", "Text", "Texto", "Testo", "文本", "Текст"],
+        ["Choisir le dossier du projet"] = ["Choose the project folder", "Elegir la carpeta del proyecto", "Projektordner wählen", "Escolher a pasta do projeto", "Scegli la cartella del progetto", "选择项目文件夹", "Выбрать папку проекта"],
+        ["Ajouter des images"] = ["Add images", "Añadir imágenes", "Bilder hinzufügen", "Adicionar imagens", "Aggiungi immagini", "添加图片", "Добавить изображения"],
+        ["Ajouter des fichiers"] = ["Add files", "Añadir archivos", "Dateien hinzufügen", "Adicionar arquivos", "Aggiungi file", "添加文件", "Добавить файлы"],
+        ["Tous les fichiers"] = ["All files", "Todos los archivos", "Alle Dateien", "Todos os arquivos", "Tutti i file", "所有文件", "Все файлы"],
+        ["CAMRA — tous les modèles d'IA, une seule clé"] = ["CAMRA — every AI model, one key", "CAMRA — todos los modelos de IA, una sola clave", "CAMRA — alle KI-Modelle, ein Schlüssel", "CAMRA — todos os modelos de IA, uma só chave", "CAMRA — tutti i modelli di IA, una sola chiave", "CAMRA — 所有 AI 模型，一把密钥", "CAMRA — все модели ИИ, один ключ"],
+    };
+
+    /// <summary>The French text in the interface language; {0}… are filled like string.Format.</summary>
+    public static string T(string fr, params object[] args)
+    {
+        var s = fr;
+        var i = Array.IndexOf(Langs, Lang) - 1;
+        if (i >= 0 && D.TryGetValue(fr, out var tr) && i < tr.Length) s = tr[i];
+        return args.Length > 0 ? string.Format(s, args) : s;
+    }
+}
