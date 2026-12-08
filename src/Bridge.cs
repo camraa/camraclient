@@ -21,6 +21,8 @@ public sealed class Bridge
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
+        McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
+        McpConfig.Start();
         _core = core;
         _agent = new Agent(this);
         _compare = new Compare(this);
@@ -124,6 +126,7 @@ public sealed class Bridge
                 next.ApiKeyProtected = store.Settings.ApiKeyProtected;
                 store.Settings = next;
                 store.SaveSettings();
+                if (p.ContainsKey("mcpServers")) McpConfig.Save();
                 _remote.Apply();
                 return SettingsJson();
             }
@@ -208,6 +211,22 @@ public sealed class Bridge
 
             case "mcp.status": return Mcp.Instance.Status();
             case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();
+            case "mcp.config": McpConfig.Ensure(); McpConfig.Sync(); return McpConfig.Info();
+            case "mcp.config.reload":
+                McpConfig.Ensure();
+                if (McpConfig.Sync(true)) Mcp.Instance.StopChanged();
+                return new JsonObject { ["info"] = McpConfig.Info(), ["settings"] = SettingsJson() };
+            case "mcp.config.open":
+            {
+                McpConfig.Ensure();
+                var file = McpConfig.FilePath;
+                if (p["folder"]?.GetValue<bool>() == true)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+                else
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true }); }
+                    catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{file}\"") { UseShellExecute = true }); }
+                return file;
+            }
 
             case "integrations.status": return Integrations.Status();
             case "integrations.preview": return Integrations.Preview(S(p, "target"));
