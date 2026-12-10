@@ -52,6 +52,8 @@ public sealed class Settings
     public List<string> HiddenModels { get; set; } = new();
     public List<Skill> Skills { get; set; } = new();
     public List<McpServerConfig> McpServers { get; set; } = new();
+    public string ReaMode { get; set; } = "off";      // off | auto | manual (Rea.cs)
+    public List<string> ReaFamilies { get; set; } = new(Rea.DefaultFamilies);
     public Dictionary<string, string> Shortcuts { get; set; } = new();
     public Dictionary<string, bool> Notify { get; set; } = new() { ["agent"] = true, ["permission"] = true, ["error"] = true };
     public Dictionary<string, string> Sounds { get; set; } = new() { ["agent"] = "chime", ["permission"] = "blip", ["error"] = "nope" };
