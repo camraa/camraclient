@@ -23,6 +23,7 @@ public sealed class Mcp
         public int NextId;
         public readonly ConcurrentDictionary<int, TaskCompletionSource<JsonNode?>> Pending = new();
         public readonly SemaphoreSlim WriteLock = new(1, 1);
+        public Task Refresh = Task.CompletedTask; // tools/list after the server said its list changed
     }
 
     readonly ConcurrentDictionary<string, Conn> _conns = new();
@@ -154,17 +155,7 @@ public sealed class Mcp
                 ["clientInfo"] = new JsonObject { ["name"] = "camra-client", ["version"] = Bridge.Version },
             }, cts.Token);
             await Send(c, new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
-            var tools = new JsonArray();
-            string? cursor = null;
-            do
-            {
-                var prm = new JsonObject();
-                if (cursor != null) prm["cursor"] = cursor;
-                var r = await Request(c, "tools/list", prm, cts.Token);
-                if (r?["tools"] is JsonArray ta) foreach (var t in ta) tools.Add(t?.DeepClone());
-                cursor = r?["nextCursor"]?.ToString();
-            } while (!string.IsNullOrEmpty(cursor));
-            c.Tools = tools;
+            c.Tools = await ListTools(c, cts.Token);
             c.Status = "ready";
             c.Error = "";
         }
@@ -175,6 +166,39 @@ public sealed class Mcp
             try { c.P?.Kill(true); } catch { }
         }
         Notify();
+    }
+
+    static async Task<JsonArray> ListTools(Conn c, CancellationToken ct)
+    {
+        var tools = new JsonArray();
+        string? cursor = null;
+        do
+        {
+            var prm = new JsonObject();
+            if (cursor != null) prm["cursor"] = cursor;
+            var r = await Request(c, "tools/list", prm, ct);
+            if (r?["tools"] is JsonArray ta) foreach (var t in ta) tools.Add(t?.DeepClone());
+            cursor = r?["nextCursor"]?.ToString();
+        } while (!string.IsNullOrEmpty(cursor));
+        return tools;
+    }
+
+    /// <summary>The server's tool list changed (e.g. REA's discover_tools loaded tools): read it again so the next model step sees them.</summary>
+    void OnToolsChanged(Conn c)
+    {
+        var prev = c.Refresh;
+        c.Refresh = Task.Run(async () =>
+        {
+            try { await prev; } catch { }
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var tools = await ListTools(c, cts.Token);
+                c.Tools = tools;
+                Notify();
+            }
+            catch { }
+        });
     }
 
     static string SafeExit(Process p) { try { return p.ExitCode.ToString(); } catch { return "?"; } }
@@ -197,6 +221,10 @@ public sealed class Mcp
                         if (msg["error"] is JsonNode err) tcs.TrySetException(new Exception(err["message"]?.ToString() ?? err.ToJsonString()));
                         else tcs.TrySetResult(msg["result"]?.DeepClone());
                     }
+                }
+                else if (msg?["id"] == null && msg?["method"]?.ToString() == "notifications/tools/list_changed")
+                {
+                    if (c.Status == "ready") OnToolsChanged(c); // never awaited here: this loop reads the answer
                 }
                 else if (msg?["id"] is JsonNode rid && msg["method"] != null)
                 {
@@ -269,6 +297,7 @@ public sealed class Mcp
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromMinutes(5));
             var r = await Request(c, "tools/call", new JsonObject { ["name"] = tool["name"]!.ToString(), ["arguments"] = args?.DeepClone() ?? new JsonObject() }, cts.Token);
+            try { await c.Refresh.WaitAsync(TimeSpan.FromSeconds(30), ct); } catch { } // tools loaded by this call are offered at the next step
             var sb = new StringBuilder();
             if (r?["content"] is JsonArray content)
                 foreach (var item in content)

@@ -125,6 +125,12 @@ public sealed class Bridge
                 var next = cur.Deserialize<Settings>(Store.Json)!;
                 next.ApiKeyProtected = store.Settings.ApiKeyProtected;
                 store.Settings = next;
+                // the MCP switch of "rea" and REA's activation are the same thing
+                if (p.ContainsKey("mcpServers") && next.McpServers.FirstOrDefault(m => m.Name == Rea.Name) is { } rea)
+                {
+                    if (!rea.Enabled) next.ReaMode = "off";
+                    else if (next.ReaMode == "off") { next.ReaMode = "auto"; rea.Env = Rea.EnvFor("auto", next.ReaFamilies, rea.Env); }
+                }
                 store.SaveSettings();
                 if (p.ContainsKey("mcpServers")) McpConfig.Save();
                 _remote.Apply();
@@ -208,6 +214,20 @@ public sealed class Bridge
             case "changes.list": return Changes.List(S(p, "id"));
             case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
             case "changes.revert": return Changes.RevertFrom(S(p, "id"), S(p, "changeId"));
+
+            case "rea.status": return Rea.Status();
+            case "rea.check": return await Rea.Check();
+            case "rea.mode":
+            {
+                var fams = p["families"] is JsonArray fa ? fa.Select(x => x?.ToString() ?? "").ToList() : null;
+                await Rea.SetMode(S(p, "mode"), fams);
+                return new JsonObject { ["rea"] = Rea.Status(), ["settings"] = SettingsJson(), ["mcp"] = Mcp.Instance.Status() };
+            }
+            case "rea.install":
+            {
+                await Rea.Install(msg => Emit("rea.progress", msg), CancellationToken.None);
+                return new JsonObject { ["rea"] = Rea.Status(), ["settings"] = SettingsJson(), ["mcp"] = Mcp.Instance.Status() };
+            }
 
             case "mcp.status": return Mcp.Instance.Status();
             case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();

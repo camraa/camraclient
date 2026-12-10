@@ -527,3 +527,33 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .skill-card .badge.x-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .skill-card .badge.x-miss{background:color-mix(in srgb,var(--err) 18%,transparent);color:var(--err)}
 .x-pre{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* v0.10 : analyse REA (app8.js) */
+.rea-card .top .spacer{flex:1}
+.rea-box{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 14px;margin:4px 0 10px}
+.rea-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0}
+.rea-row+.rea-row{border-top:1px solid var(--line)}
+.rea-row b{display:block;font-size:13px}
+.rea-row span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.rea-seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--surface3);flex:none}
+.rea-seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;padding:5px 12px;border-radius:7px;cursor:pointer}
+.rea-seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.rea-seg button:disabled{opacity:.45;cursor:default}
+.rea-btns{display:flex;flex-wrap:wrap;gap:8px;flex:none}
+.rea-setup{border-left:2px solid var(--accent);padding:4px 0 4px 12px;margin:0 0 10px}
+.rea-setup b{font-size:13px}
+.rea-setup p{margin:4px 0 8px}
+.rea-warn{color:var(--warn)!important}
+.rea-check{list-style:none;margin:0 0 10px;padding:0;font-size:12.5px}
+.rea-check li{padding:2px 0}
+.rea-check li.ok::before{content:"✓ ";color:var(--ok)} .rea-check li.bad::before{content:"✕ ";color:var(--err)}
+.rea-cats{border:1px solid var(--line);border-radius:12px;padding:0 14px}
+.rea-cats summary{display:flex;align-items:center;gap:8px;padding:11px 0;cursor:pointer;list-style:none}
+.rea-cats summary::-webkit-details-marker{display:none}
+.rea-cats summary .x-ic{width:16px;height:16px;color:var(--muted)}
+.rea-cats summary b{font-size:13px}
+.rea-cats .sub{margin:0 0 8px}
+.rea-fams{display:grid;gap:2px;padding-bottom:10px}
+.rea-fam{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;padding:5px 4px;border-radius:7px;font-size:12.5px}
+.rea-fam:hover{background:var(--surface2,var(--surface3))}
+.rea-fam code{font:11px var(--mono);color:var(--dim);background:none;border:0;padding:0}
+.rea-fam .k{color:var(--muted);font-size:11.5px}
