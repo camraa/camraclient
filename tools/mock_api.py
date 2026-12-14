@@ -10,7 +10,7 @@ Behaviour of /v1/chat/completions (streamed):
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon",
+MODELS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon",
           "deepseek-v4-flash", "camra-gpt", "camra-arion", "camra-beast", "internal-upstream-model"]
 LOG = []
 LINKS = {}  # code -> polls
