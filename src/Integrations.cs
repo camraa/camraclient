@@ -79,13 +79,16 @@ public static class Integrations
         return arr;
     }
 
+    // Camra only sells its own models (15/12/2026): the tools are pointed at them
+    const string Model = "camra-gpt", FastModel = "camra-arion";
+
     public static string Preview(string id)
     {
         var key = Mask(Store.Instance.ApiKey);
         return id switch
         {
-            "claude" => $"{ClaudeSettings}\n\n\"env\": {{\n  \"ANTHROPIC_BASE_URL\": \"{ApiRoot}\",\n  \"ANTHROPIC_AUTH_TOKEN\": \"{key}\"\n}}",
-            "codex" => $"{CodexConfig}\n\nmodel_provider = \"camra\"\n\n[model_providers.camra]\nname = \"CAMRA\"\nbase_url = \"{ApiV1}\"\nenv_key = \"CAMRA_API_KEY\"\nwire_api = \"responses\"\n\n+ variable utilisateur CAMRA_API_KEY = {key}",
+            "claude" => $"{ClaudeSettings}\n\n\"env\": {{\n  \"ANTHROPIC_BASE_URL\": \"{ApiRoot}\",\n  \"ANTHROPIC_AUTH_TOKEN\": \"{key}\",\n  \"ANTHROPIC_MODEL\": \"{Model}\",\n  \"ANTHROPIC_DEFAULT_HAIKU_MODEL\": \"{FastModel}\"\n}}",
+            "codex" => $"{CodexConfig}\n\nmodel = \"{Model}\"\nmodel_provider = \"camra\"\n\n[model_providers.camra]\nname = \"CAMRA\"\nbase_url = \"{ApiV1}\"\nenv_key = \"CAMRA_API_KEY\"\nwire_api = \"responses\"\n\n+ variable utilisateur CAMRA_API_KEY = {key}",
             "env" => $"OPENAI_BASE_URL = {ApiV1}\nOPENAI_API_KEY = {key}",
             _ => ""
         };
@@ -110,6 +113,9 @@ public static class Integrations
                 var env = j["env"] as JsonObject ?? new JsonObject();
                 env["ANTHROPIC_BASE_URL"] = ApiRoot;
                 env["ANTHROPIC_AUTH_TOKEN"] = key;
+                // only Camra's own models are sold since 15/12/2026: Claude Code's default models would be refused
+                env["ANTHROPIC_MODEL"] = Model;
+                env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = FastModel;
                 j["env"] = env;
                 File.WriteAllText(ClaudeSettings, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 break;
@@ -125,9 +131,9 @@ public static class Integrations
                 for (int i = 0; i < lines.Count; i++)
                 {
                     if (lines[i].TrimStart().StartsWith("[")) break;
-                    if (Regex.IsMatch(lines[i], @"^\s*model_provider\s*=")) lines[i] = Disabled + lines[i];
+                    if (Regex.IsMatch(lines[i], @"^\s*(model_provider|model)\s*=")) lines[i] = Disabled + lines[i];
                 }
-                var head = $"{Begin}\nmodel_provider = \"camra\"\n{End}\n";
+                var head = $"{Begin}\nmodel = \"{Model}\"\nmodel_provider = \"camra\"\n{End}\n";
                 var tail = $"\n{Begin}\n[model_providers.camra]\nname = \"CAMRA\"\nbase_url = \"{ApiV1}\"\nenv_key = \"CAMRA_API_KEY\"\nwire_api = \"responses\"\n{End}\n";
                 File.WriteAllText(CodexConfig, head + string.Join("\n", lines).TrimEnd() + "\n" + tail, new UTF8Encoding(false));
                 SetUserEnv("CAMRA_API_KEY", key);
@@ -157,7 +163,11 @@ public static class Integrations
                 var j = JsonNode.Parse(File.ReadAllText(ClaudeSettings)) as JsonObject;
                 if (j?["env"] is JsonObject env)
                 {
-                    if (env["ANTHROPIC_BASE_URL"]?.ToString()?.TrimEnd('/') == ApiRoot) { env.Remove("ANTHROPIC_BASE_URL"); env.Remove("ANTHROPIC_AUTH_TOKEN"); }
+                    if (env["ANTHROPIC_BASE_URL"]?.ToString()?.TrimEnd('/') == ApiRoot) {
+                        env.Remove("ANTHROPIC_BASE_URL"); env.Remove("ANTHROPIC_AUTH_TOKEN");
+                        if (env["ANTHROPIC_MODEL"]?.ToString() == Model) env.Remove("ANTHROPIC_MODEL");
+                        if (env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]?.ToString() == FastModel) env.Remove("ANTHROPIC_DEFAULT_HAIKU_MODEL");
+                    }
                     if (env.Count == 0) j.Remove("env");
                     File.WriteAllText(ClaudeSettings, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 }

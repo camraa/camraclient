@@ -20,7 +20,7 @@ const I18N = (() => {
     "Réglages": ["Settings", "Ajustes", "Einstellungen", "Configurações", "Impostazioni", "设置", "Настройки"],
     "Filtrer les conversations": ["Filter conversations", "Filtrar conversaciones", "Unterhaltungen filtern", "Filtrar conversas", "Filtra conversazioni", "筛选对话", "Фильтр диалогов"],
     "Archivées": ["Archived", "Archivadas", "Archiviert", "Arquivadas", "Archiviate", "已归档", "Архив"],
-    "Tous les modèles. Une seule clé.": ["Every model. One key.", "Todos los modelos. Una sola clave.", "Alle Modelle. Ein Schlüssel.", "Todos os modelos. Uma só chave.", "Tutti i modelli. Una sola chiave.", "所有模型，一把密钥。", "Все модели. Один ключ."],
+    "Les modèles Camra, taillés pour le reverse engineering.": ["Camra models, built for reverse engineering.", "Los modelos Camra, hechos para la ingeniería inversa.", "Die Camra-Modelle, gebaut für Reverse Engineering.", "Os modelos Camra, feitos para engenharia reversa.", "I modelli Camra, pensati per il reverse engineering.", "Camra 模型，专为逆向工程打造。", "Модели Camra, созданные для реверс-инжиниринга."],
     "Choisir un dossier": ["Choose a folder", "Elegir una carpeta", "Ordner wählen", "Escolher uma pasta", "Scegli una cartella", "选择文件夹", "Выбрать папку"],
     "Choisir un dossier de projet": ["Choose a project folder", "Elegir una carpeta de proyecto", "Projektordner wählen", "Escolher uma pasta de projeto", "Scegli una cartella di progetto", "选择项目文件夹", "Выбрать папку проекта"],
     "Récentes": ["Recent", "Recientes", "Zuletzt", "Recentes", "Recenti", "最近", "Недавние"],

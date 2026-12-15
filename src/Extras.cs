@@ -179,7 +179,7 @@ public static class Installer
         Directory.CreateDirectory(Dir);
         var src = Environment.ProcessPath!;
         if (!IsInstalled) File.Copy(src, Exe, true);
-        Shortcut(StartMenuLink, Exe, L.T("CAMRA — tous les modèles d'IA, une seule clé"));
+        Shortcut(StartMenuLink, Exe, L.T("CAMRA — les modèles d'IA Camra pour le reverse engineering"));
         if (desktopShortcut) Shortcut(DesktopLink, Exe, "CAMRA");
         using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
         k.SetValue("DisplayName", "CAMRA");

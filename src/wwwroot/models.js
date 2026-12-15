@@ -40,13 +40,17 @@
     return s;
   }
 
+  // Since 15/12/2026 Camra only sells its own models: the provider's other models are not offered in the app.
+  // RATES keeps the old ones so past messages still show their cost.
+  const sold = id => /^camra-/i.test(id || "");
+  const DEFAULT = "camra-gpt";
+
   function normalize(list) {
     const ids = (list || []).map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean);
-    // unknown upstream-internal ids are hidden
-    return [...new Set(ids)].filter(id => family(id) !== "Autres" || id in RATES)
+    return [...new Set(ids)].filter(sold)
       .map(id => ({ id, name: pretty(id), family: family(id), rate: RATES[id] }));
   }
 
-  const FALLBACK = Object.keys(RATES);
-  window.Models = { RATES, family, pretty, normalize, FALLBACK, FAMILY_ORDER: FAMILIES.map(f => f[0]).concat("Autres") };
+  const FALLBACK = Object.keys(RATES).filter(sold);
+  window.Models = { RATES, family, pretty, normalize, FALLBACK, sold, DEFAULT, FAMILY_ORDER: FAMILIES.map(f => f[0]).concat("Autres") };
 })();
