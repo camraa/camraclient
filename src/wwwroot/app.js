@@ -85,6 +85,8 @@ async function init() {
   const r = await rpc("init");
   S.version = r.version;
   S.settings = r.settings;
+  // only Camra's models are sold since 15/12/2026: an older default (gpt-…, claude-…) moves to camra-gpt
+  if (!Models.sold(S.settings.defaultModel)) saveSettings({ defaultModel: Models.DEFAULT });
   S.home = r.home;
   r.sessions.forEach(s => S.sessions.set(s.id, s));
   S.draft = { model: S.settings.defaultModel, mode: S.settings.defaultMode, effort: S.settings.effort, cwd: S.settings.lastCwd || "" };
@@ -1159,7 +1161,7 @@ const Bg = {
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
-  settings: { baseUrl: "https://api.camra.fr/v1", defaultModel: "gpt-6.2-astra", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  settings: { baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {

@@ -59,7 +59,7 @@ static class L
         ["Ajouter des images"] = ["Add images", "Añadir imágenes", "Bilder hinzufügen", "Adicionar imagens", "Aggiungi immagini", "添加图片", "Добавить изображения"],
         ["Ajouter des fichiers"] = ["Add files", "Añadir archivos", "Dateien hinzufügen", "Adicionar arquivos", "Aggiungi file", "添加文件", "Добавить файлы"],
         ["Tous les fichiers"] = ["All files", "Todos los archivos", "Alle Dateien", "Todos os arquivos", "Tutti i file", "所有文件", "Все файлы"],
-        ["CAMRA — tous les modèles d'IA, une seule clé"] = ["CAMRA — every AI model, one key", "CAMRA — todos los modelos de IA, una sola clave", "CAMRA — alle KI-Modelle, ein Schlüssel", "CAMRA — todos os modelos de IA, uma só chave", "CAMRA — tutti i modelli di IA, una sola chiave", "CAMRA — 所有 AI 模型，一把密钥", "CAMRA — все модели ИИ, один ключ"],
+        ["CAMRA — les modèles d'IA Camra pour le reverse engineering"] = ["CAMRA — Camra AI models for reverse engineering", "CAMRA — los modelos de IA Camra para ingeniería inversa", "CAMRA — die Camra-KI-Modelle für Reverse Engineering", "CAMRA — os modelos de IA Camra para engenharia reversa", "CAMRA — i modelli di IA Camra per il reverse engineering", "CAMRA — 专为逆向工程打造的 Camra AI 模型", "CAMRA — ИИ-модели Camra для реверс-инжиниринга"],
     };
 
     /// <summary>The French text in the interface language; {0}… are filled like string.Format.</summary>

@@ -14,7 +14,7 @@ public sealed class Settings
     public string LinkedAvatar { get; set; } = "";
     public string LinkedKeyName { get; set; } = "";
     public string ApiKeyProtected { get; set; } = "";
-    public string DefaultModel { get; set; } = "gpt-6.2-astra";
+    public string DefaultModel { get; set; } = "camra-gpt";
     public string DefaultMode { get; set; } = "agent"; // agent | chat
     public string Effort { get; set; } = "default";    // default | low | medium | high
     public string CustomInstructions { get; set; } = "";
@@ -175,6 +175,8 @@ public sealed class Store
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CamraClient");
         Directory.CreateDirectory(SessionsDir);
         Settings = Load<Settings>(SettingsPath) ?? new Settings();
+        // only Camra's own models are sold since 15/12/2026
+        if (!Settings.DefaultModel.StartsWith("camra-", StringComparison.OrdinalIgnoreCase)) Settings.DefaultModel = "camra-gpt";
         if (File.Exists(SettingsPath) && Settings.ApiKeyProtected == "" && File.ReadAllText(SettingsPath).Contains("apiKeyProtected\": \"", StringComparison.Ordinal))
             try { File.Copy(SettingsPath, SettingsPath + ".bak", true); } catch { }
     }
