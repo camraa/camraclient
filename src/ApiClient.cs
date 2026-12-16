@@ -60,6 +60,15 @@ public static class ApiClient
     public static Task<JsonNode?> Models(string? key = null, CancellationToken ct = default) => GetJson("/models", key, ct);
     public static Task<JsonNode?> Account(string? key = null, CancellationToken ct = default) => GetJson("/account", key, ct);
 
+    // The provider reserves (input + the model's default max output) × rate on the balance BEFORE answering, and
+    // answers 429 at once if that reservation doesn't fit. camra-beast's default max output is huge, so a normal
+    // balance was refused. An explicit cap keeps the reservation small; it is still far above a normal answer.
+    public const int MaxOutputTokens = 32_000;
+    public static void CapOutput(JsonObject payload)
+    {
+        if ((string?)payload["model"] == "camra-beast" && payload["max_tokens"] == null) payload["max_tokens"] = MaxOutputTokens;
+    }
+
     public static string ErrorMessage(int status, string body)
     {
         string? msg = null;
