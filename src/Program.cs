@@ -18,7 +18,8 @@ internal static class Program
             Installer.Uninstall(args.Contains("--quiet"));
             return;
         }
-        if (!SingleInstance.Acquire()) return; // the running window was brought to the front
+        // after an update from Settings the previous version is still closing: wait for it instead of quitting
+        if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(15) : TimeSpan.Zero)) return; // the running window was brought to the front
         // unexpected errors are kept on this PC (Crash.cs); they are only sent with the user's consent
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>

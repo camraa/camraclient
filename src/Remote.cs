@@ -36,7 +36,7 @@ public sealed class RemoteService
         _agent = agent;
         Apply();
         // the key can change from several places (sign-in by code, pasted key, sign-out): follow it
-        _watch = new System.Threading.Timer(_ => { DefaultOn(); Apply(); }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+        _watch = new System.Threading.Timer(_ => Apply(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
     }
 
     static Settings St => Store.Instance.Settings;
@@ -69,16 +69,6 @@ public sealed class RemoteService
         if (_state == state && _error == error) return;
         _state = state; _error = error;
         _bridge.Emit("remote.status", Status());
-    }
-
-    /// <summary>Resellers and admins have remote control on by default, as long as they never turned it on or off themselves.</summary>
-    void DefaultOn()
-    {
-        if (!SyncService.RemoteDefault || St.RemoteChoice != "" || St.RemoteEnabled || Store.Instance.ApiKey == "") return;
-        St.RemoteEnabled = true;
-        St.RemoteChoice = "default";
-        Store.Instance.SaveSettings();
-        _bridge.Emit("remote.defaulted", Status());
     }
 
     /// <summary>Starts or stops the connection to match the settings (called after settings or key changes).</summary>
@@ -291,7 +281,7 @@ public sealed class RemoteService
                     if (s == null)
                     {
                         s = new Session { Id = session, Model = St.DefaultModel, Mode = "agent", Effort = St.Effort, Cwd = St.RemoteFolder };
-                        if ((string?)c["model"] is { Length: > 0 } m) s.Model = m;
+                        if ((string?)c["model"] is { Length: > 0 } m) s.Model = Store.Sold(m);
                         Store.Instance.ImportSession(s);
                     }
                     else if (s.Mode != "chat" && !Inside(St.RemoteFolder, s.Cwd))

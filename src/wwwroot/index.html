@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- images: the app's own, pasted ones (data:/blob:) and the Discord avatar only; nothing loads from a URL written in a reply -->
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: https://cdn.discordapp.com">
 <title>CAMRA</title>
 <link rel="stylesheet" href="app.css">
 </head>

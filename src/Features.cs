@@ -343,8 +343,7 @@ public static class Features
     };
 
     /// <summary>
-    /// Engines: auto (local Whisper, then Windows), local, api (OpenAI-compatible /audio/transcriptions), windows.
-    /// The partner API has no transcription endpoint, so "auto" no longer tries it.
+    /// Engines: auto (local Whisper, then Windows), local, windows. The partner API has no transcription endpoint.
     /// </summary>
     public static async Task<JsonObject> Transcribe(byte[] wav, string lang, Action<double>? download = null)
     {
@@ -352,11 +351,7 @@ public static class Features
         var engine = st.DictationEngine;
         var culture = Culture(lang);
         string? firstError = null;
-        if (engine == "api")
-        {
-            var text = await ApiClient.Transcribe(wav, st.TranscribeModel, culture[..2], CancellationToken.None);
-            return new JsonObject { ["text"] = text, ["engine"] = "api" };
-        }
+        if (engine is not ("local" or "windows")) engine = "auto"; // "api" (before v0.11.1) is gone
         if (engine is "auto" or "local")
         {
             try

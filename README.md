@@ -1,19 +1,19 @@
 # CAMRA Client
 
-Application de bureau Windows pour utiliser l'API IA **CAMRA** (`https://api.camra.fr/v1`, compatible OpenAI) : conversations en onglets, agent capable de lire et modifier les fichiers d'un projet et de lancer des commandes PowerShell, plus de 50 modèles (GPT, Claude, Gemini, Grok, DeepSeek…) avec une seule clé.
+Application de bureau Windows pour utiliser l'API IA **CAMRA** (`https://api.camra.fr/v1`, compatible OpenAI) : conversations en onglets, agent capable de lire et modifier les fichiers d'un projet et de lancer des commandes PowerShell, avec les modèles Camra (camra-gpt, camra-arion, camra-beast). Depuis le 15/12/2026, l'app ne propose plus que ces trois modèles : une ancienne conversation, tâche ou config Claude Code sur un autre modèle passe à camra-gpt.
 
 ![icône](src/wwwroot/icon.png)
 
 ## Télécharger
 
-`release/CamraClient.exe` : un seul exécutable autonome (Windows 10/11 x64). Aucune installation de .NET n'est nécessaire. Il utilise le runtime **WebView2** de Microsoft, déjà présent sur Windows 11 (sinon : https://go.microsoft.com/fwlink/p/?LinkId=2124703).
+https://camra.fr/download/CamraClient.exe : un seul exécutable autonome (Windows 10/11 x64). Aucune installation de .NET n'est nécessaire. Il utilise le runtime **WebView2** de Microsoft, déjà présent sur Windows 11 (sinon : https://go.microsoft.com/fwlink/p/?LinkId=2124703).
 
 Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ouvre, tu valides avec ton compte et l'app récupère ta clé API toute seule. Tu peux aussi coller une clé à la main dans **Réglages → Compte & clé API**.
 
 ## Fonctionnalités
 
 - **Onglets de conversations**, historique groupé par date (Ctrl+B), recherche (Ctrl+K), renommer, épingler, archiver, supprimer.
-- **Sélecteur de modèle** avec recherche, modèles récents, familles et multiplicateur de consommation (×) de chaque modèle.
+- **Sélecteur de modèle** avec recherche, modèles récents et multiplicateur de consommation (×) de chaque modèle.
 - **Mode Agent** : outils `list_dir`, `read_file`, `search`, `write_file`, `edit_file`, `run_command` (PowerShell) dans le dossier du projet choisi. Chaque écriture ou commande demande ton autorisation (Autoriser / Toujours pour cet outil / Refuser), sauf si « Accepter automatiquement les permissions » est activé.
 - **Mode Chat** : conversation simple, sans outils.
 - **Effort de raisonnement** (Rapide / Équilibré / Approfondi) pour les modèles qui le gèrent ; le raisonnement s'affiche s'il est streamé.
@@ -30,7 +30,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Barre de menus** (logo en haut à gauche) : Fichier, Édition, Affichage, Aller à, Fenêtre, Aide.
 - **Skills** (bouton en haut à droite, Ctrl+Shift+K) : blocs d'instructions réutilisables, insérés avec `$nom` (autocomplétion). 5 skills intégrés (`$review`, `$tests`, `$explain`, `$commit`, `$fix`), modifiables.
 - **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
-- **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Connecter UnknownCheats » ou « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
+- **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
 - **Analyse REA** (v0.10, Extensions > MCP) : moteur local de rétro-ingénierie [REA](https://github.com/morluto/rea) branché comme serveur MCP `rea`. « Installer REA » télécharge `rea-agents` 7.1.0 dans `%LOCALAPPDATA%\CamraClient\rea` (avec un Node 24 privé, vérifié par SHA-256, si celui du PC manque ou a moins de 22.23.4 / 24.22.1) et écrit l'entrée `rea` dans mcp.json avec des chemins absolus (pas de npx). Modes : Off, Auto (catalogue réduit `REA_MCP_TOOL_CATALOG_PROFILE=hot-cold`, le modèle charge les outils avec `discover_tools`) et Manuel (catégories cochées, `REA_MCP_TOOL_FAMILIES`). Le client relit la liste d'outils quand un serveur envoie `notifications/tools/list_changed`.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
@@ -57,7 +57,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 ### Nouveautés v0.3
 
-- **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par l'API CAMRA (`/v1/audio/transcriptions`, modèle `whisper-1` par défaut), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Réglages → Dictée vocale (moteur, modèle, langue, envoi automatique, test du micro).
+- **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par Whisper sur le PC (voir v0.2), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Le moteur « API » a été retiré en v0.11.1 (le fournisseur n'a pas de `/audio/transcriptions`). Réglages → Dictée vocale (moteur, modèle, langue, envoi automatique, test du micro).
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
@@ -105,7 +105,7 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
-`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/v1/audio/transcriptions` et `/api/app/share`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
 
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 

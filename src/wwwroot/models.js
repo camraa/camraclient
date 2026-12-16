@@ -17,11 +17,8 @@
     "camra-gpt": 4.2, "camra-arion": 3.5, "camra-beast": 3.5,
   };
 
-  const FAMILIES = [
-    ["CAMRA", /^camra/i], ["OpenAI", /^(gpt|o\d|codex)/i], ["Anthropic", /^claude/i], ["Google", /^gemini/i],
-    ["xAI", /^grok/i], ["DeepSeek", /^deepseek/i], ["Zhipu", /^glm/i], ["Moonshot", /^kimi/i], ["Qwen", /^qwen/i],
-    ["Xiaomi", /^mimo/i], ["MiniMax", /^minimax/i],
-  ];
+  // only Camra's models are offered since 15/12/2026; older ones (past messages) fall under "Autres"
+  const FAMILIES = [["CAMRA", /^camra/i]];
 
   function family(id) {
     for (const [name, re] of FAMILIES) if (re.test(id)) return name;

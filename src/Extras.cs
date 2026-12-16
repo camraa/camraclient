@@ -35,7 +35,7 @@ public sealed class Compare(Bridge bridge)
             {
                 var payload = new JsonObject
                 {
-                    ["model"] = model,
+                    ["model"] = Store.Sold(model),
                     ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = content.DeepClone() }),
                 };
                 var r = await ApiClient.StreamChat(payload,
@@ -134,7 +134,7 @@ public sealed class Scheduler
         t.LastRun = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var s = store.CreateSession(t.Cwd);
         s.Cwd = t.Cwd;
-        if (t.Model != "") s.Model = t.Model;
+        if (t.Model != "") s.Model = Store.Sold(t.Model);
         s.Mode = t.Mode is "agent" or "chat" or "plan" ? t.Mode : "agent";
         s.Title = "⏰ " + (t.Name != "" ? t.Name : "Tâche programmée");
         s.AutoApprove = t.AutoApprove && s.Mode == "agent";
@@ -248,10 +248,18 @@ public static class SingleInstance
     static EventWaitHandle? _show;
     static string Name => "CamraClient-" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Store.Instance.DataDir.ToLowerInvariant())))[..16];
 
-    public static bool Acquire()
+    /// <summary>Argument given to the new exe after an update installed from Settings (Updater.Install).</summary>
+    public const string AfterUpdate = "--after-update";
+
+    /// <param name="wait">How long to wait for another instance to quit (abandoned locks count as free).</param>
+    public static bool Acquire(TimeSpan wait = default)
     {
         _mutex = new Mutex(true, Name, out var created);
         if (created) return true;
+        if (wait > TimeSpan.Zero)
+            try { if (_mutex.WaitOne(wait)) return true; }
+            catch (AbandonedMutexException) { return true; } // the old version exited: the lock is ours
+        _mutex.Dispose(); _mutex = null;
         try { EventWaitHandle.OpenExisting(Name + "-show").Set(); } catch { }
         return false;
     }

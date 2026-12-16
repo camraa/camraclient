@@ -27,6 +27,7 @@ static class L
     // "French": [en, es, de, pt, it, zh, ru]
     static readonly Dictionary<string, string[]> D = new()
     {
+        ["(autre version)"] = ["(other version)", "(otra versión)", "(andere Version)", "(outra versão)", "(altra versione)", "（另一版本）", "(другая версия)"],
         ["Ouvrir CAMRA"] = ["Open CAMRA", "Abrir CAMRA", "CAMRA öffnen", "Abrir o CAMRA", "Apri CAMRA", "打开 CAMRA", "Открыть CAMRA"],
         ["Nouvelle conversation"] = ["New conversation", "Nueva conversación", "Neue Unterhaltung", "Nova conversa", "Nuova conversazione", "新对话", "Новый диалог"],
         ["Quitter"] = ["Quit", "Salir", "Beenden", "Sair", "Esci", "退出", "Выйти"],
