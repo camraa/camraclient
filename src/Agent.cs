@@ -145,6 +145,7 @@ public sealed class Agent(Bridge bridge)
     {
         s.Model = Store.Sold(s.Model); // conversations started before 15/12/2026 move to a model Camra still sells
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
+        ApiClient.CapOutput(p);
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
@@ -348,6 +349,7 @@ public sealed class Agent(Bridge bridge)
                 new JsonObject { ["role"] = "system", ["content"] = "Tu résumes des conversations de travail pour qu'un assistant puisse continuer sans perte d'information. Conserve : objectifs, décisions, fichiers touchés, état actuel, prochaines étapes, détails techniques importants. Sois dense et factuel." },
                 new JsonObject { ["role"] = "user", ["content"] = "Résume cette conversation :\n\n" + transcript })
         };
+        ApiClient.CapOutput(payload);
         var r = await ApiClient.StreamChat(payload, _ => { }, _ => { }, ct);
         return r.Content.Trim();
     }
