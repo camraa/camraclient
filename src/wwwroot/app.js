@@ -711,10 +711,15 @@ function appendMessage(m, index, animate = true) {
     if (m.shell) {
       el = h("div", { class: "msg user shell" }, h("div", { class: "bubble" }, "> " + m.shell + "\n" + (m.shellOutput || "")));
     } else {
-      const text = msgText(m.content);
+      const full = msgText(m.content);
+      // skills cités ($nom) : leurs instructions sont repliées sous le message
+      const cut = full.indexOf("\n\n[Skill «");
+      const text = cut > 0 ? full.slice(0, cut) : full;
+      const names = cut > 0 ? [...full.slice(cut).matchAll(/\[Skill « ([^»]+) »\]/g)].map(x => "$" + x[1].trim()) : [];
       const imgs = Array.isArray(m.content) ? m.content.filter(p => p.type === "image_url").map(p => h("img", { src: p.image_url.url })) : [];
       const bubble = h("div", { class: "bubble" }, imgs.length ? h("div", { class: "imgs" }, imgs) : null, text);
-      el = h("div", { class: "msg user" }, h("div", {}, bubble));
+      const sk = names.length ? h("details", { class: "skill-used" }, h("summary", {}, I18N.f("Skills : {X}", names.join(", "))), h("pre", {}, full.slice(cut + 2))) : null;
+      el = h("div", { class: "msg user" }, h("div", {}, bubble, sk));
       if (S.settings.collapseLong && text.split("\n").length > 12) {
         bubble.classList.add("collapsed");
         bubble.parentElement.append(h("button", { class: "more", onclick: e => { bubble.classList.remove("collapsed"); e.target.remove(); } }, "Lire la suite"));
@@ -1158,6 +1163,22 @@ const Bg = {
   },
 };
 
+/* skills of the camra.fr account, for the browser preview */
+const MockSkills = {
+  items: { "driver-kmdf": { name: "driver-kmdf", description: "Écrire un pilote KMDF propre", content: "# Pilote KMDF\nSuis le modèle KMDF, gère chaque IRQL…", mcp: ["github"], scope: "official", updated: 1 } },
+  call(path, body) {
+    const it = Object.values(this.items);
+    if (path === "/api/skills") return { items: it.map(({ content, ...x }) => x) };
+    if (path.startsWith("/api/skills/item/")) { const s = this.items[path.slice(17)]; if (!s) throw new Error("ERR_NOT_FOUND"); return s; }
+    if (path === "/api/skills/mine") { this.items[body.name] = { ...body, scope: "mine", updated: Date.now() }; return { success: true, name: body.name }; }
+    if (path === "/api/skills/mine/delete") { delete this.items[body.name]; return { success: true }; }
+    if (path === "/api/skills/import") return { name: "pdf", description: "Lire et remplir des PDF", content: "# PDF\nUtilise pypdf…", mcp: [], source: body.url || null, valid: true };
+    if (path === "/api/skills/libraries") return { libraries: [{ id: "demo", name: "demo/skills", desc: "Bibliothèque de démonstration", url: "https://github.com/demo/skills" }] };
+    if (path.startsWith("/api/skills/library/")) return { items: [{ name: "pdf", url: "https://github.com/demo/skills/tree/HEAD/skills/pdf" }] };
+    return null;
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1170,6 +1191,7 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
+      case "skills.call": return MockSkills.call(p.path, p.body);
       case "site.open": return true;
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
       case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, status: c.enabled ? "ready" : "stopped", error: "", tools: c.enabled ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));

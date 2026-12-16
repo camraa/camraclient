@@ -226,6 +226,28 @@ public static class SiteClient
         return json;
     }
 
+    // Skills of the customer's account ("$name"): official ones from camra.fr Admin and the account's own. See camra-api skills.js.
+    // Only these paths are reachable from the page, always with the linked key.
+    static readonly System.Text.RegularExpressions.Regex SkillPath =
+        new(@"^/api/skills(/item/[a-z0-9_-]{1,40}|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?$");
+
+    public static async Task<JsonNode?> Skills(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!SkillPath.IsMatch(path)) throw new ArgumentException("Chemin de skill invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les skills du compte.");
+        if (body != null) return await Post(path, body, ct, key);
+        using var req = new HttpRequestMessage(HttpMethod.Get, Site + path);
+        req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using var res = await Http.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        JsonNode? json = null;
+        try { json = JsonNode.Parse(text); } catch { }
+        if (!res.IsSuccessStatusCode) throw new ApiException((int)res.StatusCode, json?["error"]?.ToString() ?? $"Erreur {(int)res.StatusCode} du site.");
+        return json;
+    }
+
     public static Task<JsonNode?> StartLink(CancellationToken ct) => Post("/api/app/link/start", new JsonObject
     {
         ["client"] = "camra-desktop",

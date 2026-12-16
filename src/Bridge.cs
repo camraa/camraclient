@@ -431,6 +431,9 @@ public sealed class Bridge
                 return LocalWhisper.Status(store.Settings.WhisperModel);
             }
 
+            case "skills.call":
+                return await SiteClient.Skills(S(p, "path"), p["body"] as JsonObject is { } b ? (JsonObject)b.DeepClone() : null, CancellationToken.None);
+
             case "share.create":
             {
                 var s = Sess(p);

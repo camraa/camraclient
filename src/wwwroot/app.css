@@ -557,3 +557,4 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .rea-fam:hover{background:var(--surface2,var(--surface3))}
 .rea-fam code{font:11px var(--mono);color:var(--dim);background:none;border:0;padding:0}
 .rea-fam .k{color:var(--muted);font-size:11.5px}
+.skill-used{margin-top:4px;text-align:right;font-size:11.5px;color:var(--muted)} .skill-used summary{cursor:pointer;list-style:none} .skill-used pre{text-align:left;white-space:pre-wrap;font:11.5px var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:240px;overflow:auto}
