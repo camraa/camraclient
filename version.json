@@ -1,10 +1,10 @@
 {
-  "version": "0.11.0",
-  "url": "https://camra.fr/download/CamraClient-0.11.0.exe",
+  "version": "0.11.1",
+  "url": "https://camra.fr/download/CamraClient-0.11.1.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.11.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.11.1/CamraClient.exe"
   ],
-  "sha256": "619fb6df4e47a077ed22531bc18ab5e80a7da1e43869e846f744f58bb409b274",
-  "notes": "v0.11.0 : seuls les modèles Camra dans l'app (camra-gpt, camra-arion, camra-beast)",
-  "date": "2026-12-15"
+  "sha256": "c014c20f2d748d6e58512e4e226c2bf33566aad9f6ca158b180071914373624d",
+  "notes": "v0.11.1 : correctifs de l'audit (anciens modèles, synchro, pilotage, mises à jour)",
+  "date": "2026-12-16"
 }
