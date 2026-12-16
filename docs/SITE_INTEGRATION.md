@@ -64,7 +64,7 @@ L'app ouvre ces adresses dans le navigateur (elles doivent exister et rediriger 
 ## 3. Onglet « Installation » (`/panel?tab=setup`)
 
 Ajouter une entrée **« App de bureau »** en tête de liste (le document initial disait « sans l'app de bureau » : c'est maintenant à inclure) :
-1. Télécharger : https://github.com/camraa/camraclient/releases/latest/download/CamraClient.exe (Windows 10/11 x64, aucune installation).
+1. Télécharger : https://camra.fr/download/CamraClient.exe (Windows 10/11 x64, aucune installation ; miroir : release GitHub).
 2. Lancer `CamraClient.exe` → « Se connecter avec camra.fr » → valider sur la page qui s'ouvre.
 3. Alternative : Réglages → Compte & clé API → coller la clé (pré-remplie avec la clé choisie dans le sélecteur de l'onglet).
 
@@ -82,7 +82,7 @@ POST https://camra.fr/api/app/share
 Authorization: Bearer <clé API camra du client>
 Content-Type: application/json
 
-{ "title": "Titre de la conversation", "model": "gpt-6.2-astra", "markdown": "# Titre\n\n**Toi :** …\n\n**GPT-6.2 Astra :** …" }
+{ "title": "Titre de la conversation", "model": "camra-gpt", "markdown": "# Titre\n\n**Toi :** …\n\n**CAMRA GPT :** …" }
 ```
 
 Réponse `200` : `{ "url": "https://camra.fr/s/<id>" }`.
@@ -112,7 +112,8 @@ Table conseillée `app_conversations` : `account_id`, `id` (≤ 32 caractères a
 Règles :
 - Le `rev` doit être attribué de façon atomique (transaction / `SELECT … FOR UPDATE` sur un compteur par compte) : l'app s'en sert comme curseur pour ne jamais rater une modification.
 - Réponses d'erreur en JSON `{ "error": "message lisible" }` : 401 clé invalide, 413 trop gros, 429 trop de requêtes. Sans route (404 sans JSON), l'app considère que la synchro n'est pas encore en ligne et réessaie toutes les 30 min.
-- Limites conseillées : 8 Mo par conversation, 2 Go par compte, 120 requêtes / minute / compte. L'app synchronise toutes les 45 s, après chaque réponse, au retour sur la fenêtre et sur demande.
+- Limites conseillées : 8 Mo par conversation, 200 Mo par compte (valeur en ligne, `MAX_ACCOUNT` de camra-api ; au-delà : 413, l'app arrête d'envoyer pendant 1 h ou jusqu'à « Synchroniser »), 120 requêtes / minute / compte. L'app synchronise toutes les 45 s, après chaque réponse, au retour sur la fenêtre et sur demande.
+- Conflits (v0.11.1) : si une conversation a changé sur ce PC **et** ailleurs depuis la dernière synchro, l'app garde les deux versions ; la plus ancienne devient une nouvelle conversation « (autre version) ». Une conversation où l'agent travaille n'est jamais sautée pour de bon : l'app y revient au passage suivant.
 - Ne jamais renvoyer les conversations d'un autre compte. L'app, de son côté, n'envoie jamais à un compte les conversations venues d'un autre compte.
 - Format de `data` : la conversation telle que l'app la stocke. Champs utiles pour l'affichage web : `title`, `model`, `createdAt`, `updatedAt` et `messages[]`. Chaque message a `role` (`user` | `assistant` | `tool`) et `content`, qui est soit une chaîne Markdown, soit un tableau de parts `{type:"text",text}` / `{type:"image_url",image_url:{url}}`. Les messages `assistant` peuvent avoir `tool_calls` ; les messages `tool` sont des résultats d'outils, à replier ou masquer.
 
@@ -124,7 +125,7 @@ Règles :
 
 ## 5. API utilisée par l'app
 - `GET /v1/account` (solde) et `GET /v1/models` avec la clé du client.
-- `POST /v1/audio/transcriptions` (v0.3, dictée vocale) : format OpenAI multipart — `file` (WAV 16 kHz mono), `model` (`whisper-1` par défaut, modifiable dans l'app), `language`, `response_format=json` → `{ "text": "…" }`. À router vers un modèle de transcription en amont et facturer selon la durée. Si la route n'existe pas, l'app utilise la reconnaissance vocale de Windows.
+- Dictée vocale : faite sur le PC (Whisper local, puis Windows). L'app n'appelle plus `/v1/audio/transcriptions` depuis la v0.11.1.
 - Recherche web de l'agent : faite directement par l'app (DuckDuckGo), rien côté site.
 
 ## 7. Rapports d'erreur (v0.5) — `POST /api/app/crash`

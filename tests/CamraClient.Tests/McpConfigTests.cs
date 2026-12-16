@@ -11,15 +11,15 @@ public class McpConfigTests
         {
           // comments and trailing commas are tolerated
           "mcpServers": {
-            "unknowncheat": { "command": "bunx", "args": ["mcp-unknowncheatz"] },
+            "ghidra": { "command": "bunx", "args": ["ghidra-mcp"] },
             "web": { "url": "https://example.com/mcp" },
             "db": { "command": "npx", "args": ["-y", "x"], "env": { "A": "1" }, },
           }
         }
         """);
-        Assert.Equal(new[] { "unknowncheat", "db" }, list.Select(s => s.Name));
+        Assert.Equal(new[] { "ghidra", "db" }, list.Select(s => s.Name));
         Assert.Equal("bunx", list[0].Command);
-        Assert.Equal(new[] { "mcp-unknowncheatz" }, list[0].Args);
+        Assert.Equal(new[] { "ghidra-mcp" }, list[0].Args);
         Assert.Equal("1", list[1].Env["A"]);
         Assert.Empty(McpConfig.Parse(""));
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => McpConfig.Parse("{ not json"));
@@ -40,11 +40,11 @@ public class McpConfigTests
 
         // 2. someone (the agent) adds a server and an extra field: it arrives switched off, "old" keeps its state
         json["mcpServers"]!["old"]!["tool_timeout_sec"] = 120;
-        json["mcpServers"]!["unknowncheat"] = new JsonObject { ["command"] = "bunx", ["args"] = new JsonArray("mcp-unknowncheatz"), ["enabled"] = true };
+        json["mcpServers"]!["ghidra"] = new JsonObject { ["command"] = "bunx", ["args"] = new JsonArray("ghidra-mcp"), ["enabled"] = true };
         json["mcpServers"]!["remote"] = new JsonObject { ["url"] = "https://example.com/mcp" };
         File.WriteAllText(McpConfig.FilePath, json.ToJsonString());
         Assert.True(McpConfig.Sync(force: true));
-        Assert.Equal(new[] { "old", "unknowncheat" }, settings.McpServers.Select(s => s.Name));
+        Assert.Equal(new[] { "old", "ghidra" }, settings.McpServers.Select(s => s.Name));
         Assert.True(settings.McpServers[0].Enabled);
         Assert.False(settings.McpServers[1].Enabled);
         Assert.False(McpConfig.Sync(force: true)); // nothing new
@@ -54,7 +54,7 @@ public class McpConfigTests
         McpConfig.Save();
         json = JsonNode.Parse(File.ReadAllText(McpConfig.FilePath))!;
         Assert.Equal(120, json["mcpServers"]!["old"]!["tool_timeout_sec"]!.GetValue<int>());
-        Assert.Null(json["mcpServers"]!["unknowncheat"]!["enabled"]);
+        Assert.Null(json["mcpServers"]!["ghidra"]!["enabled"]);
         Assert.NotNull(json["mcpServers"]!["remote"]);
         Assert.False(McpConfig.Sync(force: true));
         Assert.True(settings.McpServers[1].Enabled);
@@ -66,9 +66,9 @@ public class McpConfigTests
         Assert.Equal(2, settings.McpServers.Count);
 
         // 5. a server removed from the file disappears from the app
-        File.WriteAllText(McpConfig.FilePath, """{ "mcpServers": { "unknowncheat": { "command": "bunx", "args": ["mcp-unknowncheatz"] } } }""");
+        File.WriteAllText(McpConfig.FilePath, """{ "mcpServers": { "ghidra": { "command": "bunx", "args": ["ghidra-mcp"] } } }""");
         Assert.True(McpConfig.Sync(force: true));
-        Assert.Equal("unknowncheat", Assert.Single(settings.McpServers).Name);
+        Assert.Equal("ghidra", Assert.Single(settings.McpServers).Name);
         Assert.True(settings.McpServers[0].Enabled);
         settings.McpServers = new();
     }

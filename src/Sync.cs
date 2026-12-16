@@ -17,6 +17,7 @@ public sealed class SyncState
     public string LastError { get; set; } = "";
     public string Account { get; set; } = "";                       // account id the state belongs to
     public int Remote { get; set; }                                 // conversations stored on the account
+    public Dictionary<string, long> Stamps { get; set; } = new();   // session id -> file time when last found in sync (skip unchanged files without reading them)
 }
 
 /// <summary>
@@ -29,20 +30,23 @@ public sealed class SyncService
     const long MaxBytes = 8 * 1024 * 1024;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
-    readonly Bridge _bridge;
+    readonly Action<string, JsonNode?> _emit;   // Bridge.Emit (events for the interface)
     readonly Func<string, bool> _isRunning;
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly System.Threading.Timer _timer;
     SyncState _st;
     bool _unavailable;   // site answered 404: feature not deployed yet, retry rarely
     DateTime _nextTry = DateTime.MinValue;
+    DateTime _pushPausedUntil = DateTime.MinValue; // account storage full (413): stop re-sending until a manual sync or 1 h later
+    string _pausedError = "";
 
-    public SyncService(Bridge bridge, Func<string, bool> isRunning)
+    /// <param name="autoRun">false in tests: no timer, passes only run when asked.</param>
+    public SyncService(Action<string, JsonNode?> emit, Func<string, bool> isRunning, bool autoRun = true)
     {
-        _bridge = bridge;
+        _emit = emit;
         _isRunning = isRunning;
         _st = LoadState();
-        _timer = new System.Threading.Timer(_ => _ = Run(false), null, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(45));
+        _timer = new System.Threading.Timer(_ => _ = Run(false), null, autoRun ? TimeSpan.FromSeconds(4) : Timeout.InfiniteTimeSpan, autoRun ? TimeSpan.FromSeconds(45) : Timeout.InfiniteTimeSpan);
     }
 
     static SyncState LoadState()
@@ -67,9 +71,6 @@ public sealed class SyncService
         catch { }
     }
 
-    /// <summary>The camra.fr account is a reseller or admin: remote control is on by default (Remote.cs).</summary>
-    public static bool RemoteDefault { get; private set; }
-
     public bool Active => Store.Instance.Settings.SyncEnabled && Store.Instance.ApiKey != "";
 
     public JsonObject Status() => new()
@@ -85,21 +86,22 @@ public sealed class SyncService
         ["running"] = _gate.CurrentCount == 0,
     };
 
+    /// <summary>Conversations whose file changed since the last sync (by file time: nothing is read or kept in memory).</summary>
     int PendingCount()
     {
         int n = _st.PendingDeletes.Count;
         foreach (var id in Store.Instance.SessionIds())
-        {
-            var s = Store.Instance.GetSession(id);
-            if (s != null && (!_st.Synced.TryGetValue(s.Id, out var v) || v < s.UpdatedAt)) n++;
-        }
+            if (!_st.Stamps.TryGetValue(id, out var t) || t != Store.Instance.Stamp(id)) n++;
         return n;
     }
+
+    void Seen(string id) => _st.Stamps[id] = Store.Instance.Stamp(id);
 
     /// <summary>Called when the user deletes a conversation locally.</summary>
     public void MarkDeleted(string id)
     {
-        if (!_st.Synced.ContainsKey(id)) return; // never uploaded
+        _st.Stamps.Remove(id);
+        if (!_st.Synced.ContainsKey(id)) { SaveState(); return; } // never uploaded
         _st.Synced.Remove(id);
         if (!_st.PendingDeletes.Contains(id)) _st.PendingDeletes.Add(id);
         SaveState();
@@ -149,16 +151,16 @@ public sealed class SyncService
         if (!manual && _unavailable && DateTime.UtcNow < _nextTry) return Status();
         if (!await _gate.WaitAsync(manual ? 30000 : 0)) return Status();
         int pulled = 0, pushed = 0, deleted = 0;
+        string pushError = "";
         try
         {
-            _bridge.Emit("sync.status", Status());
+            _emit("sync.status", Status());
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             var ct = cts.Token;
 
             // 0. account check: a different account => start from scratch (never mix two accounts' conversations)
             var me = await Send(HttpMethod.Get, "/api/app/sync/status", null, ct);
             var account = me?["account"]?.ToString() ?? "";
-            RemoteDefault = me?["remote_default"]?.GetValue<bool>() ?? false;
             if (_st.Account != "" && account != "" && _st.Account != account) { var d = _st.Device; _st = new SyncState { Device = d }; }
             _st.Account = account;
 
@@ -172,9 +174,10 @@ public sealed class SyncService
 
             // 2. pull everything that changed on the server since our cursor
             var changed = new List<string>();
+            long cursor = _st.Rev, firstSkipped = long.MaxValue;
             while (true)
             {
-                var page = await Send(HttpMethod.Get, $"/api/app/sync/changes?since={_st.Rev}&limit=200", null, ct);
+                var page = await Send(HttpMethod.Get, $"/api/app/sync/changes?since={cursor}&limit=200", null, ct);
                 var items = page?["items"]?.AsArray() ?? new JsonArray();
                 foreach (var it in items)
                 {
@@ -183,20 +186,29 @@ public sealed class SyncService
                     if (id == "" || id.Any(c => !char.IsLetterOrDigit(c))) continue;
                     var upd = it["updated_at"]?.GetValue<long>() ?? 0;
                     var del = it["deleted"]?.GetValue<bool>() ?? false;
-                    var local = Store.Instance.GetSession(id);
-                    if (_isRunning(id)) continue; // will be reconciled on a later pass
+                    if (_isRunning(id))
+                    {
+                        // the agent is writing it: come back to this change on a later pass (the cursor must not skip it)
+                        firstSkipped = Math.Min(firstSkipped, it["rev"]?.GetValue<long>() ?? cursor + 1);
+                        continue;
+                    }
+                    var local = Store.Instance.Peek(id);
+                    var known = _st.Synced.TryGetValue(id, out var k) ? k : -1;
+                    // changed here AND elsewhere since the last sync: keep both, the older one becomes a copy
+                    var conflict = local != null && known >= 0 && local.UpdatedAt > known && upd > known && local.UpdatedAt != upd;
                     if (del)
                     {
                         if (local != null && local.UpdatedAt <= upd)
                         {
                             Store.Instance.DeleteSession(id);
-                            _bridge.Emit("session.removed", new JsonObject { ["id"] = id });
+                            _emit("session.removed", new JsonObject { ["id"] = id });
                             pulled++;
                         }
                         _st.Synced.Remove(id);
+                        _st.Stamps.Remove(id);
                         continue;
                     }
-                    if (local != null && local.UpdatedAt >= upd) { if (local.UpdatedAt == upd) _st.Synced[id] = upd; continue; }
+                    if (local != null && local.UpdatedAt >= upd && !conflict) { if (local.UpdatedAt == upd) { _st.Synced[id] = upd; Seen(id); } continue; }
                     var full = await Send(HttpMethod.Get, "/api/app/sync/sessions/" + Uri.EscapeDataString(id), null, ct);
                     var data = full?["data"];
                     if (data == null) continue;
@@ -205,30 +217,52 @@ public sealed class SyncService
                     s.Id = id;
                     s.SyncAccount = account;
                     s.UpdatedAt = full?["updated_at"]?.GetValue<long>() ?? upd;
+                    if (conflict && local!.UpdatedAt > s.UpdatedAt)
+                    {
+                        // this PC's version is newer and will be uploaded: the other device's version is kept as a copy
+                        var copy = AsCopy(s, local);
+                        Store.Instance.ImportSession(copy, keepInCache: false);
+                        changed.Add(copy.Id);
+                        _st.Synced[id] = s.UpdatedAt; // so the local version is pushed over it below
+                        pulled++;
+                        continue;
+                    }
+                    if (conflict)
+                    {
+                        // the other device's version is newer: this PC's unsent version is kept as a copy
+                        var copy = AsCopy(local!, local!);
+                        Store.Instance.ImportSession(copy, keepInCache: false);
+                        changed.Add(copy.Id);
+                    }
                     Localize(s, local);
-                    Store.Instance.ImportSession(s);
+                    Store.Instance.ImportSession(s, keepInCache: false);
                     _st.Synced[id] = s.UpdatedAt;
+                    Seen(id);
                     changed.Add(id);
                     pulled++;
                 }
-                var rev = page?["rev"]?.GetValue<long>() ?? _st.Rev;
-                _st.Rev = Math.Max(_st.Rev, rev);
+                cursor = Math.Max(cursor, page?["rev"]?.GetValue<long>() ?? cursor);
+                _st.Rev = firstSkipped == long.MaxValue ? cursor : Math.Max(_st.Rev, Math.Min(cursor, firstSkipped - 1));
                 _st.Remote = page?["total"]?.GetValue<int>() ?? _st.Remote;
                 SaveState();
                 if (!(page?["more"]?.GetValue<bool>() ?? false) || items.Count == 0) break;
             }
             foreach (var id in changed)
-                if (Store.Instance.GetSession(id) is { } s) _bridge.Emit("session.updated", Store.Summary(s));
+                if (Store.Instance.Peek(id) is { } s) _emit("session.updated", Store.Summary(s));
 
             // 3. push conversations changed here (not while the agent is still writing them)
-            foreach (var id in Store.Instance.SessionIds())
+            var paused = !manual && DateTime.UtcNow < _pushPausedUntil;
+            if (paused) pushError = _pausedError;
+            foreach (var id in paused ? new List<string>() : Store.Instance.SessionIds())
             {
-                var s = Store.Instance.GetSession(id);
-                if (s == null || _isRunning(s.Id) || s.Messages.Count == 0) continue;
+                var stamp = Store.Instance.Stamp(id);
+                if (_st.Stamps.TryGetValue(id, out var seen) && seen == stamp) continue; // file unchanged since the last pass
+                var s = Store.Instance.Peek(id);
+                if (s == null || _isRunning(s.Id)) continue;
                 // never upload a conversation that belongs to another camra account used on this PC before
-                if (s.SyncAccount != "" && account != "" && s.SyncAccount != account) continue;
-                if (_st.Synced.TryGetValue(s.Id, out var known) && known >= s.UpdatedAt) continue;
-                if (s.SyncAccount == "" && account != "") { s.SyncAccount = account; Store.Instance.ImportSession(s); }
+                if (s.Messages.Count == 0 || (s.SyncAccount != "" && account != "" && s.SyncAccount != account)) { _st.Stamps[id] = stamp; continue; }
+                if (_st.Synced.TryGetValue(s.Id, out var known) && known >= s.UpdatedAt) { _st.Stamps[id] = stamp; continue; }
+                if (s.SyncAccount == "" && account != "") Store.Instance.SetSyncAccount(s, account);
                 JsonNode data;
                 lock (s) data = JsonSerializer.SerializeToNode(s, Store.Json)!;
                 Portable(data.AsObject());
@@ -241,9 +275,23 @@ public sealed class SyncService
                     ["data"] = data,
                 };
                 if (Encoding.UTF8.GetByteCount(body.ToJsonString()) > MaxBytes) StripImages(data);
-                if (Encoding.UTF8.GetByteCount(body.ToJsonString()) > MaxBytes) continue; // too big even without images
-                var r = await Send(HttpMethod.Put, "/api/app/sync/sessions/" + Uri.EscapeDataString(s.Id), body, ct);
+                if (Encoding.UTF8.GetByteCount(body.ToJsonString()) > MaxBytes) { _st.Stamps[id] = stamp; continue; } // too big even without images
+                JsonNode? r;
+                try { r = await Send(HttpMethod.Put, "/api/app/sync/sessions/" + Uri.EscapeDataString(s.Id), body, ct); }
+                catch (ApiException ex) when (ex.Status == 413)
+                {
+                    // account storage full (or conversation too big): do not send the same megabytes again every 45 s
+                    _pushPausedUntil = DateTime.UtcNow.AddHours(1);
+                    pushError = _pausedError = ex.Message;
+                    break;
+                }
+                if (r?["stored"]?.GetValue<bool>() == false)
+                {
+                    // the server has a newer version made elsewhere: the next pull fetches it and keeps this one as a copy
+                    continue;
+                }
                 _st.Synced[s.Id] = s.UpdatedAt;
+                Seen(id);
                 if (r?["rev"] is JsonNode rv && rv.GetValue<long>() == _st.Rev + 1) _st.Rev = rv.GetValue<long>(); // our own write: skip it on next pull
                 pushed++;
                 SaveState();
@@ -252,7 +300,7 @@ public sealed class SyncService
             if (pushed > 0 || deleted > 0)
                 _st.Remote = (await Send(HttpMethod.Get, "/api/app/sync/status", null, ct))?["total"]?.GetValue<int>() ?? _st.Remote;
             _st.LastRun = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            _st.LastError = "";
+            _st.LastError = pushError;
             _unavailable = false;
         }
         catch (SyncUnavailable)
@@ -276,7 +324,7 @@ public sealed class SyncService
         }
         var st = Status();
         st["pulled"] = pulled; st["pushed"] = pushed; st["deleted"] = deleted;
-        _bridge.Emit("sync.status", st.DeepClone());
+        _emit("sync.status", st.DeepClone());
         return st;
     }
 
@@ -287,6 +335,21 @@ public sealed class SyncService
         d["prepSummary"] = "";
         d["prepUpTo"] = 0;
         d["prepBase"] = -1;
+    }
+
+    /// <summary>A conflicting version saved as a new conversation, so no message is lost.</summary>
+    static Session AsCopy(Session version, Session local)
+    {
+        var copy = version.Id == local.Id && ReferenceEquals(version, local)
+            ? JsonSerializer.Deserialize<Session>(JsonSerializer.Serialize(local, Store.Json), Store.Json)!
+            : version;
+        copy.Id = Guid.NewGuid().ToString("N")[..12];
+        copy.Title = copy.Title + " " + L.T("(autre version)");
+        copy.Cwd = local.Cwd;
+        copy.Worktree = copy.WorktreeBranch = copy.WorktreeRoot = copy.TaskId = "";
+        copy.AutoApprove = false;
+        copy.Unread = true;
+        return copy;
     }
 
     /// <summary>Adapts a session received from another device to this PC.</summary>

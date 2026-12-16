@@ -96,6 +96,17 @@ public class LauncherTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "CamraClient.new.exe")));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("ab")]
+    public async Task Missing_checksum_is_refused(string sha)
+    {
+        var exe = FakeExe("v1");
+        _files["unchecked.exe"] = "v2"u8.ToArray();
+        await Assert.ThrowsAnyAsync<Exception>(() => Updater.Apply(Info(sha, "unchecked.exe"), null, CancellationToken.None, exe));
+        Assert.Equal("v1", File.ReadAllText(exe));
+    }
+
     [Fact]
     public async Task Cancel_leaves_the_current_exe_untouched()
     {

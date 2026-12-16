@@ -8,26 +8,9 @@ S.mcpInfo = null; // { path, dir, error, bun, chrome }
 async function refreshMcpInfo() { try { S.mcpInfo = await rpc("mcp.config"); } catch { } return S.mcpInfo; }
 
 /* ------------------------------------------------------------------ catalogue (onglet Plugins) */
-const MCP_CATALOG = [
-  {
-    id: "unknowncheat",
-    name: "UnknownCheats",
-    desc: "Forum UnknownCheats pour le dev / RE : recherche, lecture des threads, extraction de code, offsets récents.",
-    repo: "https://github.com/amangly/mcp-unknowncheat",
-    needs: ["Bun", "Google Chrome"],
-    match: s => s.name.toLowerCase() === "unknowncheat" || (s.args || []).some(a => /mcp-unknowncheat/i.test(a)),
-    prompt: path => [
-      "Aide-moi à connecter le forum UnknownCheats (https://www.unknowncheats.me/) à CAMRA avec le projet MCP communautaire public https://github.com/amangly/mcp-unknowncheat.",
-      "Lis d'abord sa documentation d'installation actuelle (le README du dépôt ou du paquet npm mcp-unknowncheatz).",
-      "Vérifie que Bun et Google Chrome sont installés ; explique ce qui manque et comment l'installer.",
-      `Configure une entrée stdio locale nommée "unknowncheat" sous "mcpServers" dans le fichier de configuration MCP de CAMRA (${path}), avec la commande documentée bunx et l'argument mcp-unknowncheatz (utilise le chemin absolu de l'exécutable si besoin).`,
-      "Garde tous les serveurs existants et leurs réglages ; si une entrée UnknownCheats existe déjà, inspecte-la au lieu d'en ajouter une deuxième ou de la remplacer sans rien dire.",
-      "Ne mets aucun mot de passe ni cookie de navigateur dans cette conversation ni dans le fichier de configuration. Si une connexion ou une vérification du navigateur est nécessaire, laisse-moi la faire dans la fenêtre Chrome dédiée du serveur.",
-      "N'ajoute pas de champ enabled : l'activation se fait avec l'interrupteur de CAMRA. Laisse le serveur désactivé jusqu'à ce que je l'active dans Extensions > MCP.",
-      "Quand la configuration est faite, dis-moi comment l'activer et vérifier la connexion avec l'outil check_login.",
-    ].map(s => I18N.t(s)).join(" "),
-  },
-];
+// Servers offered in one click (Plugins tab). Empty since 16/12/2026: the cheat-forum entry contradicted the usage rules
+// (CGU art. 9); REA is offered by app8.js. Entry: { id, name, desc, repo, needs: [], match: server => bool, prompt: path => text }.
+const MCP_CATALOG = [];
 const genericMcpPrompt = path => [
   "Aide-moi à connecter ce serveur MCP à CAMRA : [lien du dépôt ou nom du paquet].",
   "Lis d'abord sa documentation d'installation actuelle. Vérifie les prérequis (runtime, navigateur, clés) et explique ce qui manque.",

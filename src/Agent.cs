@@ -143,6 +143,7 @@ public sealed class Agent(Bridge bridge)
 
     JsonObject Payload(Session s, JsonArray messages, bool tools)
     {
+        s.Model = Store.Sold(s.Model); // conversations started before 15/12/2026 move to a model Camra still sells
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
         if (tools)
         {
@@ -339,7 +340,7 @@ public sealed class Agent(Bridge bridge)
             if (m?["tool_calls"] is JsonArray tcs)
                 foreach (var tc in tcs) transcript.Append("  → outil ").Append(tc?["function"]?["name"]).Append(' ').Append(tc?["function"]?["arguments"]).Append('\n');
         }
-        var model = string.IsNullOrEmpty(st.SummaryModel) ? s.Model : st.SummaryModel;
+        var model = Store.Sold(string.IsNullOrEmpty(st.SummaryModel) ? s.Model : st.SummaryModel);
         var payload = new JsonObject
         {
             ["model"] = model,

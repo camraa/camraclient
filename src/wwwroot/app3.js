@@ -138,7 +138,7 @@ function openCompare(text) {
     const cur = ctxModel();
     const others = allModels().filter(m => m.id !== cur);
     const pick = [cur];
-    for (const fam of Models.FAMILY_ORDER) { const m = others.find(x => x.family === fam && x.family !== Models.family(cur)); if (m && pick.length < 3 && !pick.some(p => Models.family(p) === fam)) pick.push(m.id); }
+    for (const m of others.slice(0, 2)) pick.push(m.id); // the other Camra models
     CMP.models = pick.filter(Boolean);
   }
   if (text) $("#cmp-text").value = text;
@@ -653,7 +653,7 @@ async function renderDictationPage(page) {
   page.append(h("h2", {}, "Dictée vocale"), h("p", { class: "sub" }, "Parle au lieu de taper : clique sur le micro du champ de saisie, ou maintiens Ctrl+Shift+Espace pendant que tu parles (Échap pour annuler)."),
     h("div", { class: "card" },
       row("Moteur de transcription", "Automatique : Whisper sur ton PC (gratuit, hors ligne, rien n'est envoyé), puis la reconnaissance vocale de Windows en secours.",
-        sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["local", "Whisper local uniquement"], ["windows", "Windows uniquement"], ["api", "API compatible OpenAI (avancé)"]], v => { saveSettings({ dictationEngine: v }).then(renderSettings); })),
+        sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["local", "Whisper local uniquement"], ["windows", "Windows uniquement"]], v => { saveSettings({ dictationEngine: v }).then(renderSettings); })),
       row("Modèle Whisper", "Téléchargé une seule fois. « small » suffit pour le français ; « large-v3-turbo » est plus précis mais plus lent sur un petit PC.",
         sel(st.whisperModel || "small", (engines.local?.models || []).map(m => [m.id, m.label + (m.installed ? " ✓" : "")]), v => { Dict.modelOk = false; saveSettings({ whisperModel: v }).then(renderSettings); })),
       row("État du modèle", h("span", { id: "dict-dl" }, engines.local?.installed ? "Installé." : `Pas encore téléchargé (${engines.local?.sizeMb ?? "?"} Mo).`),
@@ -662,7 +662,6 @@ async function renderDictationPage(page) {
           b.onclick = async () => { b.disabled = true; try { await rpc("dictation.download"); Dict.modelOk = true; renderSettings(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
           return b;
         })()),
-      ...(st.dictationEngine === "api" ? [row("Modèle de transcription (API)", "Modèle audio de l'API (compatible OpenAI /audio/transcriptions). Le fournisseur CAMRA actuel n'en propose pas.", txt(st.transcribeModel, v => saveSettings({ transcribeModel: v.trim() || "whisper-1" }), "whisper-1"))] : []),
       row("Langue parlée", "Par défaut : la langue de l'interface", sel(st.dictationLang || "", [["", "Langue de l'interface"], ...LANGS], v => saveSettings({ dictationLang: v }))),
       row("Envoyer automatiquement", "Envoie le message dès que la transcription est terminée", sw(localStorage.getItem("camra.dictSend") === "1", v => localStorage.setItem("camra.dictSend", v ? "1" : "0"))),
       row("Raccourci", "Modifiable dans Réglages → Raccourcis", h("kbd", {}, keyOf("dictate") || "—")),

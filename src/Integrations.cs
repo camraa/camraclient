@@ -49,7 +49,9 @@ public static class Integrations
             if (File.Exists(ClaudeSettings))
             {
                 var j = JsonNode.Parse(File.ReadAllText(ClaudeSettings));
-                claudeOn = j?["env"]?["ANTHROPIC_BASE_URL"]?.ToString()?.TrimEnd('/') == ApiRoot;
+                // set up before v0.11 (no ANTHROPIC_MODEL): Claude Code would still ask for models Camra no longer sells
+                claudeOn = j?["env"]?["ANTHROPIC_BASE_URL"]?.ToString()?.TrimEnd('/') == ApiRoot
+                    && (j?["env"]?["ANTHROPIC_MODEL"]?.ToString() ?? "").StartsWith("camra-", StringComparison.OrdinalIgnoreCase);
             }
         }
         catch { }
@@ -61,7 +63,7 @@ public static class Integrations
         });
         // Codex
         bool codexOn = false;
-        try { codexOn = File.Exists(CodexConfig) && File.ReadAllText(CodexConfig).Contains(Begin); } catch { }
+        try { codexOn = File.Exists(CodexConfig) && File.ReadAllText(CodexConfig) is var ct && ct.Contains(Begin) && ct.Contains($"model = \"{Model}\""); } catch { }
         arr.Add(new JsonObject
         {
             ["id"] = "codex", ["name"] = "Codex CLI", ["installed"] = Which("codex") != null, ["configured"] = codexOn,
@@ -87,7 +89,7 @@ public static class Integrations
         var key = Mask(Store.Instance.ApiKey);
         return id switch
         {
-            "claude" => $"{ClaudeSettings}\n\n\"env\": {{\n  \"ANTHROPIC_BASE_URL\": \"{ApiRoot}\",\n  \"ANTHROPIC_AUTH_TOKEN\": \"{key}\",\n  \"ANTHROPIC_MODEL\": \"{Model}\",\n  \"ANTHROPIC_DEFAULT_HAIKU_MODEL\": \"{FastModel}\"\n}}",
+            "claude" => $"{ClaudeSettings}\n\n\"env\": {{\n  \"ANTHROPIC_BASE_URL\": \"{ApiRoot}\",\n  \"ANTHROPIC_AUTH_TOKEN\": \"{key}\",\n  \"ANTHROPIC_MODEL\": \"{Model}\",\n  \"ANTHROPIC_DEFAULT_HAIKU_MODEL\": \"{FastModel}\",\n  \"ANTHROPIC_DEFAULT_SONNET_MODEL\": \"{Model}\",\n  \"ANTHROPIC_DEFAULT_OPUS_MODEL\": \"{Model}\"\n}}",
             "codex" => $"{CodexConfig}\n\nmodel = \"{Model}\"\nmodel_provider = \"camra\"\n\n[model_providers.camra]\nname = \"CAMRA\"\nbase_url = \"{ApiV1}\"\nenv_key = \"CAMRA_API_KEY\"\nwire_api = \"responses\"\n\n+ variable utilisateur CAMRA_API_KEY = {key}",
             "env" => $"OPENAI_BASE_URL = {ApiV1}\nOPENAI_API_KEY = {key}",
             _ => ""
@@ -116,6 +118,8 @@ public static class Integrations
                 // only Camra's own models are sold since 15/12/2026: Claude Code's default models would be refused
                 env["ANTHROPIC_MODEL"] = Model;
                 env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = FastModel;
+                env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = Model; // "/model sonnet" or "opus" in Claude Code
+                env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = Model;
                 j["env"] = env;
                 File.WriteAllText(ClaudeSettings, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 break;
@@ -167,6 +171,8 @@ public static class Integrations
                         env.Remove("ANTHROPIC_BASE_URL"); env.Remove("ANTHROPIC_AUTH_TOKEN");
                         if (env["ANTHROPIC_MODEL"]?.ToString() == Model) env.Remove("ANTHROPIC_MODEL");
                         if (env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]?.ToString() == FastModel) env.Remove("ANTHROPIC_DEFAULT_HAIKU_MODEL");
+                        if (env["ANTHROPIC_DEFAULT_SONNET_MODEL"]?.ToString() == Model) env.Remove("ANTHROPIC_DEFAULT_SONNET_MODEL");
+                        if (env["ANTHROPIC_DEFAULT_OPUS_MODEL"]?.ToString() == Model) env.Remove("ANTHROPIC_DEFAULT_OPUS_MODEL");
                     }
                     if (env.Count == 0) j.Remove("env");
                     File.WriteAllText(ClaudeSettings, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));

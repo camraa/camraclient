@@ -66,9 +66,8 @@ public sealed class Settings
 
     // ---- v0.3 ----
     public List<ScheduledTask> Tasks { get; set; } = new();
-    public string DictationEngine { get; set; } = "auto";   // auto (local Whisper, then Windows) | local | api | windows
+    public string DictationEngine { get; set; } = "auto";   // auto (local Whisper, then Windows) | local | windows
     public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
-    public string TranscribeModel { get; set; } = "whisper-1";
     public string DictationLang { get; set; } = "";         // "" = interface language
     public bool WebTools { get; set; } = true;
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)
@@ -77,7 +76,7 @@ public sealed class Settings
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
     public string RemoteDeviceId { get; set; } = "";  // random id of this PC for camra.fr
-    public string RemoteChoice { get; set; } = "";    // "" = never chosen: resellers/admins get remote control on by default; "on" | "off" once chosen
+    public string RemoteChoice { get; set; } = "";    // "" = never chosen; "on" | "off" once chosen ("default" = turned on by v0.8-0.11 without asking)
     public bool AutoStart { get; set; }
     public bool InstallDismissed { get; set; }
     public string PreviewUrl { get; set; } = "http://localhost:3000";
@@ -176,10 +175,19 @@ public sealed class Store
         Directory.CreateDirectory(SessionsDir);
         Settings = Load<Settings>(SettingsPath) ?? new Settings();
         // only Camra's own models are sold since 15/12/2026
-        if (!Settings.DefaultModel.StartsWith("camra-", StringComparison.OrdinalIgnoreCase)) Settings.DefaultModel = "camra-gpt";
+        Settings.DefaultModel = Sold(Settings.DefaultModel);
+        if (Settings.SummaryModel != "") Settings.SummaryModel = Sold(Settings.SummaryModel);
+        foreach (var t in Settings.Tasks) if (t.Model != "") t.Model = Sold(t.Model);
+        if (Settings.DictationEngine is not ("auto" or "local" or "windows")) Settings.DictationEngine = "auto"; // "api" removed in v0.11.1
+        // remote control is only on when the user switched it on (older versions turned it on for resellers/admins)
+        if (Settings.RemoteChoice == "default") { Settings.RemoteEnabled = false; Settings.RemoteChoice = ""; }
         if (File.Exists(SettingsPath) && Settings.ApiKeyProtected == "" && File.ReadAllText(SettingsPath).Contains("apiKeyProtected\": \"", StringComparison.Ordinal))
             try { File.Copy(SettingsPath, SettingsPath + ".bak", true); } catch { }
     }
+
+    /// <summary>Camra only sells its own models since 15/12/2026: any other id (old conversation, task, web command) becomes camra-gpt.</summary>
+    public static string Sold(string? model) =>
+        model is { Length: > 0 } m && m.StartsWith("camra-", StringComparison.OrdinalIgnoreCase) ? m : "camra-gpt";
 
     static T? Load<T>(string path)
     {
@@ -265,11 +273,43 @@ public sealed class Store
     }
 
     /// <summary>Writes a session received from another device, keeping its UpdatedAt.</summary>
-    public void ImportSession(Session s)
+    /// <param name="keepInCache">false (sync): only replace the in-memory copy when the conversation is already loaded, so
+    /// the whole history does not stay in memory.</param>
+    public void ImportSession(Session s, bool keepInCache = true)
     {
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
-        lock (_lock) { _cache[s.Id] = s; AtomicWrite(SessionPath(s.Id), text); }
+        lock (_lock)
+        {
+            if (keepInCache || _cache.ContainsKey(s.Id)) _cache[s.Id] = s;
+            AtomicWrite(SessionPath(s.Id), text);
+        }
+    }
+
+    /// <summary>The loaded conversation, or a fresh read of its file that is not kept in memory (sync, background work).</summary>
+    public Session? Peek(string id)
+    {
+        lock (_lock) if (_cache.TryGetValue(id, out var s)) return s;
+        return Load<Session>(SessionPath(id));
+    }
+
+    /// <summary>Last write time of the conversation file (ticks, 0 if missing): lets the sync skip files that did not change.</summary>
+    public long Stamp(string id)
+    {
+        try { var p = SessionPath(id); return File.Exists(p) ? File.GetLastWriteTimeUtc(p).Ticks : 0; } catch { return 0; }
+    }
+
+    /// <summary>Ties a conversation to a camra account without losing a change made meanwhile to its loaded copy.</summary>
+    public void SetSyncAccount(Session loaded, string account)
+    {
+        lock (_lock)
+        {
+            var s = _cache.TryGetValue(loaded.Id, out var c) ? c : loaded;
+            s.SyncAccount = account;
+            string text;
+            lock (s) text = JsonSerializer.Serialize(s, Json);
+            AtomicWrite(SessionPath(s.Id), text);
+        }
     }
 
     public List<string> SessionIds() => Directory.GetFiles(SessionsDir, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).ToList();

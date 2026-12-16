@@ -179,27 +179,6 @@ public static class ApiClient
         return r.Content.Trim();
     }
 
-    /// <summary>OpenAI-compatible /audio/transcriptions (multipart, WAV).</summary>
-    public static async Task<string> Transcribe(byte[] wav, string model, string lang, CancellationToken ct)
-    {
-        using var req = Req(HttpMethod.Post, "/audio/transcriptions");
-        var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(wav);
-        file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
-        form.Add(file, "file", "dictee.wav");
-        form.Add(new StringContent(model), "model");
-        if (lang != "") form.Add(new StringContent(lang), "language");
-        form.Add(new StringContent("json"), "response_format");
-        req.Content = form;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(90));
-        using var res = await Http.SendAsync(req, cts.Token);
-        var body = await res.Content.ReadAsStringAsync(cts.Token);
-        if (!res.IsSuccessStatusCode) throw new ApiException((int)res.StatusCode, ErrorMessage((int)res.StatusCode, body));
-        try { return JsonNode.Parse(body)?["text"]?.ToString()?.Trim() ?? ""; }
-        catch { return body.Trim(); }
-    }
-
     static string? Str(JsonNode? n) => n != null && n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : null;
 
     static void ReadUsage(JsonNode? u, ChatResult r)

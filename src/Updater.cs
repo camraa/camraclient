@@ -91,7 +91,10 @@ public static class Updater
         var info = await Check();
         if (info["available"]?.GetValue<bool>() != true) return false;
         await Apply(info, progress, CancellationToken.None);
-        Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true });
+        // this process still holds the single-instance lock: the new one waits for it to quit (Program.Main)
+        var psi = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath)! };
+        psi.ArgumentList.Add(SingleInstance.AfterUpdate);
+        Process.Start(psi);
         return true;
     }
 
@@ -104,7 +107,9 @@ public static class Updater
     {
         var urls = DownloadUrls(info);
         if (urls.Count == 0) throw new Exception("URL de mise à jour manquante.");
-        var expected = info["sha256"]?.ToString()?.ToLowerInvariant() ?? "";
+        var expected = info["sha256"]?.ToString()?.Trim().ToLowerInvariant() ?? "";
+        // never install an exe that cannot be checked
+        if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) throw new Exception("Mise à jour refusée : empreinte SHA-256 absente ou invalide dans le manifeste.");
         exe ??= Environment.ProcessPath!;
         var dir = Path.GetDirectoryName(exe)!;
         var tmp = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".new.exe");
@@ -116,13 +121,10 @@ public static class Updater
             try
             {
                 await Download(url, tmp, progress, ct);
-                if (expected != "")
-                {
-                    string hash;
-                    await using (var fs = File.OpenRead(tmp))
-                        hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
-                    if (hash != expected) throw new Exception("le fichier téléchargé ne correspond pas (SHA-256)");
-                }
+                string hash;
+                await using (var fs = File.OpenRead(tmp))
+                    hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
+                if (hash != expected) throw new Exception("le fichier téléchargé ne correspond pas (SHA-256)");
                 ok = true;
                 break;
             }

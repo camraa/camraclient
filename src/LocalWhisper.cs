@@ -13,19 +13,20 @@ namespace CamraClient;
 /// </summary>
 public static class LocalWhisper
 {
-    public sealed record Model(string Id, string Label, string File, int SizeMb);
+    public sealed record Model(string Id, string Label, string File, int SizeMb, string Sha256);
 
+    // SHA-256 of each file at the pinned revision below (Hugging Face API, 16/12/2026)
     public static readonly Model[] Models =
     [
-        new("base", "Rapide (base)", "ggml-base-q5_1.bin", 60),
-        new("small", "Équilibré (small, recommandé)", "ggml-small-q5_1.bin", 190),
-        new("turbo", "Précis (large-v3-turbo)", "ggml-large-v3-turbo-q5_0.bin", 575),
+        new("base", "Rapide (base)", "ggml-base-q5_1.bin", 60, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"),
+        new("small", "Équilibré (small, recommandé)", "ggml-small-q5_1.bin", 190, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"),
+        new("turbo", "Précis (large-v3-turbo)", "ggml-large-v3-turbo-q5_0.bin", 575, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
     ];
 
     const string RuntimeVersion = "1.9.1";
 
     static string ModelBaseUrl => Environment.GetEnvironmentVariable("CAMRA_WHISPER_URL") is { Length: > 0 } u ? u.TrimEnd('/')
-        : "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+        : "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"; // pinned: the files cannot change under us
 
     static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient", "whisper");
     static string ModelsDir => Path.Combine(Root, "models");
@@ -79,6 +80,14 @@ public static class LocalWhisper
                 }
                 if (done < 1_000_000) throw new Exception("Le modèle de dictée téléchargé est incomplet.");
             }
+            string hash;
+            await using (var fs = File.OpenRead(tmp))
+                hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
+            if (hash != m.Sha256)
+            {
+                try { File.Delete(tmp); } catch { }
+                throw new Exception("Le modèle de dictée téléchargé est abîmé (SHA-256) : réessaie.");
+            }
             File.Move(tmp, path, true);
             progress?.Invoke(1);
             return path;
@@ -118,7 +127,15 @@ public static class LocalWhisper
             if (_factory == null || _factoryPath != path)
             {
                 _factory?.Dispose();
-                _factory = WhisperFactory.FromPath(path);
+                _factory = null;
+                try { _factory = WhisperFactory.FromPath(path); }
+                catch
+                {
+                    // unreadable model file (cut download from an older version...): delete it so the next try downloads it again
+                    _factoryPath = "";
+                    try { File.Delete(path); } catch { }
+                    throw;
+                }
                 _factoryPath = path;
             }
             var lang2 = string.IsNullOrEmpty(lang) ? "auto" : lang[..Math.Min(2, lang.Length)].ToLowerInvariant();

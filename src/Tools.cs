@@ -359,8 +359,11 @@ public static class Tools
         psi.ArgumentList.Add("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + command);
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();
-        p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
-        p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Append(e.Data).Append('\n'); };
+        // only the start is ever shown (Trunc): stop keeping text past a few times that, so a very chatty command cannot fill the memory
+        var dropped = false;
+        void Add(string? line) { if (line == null) return; lock (output) { if (output.Length < MaxOutput * 4) output.Append(line).Append('\n'); else dropped = true; } }
+        p.OutputDataReceived += (_, e) => Add(e.Data);
+        p.ErrorDataReceived += (_, e) => Add(e.Data);
         p.Start();
         var info = new ProcInfo(Guid.NewGuid().ToString("N")[..8], command, cwd, sessionId, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), p);
         Procs[info.Id] = info;
@@ -387,7 +390,7 @@ public static class Tools
             OnProc?.Invoke("proc.end", new JsonObject { ["id"] = info.Id });
         }
         string text;
-        lock (output) text = output.ToString();
+        lock (output) text = output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : "");
         return Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {p.ExitCode}]");
     }
 }

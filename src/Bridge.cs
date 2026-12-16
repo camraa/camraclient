@@ -27,7 +27,7 @@ public sealed class Bridge
         _agent = new Agent(this);
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text) => { _agent.Send(sess, text, null); return true; });
-        _sync = new SyncService(this, id => _agent.IsRunning(id));
+        _sync = new SyncService(Emit, id => _agent.IsRunning(id));
         _remote = new RemoteService(this, _agent);
         core.WebMessageReceived += (_, e) =>
         {

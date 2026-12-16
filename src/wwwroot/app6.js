@@ -54,11 +54,6 @@ window.renderSettings = function () {
 };
 
 on("remote.status", st => { Remote.st = st; refreshRemoteCard(); });
-on("remote.defaulted", st => {
-  Remote.st = st; S.settings.remoteEnabled = true; S.settings.remoteChoice = "default";
-  toast("📱 Pilotage depuis camra.fr activé (compte revendeur / admin). Désactivable dans Réglages → Compte.");
-  if (S.view === "settings" && setPage === "account") renderSettings();
-});
 on("remote.command", d => {
   if (d.type === "send") toast(`📱 Message reçu depuis camra.fr : « ${d.text} »`);
   else if (d.type === "stop") toast("📱 Arrêt demandé depuis camra.fr.");
