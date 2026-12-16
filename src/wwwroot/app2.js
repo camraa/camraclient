@@ -21,7 +21,7 @@ const BUILTIN_SKILLS = [
   { name: "commit", description: "Préparer un message de commit", content: "Regarde les modifications en cours (git status, git diff) et propose un message de commit concis au format conventionnel (feat:, fix:, refactor:…), avec un corps qui explique le pourquoi. Ne commite pas sans mon accord.", builtin: true },
   { name: "fix", description: "Trouver et corriger un bug", content: "Reproduis le problème, trouve la cause racine (pas seulement le symptôme), corrige-la avec le changement le plus petit possible, puis vérifie que c'est réglé.", builtin: true },
 ];
-const allSkills = () => {
+let allSkills = () => {   // app9.js adds the skills of the camra.fr account
   const user = S.settings.skills || [];
   const names = new Set(user.map(s => s.name.toLowerCase()));
   return [...user, ...BUILTIN_SKILLS.filter(b => !names.has(b.name)).map(b => ({ ...b, description: I18N.t(b.description), content: I18N.t(b.content) }))];
@@ -225,7 +225,7 @@ submit = async function () {
   if (!text.trim() || /^\s*[!/]/.test(text)) return _submit();
   const skills = allSkills();
   const used = [];
-  text.replace(/(^|\s)\$([a-z0-9_-]+)/gi, (m, p, name) => { const s = skills.find(x => x.name.toLowerCase() === name.toLowerCase()); if (s && !used.includes(s)) used.push(s); return m; });
+  text.replace(/(^|\s)\$([a-z0-9_-]+)/gi, (m, p, name) => { const s = skills.find(x => x.name.toLowerCase() === name.toLowerCase()); if (s && s.content && !used.includes(s)) used.push(s); return m; });
   const paths = [];
   text.replace(/(^|\s)@(?:"([^"]+)"|([^\s"]+))/g, (m, p, q, b) => { const v = q || b; if (v && !paths.includes(v)) paths.push(v); return m; });
   const cwd = curCwd();

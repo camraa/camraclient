@@ -161,3 +161,12 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Un tour demandé depuis le web demande toujours l'autorisation pour `write_file`, `edit_file` et `run_command`, même si
   « Toujours autoriser » ou l'acceptation automatique sont actifs sur le PC. « Toujours autoriser » n'existe pas côté web.
 - Une conversation nouvelle lancée depuis le web travaille dans `RemoteFolder` (refusée s'il n'est pas choisi).
+
+## Skills du compte (v0.12.0, `src/wwwroot/app9.js`, camra-api `skills.js`)
+- `$nom` dans un message ajoute les instructions du skill **à ce message seulement**. Rien n'est ajouté au contexte de base.
+- L'app charge l'index du compte (`GET /api/skills` : nom, description, serveurs MCP, portée `mine`/`official`, sans contenu) au démarrage, à la liaison du compte puis toutes les 30 min. Le contenu (`GET /api/skills/item/:nom`) n'est téléchargé qu'à l'envoi d'un message qui cite le skill, puis gardé en cache tant que `updated` ne change pas.
+- Skills perso du compte : `POST /api/skills/mine` (création ou remplacement), `POST /api/skills/mine/delete`. Import d'un SKILL.md : `POST /api/skills/import` `{ url }` (liens GitHub seulement) ou `{ text }` ; la réponse n'est pas enregistrée, l'app l'affiche d'abord. Bibliothèques : `GET /api/skills/libraries`, `GET /api/skills/library/:id`.
+- Toutes ces requêtes passent par le bridge `skills.call` (`SiteClient.Skills`), qui n'accepte que ces chemins et utilise la clé liée.
+- Priorité des noms : skill de ce PC (`settings.skills`) > skill perso du compte > skill officiel > skill intégré.
+- MCP : un skill peut lister ses serveurs MCP (`mcp:` dans le front matter). La page Skills affiche ✓/✕ selon `mcpServers` activés, et l'envoi prévient s'il en manque.
+- Les skills officiels sont écrits par le staff dans camra.fr → Admin → Skills officiels.
