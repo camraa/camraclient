@@ -57,7 +57,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 ### Nouveautés v0.3
 
-- **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par Whisper sur le PC (voir v0.2), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Le moteur « API » a été retiré en v0.11.1 (le fournisseur n'a pas de `/audio/transcriptions`). Réglages → Dictée vocale (moteur, modèle, langue, envoi automatique, test du micro).
+- **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par Whisper sur le PC (voir v0.2), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Le moteur « API » a été retiré en v0.11.1 (le fournisseur n'a pas de `/audio/transcriptions`). Réglages → Dictée vocale (micro, transcription en direct, moteur, modèle, langue, envoi automatique, test du micro).
+- **Dictée en direct + choix du micro (v0.13.0)** : les mots s'affichent dans le champ pendant qu'on parle (passe rapide de Whisper toutes les ~0,6 s, puis phrase recorrigée en précision complète à chaque pause). Le micro se choisit dans Réglages → Dictée vocale ou par clic droit sur le bouton micro, même en pleine dictée ; s'il est débranché, l'app repasse sur le micro par défaut de Windows.
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».

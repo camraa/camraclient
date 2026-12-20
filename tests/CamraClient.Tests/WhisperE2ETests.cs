@@ -33,5 +33,9 @@ public class WhisperE2ETests
         }
         var text = await LocalWhisper.Transcribe(wav, "en", "base", null, CancellationToken.None);
         Assert.Contains("test", text, StringComparison.OrdinalIgnoreCase);
+
+        // live preview pass (small audio context, single segment, previous text as prompt) must also understand it
+        var live = await LocalWhisper.Transcribe(wav, "en", "base", null, CancellationToken.None, "Hello world.", partial: true);
+        Assert.Contains("test", live, StringComparison.OrdinalIgnoreCase);
     }
 }
