@@ -516,107 +516,264 @@ function bindRightPanel() {
   });
 }
 
-/* ------------------------------------------------------------------ 11. voice dictation */
-const Dict = { on: false, busy: false, ctx: null, stream: null, node: null, src: null, chunks: [], rate: 48000, t0: 0, viaKey: false, total: 0 };
-const DICT_MAX_SEC = 300;
-async function dictStart(viaKey) {
-  if (Dict.on || Dict.busy) return;
-  if (!$("#composer") || !$("#composer").offsetParent) { closeSettings(); await wait(50); }
-  try {
-    Dict.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) {
-    toast("Micro inaccessible : " + (e.name === "NotAllowedError" ? "accès refusé (Paramètres Windows > Confidentialité > Microphone)." : e.message), "err");
-    return;
+/* ------------------------------------------------------------------ 11. voice dictation
+   Live dictation: the words appear in the field while you speak. The audio is kept at 16 kHz mono;
+   about every 0.6 s the current phrase is transcribed again with a fast pass and shown, and when you
+   pause the phrase is transcribed once more with full accuracy and kept. The microphone can be chosen
+   (Réglages → Dictée vocale, or right-click on the mic button). */
+const DICT_RATE = 16000, DICT_MAX_SEC = 300, DICT_PAUSE = 0.7, DICT_MAX_SEG = 25, DICT_TICK = 300;
+const Dict = { on: false, busy: false, ctx: null, stream: null, node: null, src: null, rate: 48000, t0: 0, viaKey: false, total: 0 };
+const dictLive = () => localStorage.getItem("camra.dictLive") !== "0";
+
+/* --- microphone choice. "" = the Windows default device. The label is kept too, because a device id can change
+   when the mic is plugged into another USB port. */
+const micPref = () => ({ id: localStorage.getItem("camra.dictMic") || "", label: localStorage.getItem("camra.dictMicLabel") || "" });
+function setMicPref(id, label) {
+  localStorage.setItem("camra.dictMic", id || "");
+  localStorage.setItem("camra.dictMicLabel", id ? label || "" : "");
+}
+async function micList(askPermission) {
+  const md = navigator.mediaDevices;
+  if (!md?.enumerateDevices) return [];
+  let mics = (await md.enumerateDevices()).filter(d => d.kind === "audioinput");
+  // names are only given once the page has used a mic: open one for a moment to get them
+  if (askPermission && mics.length && !mics.some(m => m.label)) {
+    try { (await md.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch { }
+    mics = (await md.enumerateDevices()).filter(d => d.kind === "audioinput");
   }
+  // "default" and "communications" are aliases of a real device: the list shows the real ones only
+  return mics.filter(m => m.deviceId && m.deviceId !== "default" && m.deviceId !== "communications")
+    .map((m, i) => ({ id: m.deviceId, label: m.label || I18N.f("Micro {X}", i + 1) }));
+}
+async function micFind() {
+  const p = micPref();
+  if (!p.id) return null;
+  const mics = await micList(false).catch(() => []);
+  const m = mics.find(x => x.id === p.id) || (p.label && mics.find(x => x.label === p.label));
+  if (m && m.id !== p.id) setMicPref(m.id, m.label);
+  return m || { missing: true, label: p.label };
+}
+async function dictOpenStream() {
+  const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const m = await micFind();
+  if (m && m.missing) toast(I18N.f("Micro « {X} » introuvable : micro par défaut de Windows utilisé.", m.label || "?"));
+  if (m && !m.missing) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: m.id } } }); }
+    catch (e) { if (e.name === "NotAllowedError") throw e; toast(I18N.f("Micro « {X} » inaccessible : micro par défaut de Windows utilisé.", m.label)); }
+  }
+  return navigator.mediaDevices.getUserMedia({ audio: base });
+}
+async function micMenu(x, y) {
+  const mics = await micList(true).catch(() => []);
+  const cur = (await micFind()) || { id: "" };
+  const pick = async (id, label) => {
+    setMicPref(id, label);
+    toast(id ? I18N.f("Micro : {X}", label) : I18N.t("Micro : par défaut de Windows"));
+    if (Dict.on) await dictSwitchStream();
+    if (S.view === "settings" && setPage === "dictation") renderSettings();
+  };
+  showMenu(x, y, [
+    { header: "Micro pour la dictée" },
+    { label: "Par défaut de Windows", check: !cur.id || cur.missing, run: () => pick("", "") },
+    ...mics.map(m => ({ label: m.label, check: m.id === cur.id, run: () => pick(m.id, m.label) })),
+    "-",
+    { label: "Réglages de la dictée…", run: () => { openSettings("dictation"); } },
+  ], "up");
+}
+
+/* --- capture: 16 kHz buffer + a simple voice detector (adaptive noise floor) */
+function dictReset() {
+  Object.assign(Dict, { pcm: new Float32Array(DICT_RATE * 30), len: 0, pos: 0, next: 0, acc: 0, cnt: 0,
+    segStart: 0, lastVoice: -1, segVoice: false, anyVoice: false, noise: 0.002,
+    committed: "", partial: "", lastPartial: 0, job: null, pending: false, total: 0 });
+}
+function dictPush(d) {
+  const ratio = Dict.rate / DICT_RATE;
+  if (Dict.len + d.length / ratio + 2 > Dict.pcm.length) {
+    const n = new Float32Array(Dict.pcm.length * 2); n.set(Dict.pcm.subarray(0, Dict.len)); Dict.pcm = n;
+  }
+  if (!Dict.next) Dict.next = ratio;
+  for (let i = 0; i < d.length; i++) {
+    Dict.acc += d[i]; Dict.cnt++; Dict.pos++;
+    if (Dict.pos >= Dict.next) { Dict.pcm[Dict.len++] = Dict.acc / Dict.cnt; Dict.acc = 0; Dict.cnt = 0; Dict.next += ratio; }
+  }
+  Dict.total += d.length;
+  let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
+  const rms = Math.sqrt(s / (d.length / 4));
+  // the floor follows the room noise: quickly down, slowly up
+  Dict.noise = rms < Dict.noise ? Dict.noise * 0.8 + rms * 0.2 : Dict.noise * 0.995 + rms * 0.005;
+  Dict.noise = Math.min(0.03, Math.max(0.0004, Dict.noise));
+  if (rms > Math.max(0.006, Dict.noise * 2.5)) { Dict.lastVoice = Dict.len; Dict.segVoice = true; Dict.anyVoice = true; }
+  return Math.min(1, rms * 5);
+}
+function dictBindStream() {
   Dict.ctx = new AudioContext();
   Dict.rate = Dict.ctx.sampleRate;
+  Dict.next = 0; Dict.pos = 0; Dict.acc = 0; Dict.cnt = 0;
   Dict.src = Dict.ctx.createMediaStreamSource(Dict.stream);
   Dict.node = Dict.ctx.createScriptProcessor(4096, 1, 1);
-  Dict.chunks = []; Dict.total = 0;
-  const btn = $("#btn-mic");
   Dict.node.onaudioprocess = e => {
     if (!Dict.on) return;
-    const d = e.inputBuffer.getChannelData(0);
-    Dict.chunks.push(new Float32Array(d));
-    Dict.total += d.length;
-    let s = 0; for (let i = 0; i < d.length; i += 8) s += d[i] * d[i];
-    const lvl = Math.min(1, Math.sqrt(s / (d.length / 8)) * 5);
+    const lvl = dictPush(e.inputBuffer.getChannelData(0));
+    const btn = $("#btn-mic");
     btn && btn.style.setProperty("--lvl", lvl.toFixed(2));
-    if (Dict.total / Dict.rate > DICT_MAX_SEC) dictStop(false);
+    Dict.onLevel && Dict.onLevel(lvl);
+    if (Dict.len / DICT_RATE > DICT_MAX_SEC) dictStop(false);
   };
   Dict.src.connect(Dict.node); Dict.node.connect(Dict.ctx.destination);
-  Dict.on = true; Dict.t0 = Date.now(); Dict.viaKey = viaKey;
-  btn && btn.classList.add("rec");
-  document.body.classList.add("dictating");
-  playSound("pop");
+  const tr = Dict.stream.getAudioTracks()[0];
+  if (tr) tr.onended = () => { if (Dict.on && Dict.stream?.getAudioTracks()[0] === tr) { toast("Le micro a été débranché.", "err"); dictStop(false); } };
 }
-function encodeWav(chunks, rate) {
-  const len = chunks.reduce((a, c) => a + c.length, 0);
-  const ratio = rate / 16000;
-  const outLen = Math.floor(len / ratio);
-  const pcm = new Int16Array(outLen);
-  let ci = 0, off = 0, acc = 0, cnt = 0, o = 0, next = ratio;
-  for (let i = 0; i < len && o < outLen; i++) {
-    const v = chunks[ci][off];
-    if (++off >= chunks[ci].length) { ci++; off = 0; }
-    acc += v; cnt++;
-    if (i + 1 >= next) { const s = Math.max(-1, Math.min(1, acc / cnt)); pcm[o++] = s < 0 ? s * 0x8000 : s * 0x7fff; acc = 0; cnt = 0; next += ratio; }
-  }
-  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
-  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
-  w(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true);
-  v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, pcm.length * 2, true);
-  new Int16Array(buf, 44).set(pcm);
-  return new Blob([buf], { type: "audio/wav" });
-}
-const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
-async function dictStop(cancel) {
-  if (!Dict.on) return;
-  Dict.on = false;
-  const btn = $("#btn-mic");
-  btn && btn.classList.remove("rec");
-  document.body.classList.remove("dictating");
+function dictCloseStream() {
   try { Dict.src.disconnect(); Dict.node.disconnect(); } catch { }
-  Dict.stream.getTracks().forEach(t => t.stop());
-  Dict.ctx.close().catch(() => {});
-  const secs = Dict.total / Dict.rate;
-  if (cancel) return;
-  if (secs < 0.5) return toast("Enregistrement trop court — maintiens Ctrl+Shift+Espace ou clique sur le micro pour parler.");
-  Dict.busy = true;
-  btn && btn.classList.add("busy");
-  try {
-    const eng = S.settings.dictationEngine || "auto";
-    if ((eng === "auto" || eng === "local") && !Dict.modelOk) {
-      const st = await rpc("dictation.engines").catch(() => null);
-      if (st && st.local && !st.local.installed) toast(`Premier usage : téléchargement du modèle de dictée (${st.local.sizeMb} Mo, une seule fois)…`);
-      else if (st && st.local) Dict.modelOk = true;
-    }
-    const wav = await blobToDataUrl(encodeWav(Dict.chunks, Dict.rate));
-    Dict.chunks = [];
-    const r = await rpc("dictation.transcribe", { wav });
-    const text = (r.text || "").trim();
-    if (!text) toast("Je n'ai rien entendu. Parle plus près du micro ?");
-    else {
-      insertAtCursor(text);
-      if (r.engine === "windows" && r.localError && !Dict.warned) { Dict.warned = true; toast("Transcription faite par Windows (Whisper : " + r.localError + ").", ""); }
-      if (localStorage.getItem("camra.dictSend") === "1") submit();
-    }
-  } catch (e) { toast(e.message, "err"); }
-  Dict.busy = false;
-  btn && btn.classList.remove("busy");
+  Dict.stream && Dict.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  Dict.ctx && Dict.ctx.close().catch(() => {});
+  Dict.stream = Dict.ctx = Dict.src = Dict.node = null;
 }
-function insertAtCursor(text) {
+async function dictSwitchStream() {
+  try {
+    const s = await dictOpenStream();
+    if (!Dict.on) { s.getTracks().forEach(t => t.stop()); return; }
+    dictCloseStream();
+    Dict.stream = s;
+    dictBindStream();
+  } catch (e) { toast(I18N.t("Micro inaccessible :") + " " + e.message, "err"); }
+}
+
+/* --- where the text goes: the message field (default) or the test box of Réglages → Dictée vocale */
+function dictText() {
+  return [Dict.committed, Dict.partial].map(x => (x || "").trim()).filter(Boolean).join(" ");
+}
+function dictShow(final) {
+  const text = dictText();
+  if (Dict.target) { Dict.target.textContent = text || I18N.t("Parle…"); Dict.target.classList.toggle("live", !final); return; }
   const ta = $("#input");
-  if (!ta) return;
-  const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
-  const before = ta.value.slice(0, s), after = ta.value.slice(e);
-  const ins = (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "");
+  if (!ta || !Dict.base) return;
+  const { before, after } = Dict.base;
+  const ins = text ? (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "") : "";
   ta.value = before + ins + after;
   const pos = before.length + ins.length;
   ta.setSelectionRange(pos, pos);
   ta.dispatchEvent(new Event("input"));
-  ta.focus();
+  ta.scrollTop = ta.scrollHeight;
+}
+function wavFrom(samples) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, DICT_RATE, true);
+  v.setUint32(28, DICT_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, samples.length * 2, true);
+  const pcm = new Int16Array(buf, 44);
+  for (let i = 0; i < samples.length; i++) { const s = Math.max(-1, Math.min(1, samples[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
+  return new Blob([buf], { type: "audio/wav" });
+}
+const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+async function dictTranscribe(start, end, partial) {
+  const wav = await blobToDataUrl(wavFrom(Dict.pcm.slice(start, end)));
+  const r = await rpc("dictation.transcribe", { wav, partial, prompt: Dict.committed.slice(-200) });
+  if (r.pending && !Dict.pending) { Dict.pending = true; }
+  if (r.engine === "windows" && r.localError && !Dict.warned) { Dict.warned = true; toast(I18N.f("Transcription faite par Windows (Whisper : {X}).", r.localError), ""); }
+  return (r.text || "").trim();
+}
+// one transcription at a time: either a live preview of the current phrase, or the final pass of a finished phrase
+function dictStep() {
+  if (!Dict.on || Dict.job || !dictLive()) return;
+  const R = DICT_RATE, now = Dict.len, segLen = (now - Dict.segStart) / R;
+  if (!Dict.segVoice) {
+    if (segLen > 2) Dict.segStart = Math.max(Dict.segStart, now - Math.round(R * 0.3)); // drop silence, keep a short lead-in
+    return;
+  }
+  const silence = (now - Math.max(Dict.lastVoice, Dict.segStart)) / R;
+  if ((silence >= DICT_PAUSE && segLen > 1) || segLen >= DICT_MAX_SEG) {
+    const start = Dict.segStart;
+    Dict.segStart = now; Dict.segVoice = false; Dict.lastPartial = now;
+    Dict.job = dictTranscribe(start, now, false)
+      .then(t => { if (t) Dict.committed = (Dict.committed + " " + t).trim(); Dict.partial = ""; })
+      .catch(e => toast(e.message, "err"))
+      .finally(() => { Dict.job = null; if (Dict.on) dictShow(false); });
+    return;
+  }
+  if (now - Dict.lastPartial < R * 0.5) return; // wait for more audio
+  Dict.lastPartial = now;
+  const seg = Dict.segStart;
+  Dict.job = dictTranscribe(seg, now, true)
+    .then(t => { if (Dict.on && seg === Dict.segStart) { Dict.partial = t; dictShow(false); } })
+    .catch(() => {})
+    .finally(() => { Dict.job = null; });
+}
+
+async function dictStart(viaKey, target) {
+  if (Dict.on || Dict.busy) return;
+  if (!target && (!$("#composer") || !$("#composer").offsetParent)) { closeSettings(); await wait(50); }
+  dictReset();
+  try {
+    Dict.stream = await dictOpenStream();
+  } catch (e) {
+    toast(I18N.t("Micro inaccessible :") + " " + (e.name === "NotAllowedError" ? I18N.t("accès refusé (Paramètres Windows > Confidentialité > Microphone).") : e.message), "err");
+    return;
+  }
+  Dict.target = target || null;
+  Dict.on = true; Dict.t0 = Date.now(); Dict.viaKey = viaKey;
+  dictBindStream();
+  const ta = $("#input");
+  if (!target && ta) {
+    const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
+    Dict.base = { before: ta.value.slice(0, s), after: ta.value.slice(e), orig: ta.value };
+    ta.readOnly = true; // the field shows the live text: typing at the same time would be overwritten
+  }
+  Dict.timer = setInterval(dictStep, DICT_TICK);
+  const btn = $("#btn-mic");
+  btn && btn.classList.add("rec");
+  document.body.classList.add("dictating");
+  playSound("pop");
+  const eng = S.settings.dictationEngine || "auto";
+  if ((eng === "auto" || eng === "local") && !Dict.modelOk) {
+    rpc("dictation.engines").then(st => {
+      if (st && st.local && !st.local.installed) toast(I18N.f("Premier usage : téléchargement du modèle de dictée ({X} Mo, une seule fois)…", st.local.sizeMb));
+      else if (st && st.local) Dict.modelOk = true;
+    }).catch(() => {});
+  }
+}
+function dictRelease() {
+  const ta = $("#input");
+  if (ta) { ta.readOnly = false; if (!Dict.target) ta.focus(); }
+}
+async function dictStop(cancel) {
+  if (!Dict.on) return;
+  Dict.on = false;
+  clearInterval(Dict.timer);
+  const btn = $("#btn-mic");
+  btn && btn.classList.remove("rec");
+  document.body.classList.remove("dictating");
+  dictCloseStream();
+  const restore = () => { if (!Dict.target && Dict.base) { const ta = $("#input"); if (ta) { ta.value = Dict.base.orig; ta.dispatchEvent(new Event("input")); } } };
+  if (cancel) { restore(); dictRelease(); return; }
+  if (Dict.len / DICT_RATE < 0.5 && !Dict.committed) {
+    restore(); dictRelease();
+    return toast("Enregistrement trop court — maintiens Ctrl+Shift+Espace ou clique sur le micro pour parler.");
+  }
+  Dict.busy = true;
+  btn && btn.classList.add("busy");
+  try {
+    if (Dict.job) await Dict.job.catch(() => {});
+    if (!dictLive() || !Dict.anyVoice) {
+      // live preview off, or nothing loud enough for the detector: transcribe the whole recording once
+      Dict.committed = await dictTranscribe(0, Dict.len, false);
+    } else if (Dict.len - Dict.segStart > DICT_RATE * 0.2 && (Dict.segVoice || Dict.partial)) {
+      const t = await dictTranscribe(Dict.segStart, Dict.len, false);
+      if (t) Dict.committed = (Dict.committed + " " + t).trim();
+    }
+    Dict.partial = "";
+    if (!Dict.committed) { restore(); toast("Je n'ai rien entendu. Parle plus près du micro ?"); }
+    else {
+      dictShow(true);
+      if (!Dict.target && localStorage.getItem("camra.dictSend") === "1") { dictRelease(); submit(); }
+    }
+  } catch (e) { toast(e.message, "err"); }
+  Dict.busy = false;
+  Dict.pcm = new Float32Array(0);
+  btn && btn.classList.remove("busy");
+  dictRelease();
 }
 function dictToggle(viaKey) { Dict.on ? dictStop(false) : dictStart(viaKey); }
 // window capture runs before the document-level shortcut handler: remember whether this keydown is an auto-repeat
@@ -627,36 +784,56 @@ document.addEventListener("keyup", e => {
   if (Dict.on && Dict.viaKey && (e.key === " " || e.key === "Control" || e.key === "Shift") && Date.now() - Dict.t0 > 600) dictStop(false);
 }, true);
 window.addEventListener("keydown", e => { if (e.key === "Escape" && Dict.on) { e.stopPropagation(); dictStop(true); toast("Dictée annulée"); } }, true);
+// right-click on the mic button: choose the microphone
+document.addEventListener("contextmenu", e => {
+  const b = e.target.closest && e.target.closest("#btn-mic");
+  if (!b) return;
+  e.preventDefault();
+  const r = b.getBoundingClientRect();
+  micMenu(r.left, r.top - 4);
+});
+// a mic plugged in or out: refresh the list on the dictation page
+navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (S.view === "settings" && setPage === "dictation" && !Dict.on) renderSettings(); });
 
 // model download progress (first dictation, or the button in Settings → Dictée vocale)
 on("dictation.progress", p => {
   const pct = Math.round(p * 100);
   const el = $("#dict-dl");
-  if (el) el.textContent = pct >= 100 ? "Modèle installé." : `Téléchargement… ${pct} %`;
+  if (el) el.textContent = pct >= 100 ? I18N.t("Modèle installé.") : I18N.f("Téléchargement… {X} %", pct);
   const btn = $("#btn-mic");
-  if (btn) btn.title = pct >= 100 ? "Dictée vocale" : `Téléchargement du modèle de dictée… ${pct} %`;
+  if (btn) btn.title = pct >= 100 ? I18N.t("Dictée vocale (clic droit : choisir le micro)") : I18N.f("Téléchargement du modèle de dictée… {X} %", pct);
   if (pct >= 100) Dict.modelOk = true;
 });
 
 async function renderDictationPage(page) {
   const st = S.settings;
   const engines = await rpc("dictation.engines").catch(() => ({ windows: [] }));
+  const mics = await micList(true).catch(() => []);
+  const cur = await micFind();
+  const micSel = sel(cur && !cur.missing ? cur.id : "", [["", "Par défaut de Windows"], ...mics.map(m => [m.id, m.label])], v => {
+    const m = mics.find(x => x.id === v);
+    setMicPref(v, m ? m.label : "");
+  });
+  const meter = h("div", { class: "dict-meter" }, h("i", {}));
   const test = h("button", { class: "btn" }, "Tester le micro");
-  const out = h("div", { class: "muted", style: "font-size:12.5px" }, "");
+  const out = h("div", { class: "dict-test" }, "");
   test.onclick = async () => {
-    if (Dict.on) { test.textContent = "Tester le micro"; await dictStop(false); return; }
-    out.textContent = "Parle… puis clique sur « Arrêter ».";
-    test.textContent = "Arrêter";
-    await dictStart(false);
-    const t = setInterval(() => { if (!Dict.on) { clearInterval(t); test.textContent = "Tester le micro"; } else out.textContent = `Enregistrement… ${Math.round(Dict.total / Dict.rate)} s`; }, 300);
+    if (Dict.on) { await dictStop(false); return; }
+    Dict.onLevel = l => { meter.firstChild.style.width = Math.round(l * 100) + "%"; };
+    out.textContent = I18N.t("Parle…");
+    test.textContent = I18N.t("Arrêter");
+    await dictStart(false, out);
+    const t = setInterval(() => { if (!Dict.on && !Dict.busy) { clearInterval(t); Dict.onLevel = null; meter.firstChild.style.width = "0"; test.textContent = I18N.t("Tester le micro"); } }, 200);
   };
   page.append(h("h2", {}, "Dictée vocale"), h("p", { class: "sub" }, "Parle au lieu de taper : clique sur le micro du champ de saisie, ou maintiens Ctrl+Shift+Espace pendant que tu parles (Échap pour annuler)."),
     h("div", { class: "card" },
+      row("Micro", mics.length ? "Clic droit sur le bouton micro pour en changer rapidement." : "Aucun micro détecté. Branche-en un, la liste se met à jour toute seule.", micSel),
+      row("Transcription en direct", "Affiche les mots pendant que tu parles, puis corrige la phrase à chaque pause. Désactivé : le texte arrive quand tu arrêtes.", sw(dictLive(), v => localStorage.setItem("camra.dictLive", v ? "1" : "0"))),
       row("Moteur de transcription", "Automatique : Whisper sur ton PC (gratuit, hors ligne, rien n'est envoyé), puis la reconnaissance vocale de Windows en secours.",
         sel(st.dictationEngine || "auto", [["auto", "Automatique"], ["local", "Whisper local uniquement"], ["windows", "Windows uniquement"]], v => { saveSettings({ dictationEngine: v }).then(renderSettings); })),
       row("Modèle Whisper", "Téléchargé une seule fois. « small » suffit pour le français ; « large-v3-turbo » est plus précis mais plus lent sur un petit PC.",
         sel(st.whisperModel || "small", (engines.local?.models || []).map(m => [m.id, m.label + (m.installed ? " ✓" : "")]), v => { Dict.modelOk = false; saveSettings({ whisperModel: v }).then(renderSettings); })),
-      row("État du modèle", h("span", { id: "dict-dl" }, engines.local?.installed ? "Installé." : `Pas encore téléchargé (${engines.local?.sizeMb ?? "?"} Mo).`),
+      row("État du modèle", h("span", { id: "dict-dl" }, engines.local?.installed ? "Installé." : I18N.f("Pas encore téléchargé ({X} Mo).", engines.local?.sizeMb ?? "?")),
         engines.local?.installed ? h("span", {}) : (() => {
           const b = h("button", { class: "btn" }, "Télécharger maintenant");
           b.onclick = async () => { b.disabled = true; try { await rpc("dictation.download"); Dict.modelOk = true; renderSettings(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
@@ -666,7 +843,7 @@ async function renderDictationPage(page) {
       row("Envoyer automatiquement", "Envoie le message dès que la transcription est terminée", sw(localStorage.getItem("camra.dictSend") === "1", v => localStorage.setItem("camra.dictSend", v ? "1" : "0"))),
       row("Raccourci", "Modifiable dans Réglages → Raccourcis", h("kbd", {}, keyOf("dictate") || "—")),
       row("Reconnaissance Windows (secours)", engines.windows.length ? engines.windows.join(", ") : "Aucune langue installée : Paramètres > Heure et langue > Langue > options de la langue > Reconnaissance vocale.", h("span", {})),
-      row("Essai", out, test)));
+      row("Essai", h("div", { style: "display:flex;flex-direction:column;gap:6px;min-width:0" }, meter, out), test)));
 }
 
 /* ------------------------------------------------------------------ 12. scheduled tasks */

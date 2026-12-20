@@ -117,7 +117,22 @@ public static class LocalWhisper
         _nativeReady = true;
     }
 
-    public static async Task<string> Transcribe(byte[] wav, string lang, string modelId, Action<double>? download, CancellationToken ct)
+    /// <summary>Whisper encodes a 30 s window (1500 frames) whatever the length. For a live preview of a few seconds,
+    /// a smaller audio context is several times faster; the final pass keeps the full window for accuracy.</summary>
+    public static int PartialAudioContext(double seconds) =>
+        Math.Clamp((int)Math.Ceiling((seconds + 2) * 50 / 64.0) * 64, 384, 1500);
+
+    /// <summary>Length in seconds of a 16-bit PCM WAV (44-byte header), used to size the live-preview context.</summary>
+    public static double WavSeconds(byte[] wav)
+    {
+        if (wav.Length < 44) return 0;
+        var rate = BitConverter.ToInt32(wav, 24);
+        var ch = Math.Max((short)1, BitConverter.ToInt16(wav, 22));
+        return rate > 0 ? (wav.Length - 44) / 2.0 / ch / rate : 0;
+    }
+
+    public static async Task<string> Transcribe(byte[] wav, string lang, string modelId, Action<double>? download, CancellationToken ct,
+        string prompt = "", bool partial = false)
     {
         var path = await EnsureModel(modelId, download, ct);
         await Gate.WaitAsync(ct);
@@ -139,10 +154,14 @@ public static class LocalWhisper
                 _factoryPath = path;
             }
             var lang2 = string.IsNullOrEmpty(lang) ? "auto" : lang[..Math.Min(2, lang.Length)].ToLowerInvariant();
-            await using var proc = _factory.CreateBuilder()
+            var b = _factory.CreateBuilder()
                 .WithLanguage(lang2)
-                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8))
-                .Build();
+                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8));
+            prompt = (prompt ?? "").Trim();
+            if (prompt.Length > 200) prompt = prompt[^200..]; // the end of what was already said is enough context
+            if (prompt != "") b = b.WithPrompt(prompt);
+            if (partial) b = b.WithSingleSegment().WithNoContext().WithAudioContextSize(PartialAudioContext(WavSeconds(wav)));
+            await using var proc = b.Build();
             using var ms = new MemoryStream(wav);
             var sb = new StringBuilder();
             await foreach (var seg in proc.ProcessAsync(ms, ct)) sb.Append(seg.Text);

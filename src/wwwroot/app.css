@@ -475,6 +475,10 @@ body.resizing{cursor:col-resize;user-select:none}body.resizing iframe{pointer-ev
 .icon-btn.mic.busy{color:var(--accent);animation:micpulse 1s infinite}
 @keyframes micpulse{50%{opacity:.4}}
 body.dictating #composer{border-color:rgba(248,113,113,.6)}
+.dict-meter{height:6px;border-radius:3px;background:var(--surface3);overflow:hidden;width:min(320px,100%)}
+.dict-meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .08s}
+.dict-test{font-size:13px;min-height:1.4em;max-width:520px;white-space:pre-wrap;color:var(--text)}
+.dict-test.live{color:var(--muted,#999)}
 /* templates, banner */
 .tpl-grid{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px}
 .tpl{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;border:1px solid var(--line2);background:var(--surface);font-size:12.5px;color:var(--muted);transition:all .15s}

@@ -345,18 +345,24 @@ public static class Features
     /// <summary>
     /// Engines: auto (local Whisper, then Windows), local, windows. The partner API has no transcription endpoint.
     /// </summary>
-    public static async Task<JsonObject> Transcribe(byte[] wav, string lang, Action<double>? download = null)
+    public static async Task<JsonObject> Transcribe(byte[] wav, string lang, Action<double>? download = null, string prompt = "", bool partial = false)
     {
         var st = Store.Instance.Settings;
         var engine = st.DictationEngine;
         var culture = Culture(lang);
         string? firstError = null;
         if (engine is not ("local" or "windows")) engine = "auto"; // "api" (before v0.11.1) is gone
+        if (partial && engine is ("auto" or "local") && !LocalWhisper.IsInstalled(st.WhisperModel))
+        {
+            // live preview before the model is there: start the download in the background, the final pass waits for it
+            _ = LocalWhisper.EnsureModel(st.WhisperModel, download, CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return new JsonObject { ["text"] = "", ["engine"] = "local", ["pending"] = true };
+        }
         if (engine is "auto" or "local")
         {
             try
             {
-                var text = await LocalWhisper.Transcribe(wav, culture[..2], st.WhisperModel, download, CancellationToken.None);
+                var text = await LocalWhisper.Transcribe(wav, culture[..2], st.WhisperModel, download, CancellationToken.None, prompt, partial);
                 return new JsonObject { ["text"] = text, ["engine"] = "local" };
             }
             catch (Exception ex) when (engine == "auto") { firstError = ex.Message; }

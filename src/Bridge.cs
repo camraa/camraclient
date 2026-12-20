@@ -417,7 +417,10 @@ public sealed class Bridge
                 if (bytes.Length > 25_000_000) throw new Exception("Enregistrement trop long.");
                 var lang = S(p, "lang");
                 if (lang == "") lang = store.Settings.DictationLang != "" ? store.Settings.DictationLang : store.Settings.Language;
-                return await Features.Transcribe(bytes, lang, pr => Emit("dictation.progress", pr));
+                // partial = live preview while the user is still speaking (faster, never downloads in the foreground);
+                // prompt = the text already dictated, so Whisper keeps the same spelling and punctuation style
+                var partial = p["partial"]?.GetValue<bool>() == true;
+                return await Features.Transcribe(bytes, lang, pr => Emit("dictation.progress", pr), S(p, "prompt"), partial);
             }
             case "dictation.engines":
             {
