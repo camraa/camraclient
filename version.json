@@ -1,10 +1,10 @@
 {
-  "version": "0.12.0",
-  "url": "https://camra.fr/download/CamraClient-0.12.0.exe",
+  "version": "0.13.0",
+  "url": "https://camra.fr/download/CamraClient-0.13.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.12.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.13.0/CamraClient.exe"
   ],
-  "sha256": "40508aaee211599af42be8a834945cccd57561a8d5c89aeeaed0bca6dc7e64a7",
-  "notes": "v0.12.0 : skills du compte camra.fr, import SKILL.md, MCP requis par un skill",
-  "date": "2026-12-16"
+  "sha256": "7e001fb273c7943e1dc2e8024615ccbe69b218f5ff8c6b6bf285df771263d4f3",
+  "notes": "v0.13.0 : dictée vocale en direct (les mots s'affichent pendant qu'on parle) + choix du micro (Réglages > Dictée vocale ou clic droit sur le bouton micro)",
+  "date": "2026-12-20"
 }
