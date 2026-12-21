@@ -35,6 +35,11 @@ function remoteCardEl() {
           const p = await rpc("dialog.folder", { initial: S.settings.remoteFolder || S.home });
           if (p) { await saveSettings({ remoteFolder: p }); await remoteStatus(); refreshRemoteCard(); }
         } }, "Choisir"))),
+    row("Terminal à distance", "Permet de taper des commandes PowerShell depuis camra.fr/app/, exécutées tout de suite sur ce PC. Elles démarrent dans le dossier de travail mais ne s'y limitent pas. À n'activer que si tu en as besoin.",
+      sw(!!S.settings.remoteTerminal, async v => {
+        if (v && !confirm(I18N.t("Activer le terminal à distance ?\n\nToute personne connectée à ton compte camra.fr pourra exécuter des commandes sur ce PC sans autre confirmation ici."))) { renderSettings(); return; }
+        await saveSettings({ remoteTerminal: v });
+      })),
     row("État", h("span", { class: "remote-info" }), h("button", { class: "btn sm", onclick: () => site("/app/") }, "Ouvrir camra.fr/app ↗")),
     row("Sécurité", "Rien n'écoute sur ce PC : c'est l'application qui se connecte à camra.fr. « Toujours autoriser » n'est jamais proposé depuis le web, et l'arrêt de cette option coupe tout de suite la connexion.", h("span", {})));
   setTimeout(refreshRemoteCard, 0);
@@ -57,6 +62,7 @@ on("remote.status", st => { Remote.st = st; refreshRemoteCard(); });
 on("remote.command", d => {
   if (d.type === "send") toast(`📱 Message reçu depuis camra.fr : « ${d.text} »`);
   else if (d.type === "stop") toast("📱 Arrêt demandé depuis camra.fr.");
+  else if (d.type === "call") toast(`📱 Action depuis camra.fr : ${d.text.length > 120 ? d.text.slice(0, 120) + "…" : d.text}`);
   if (!document.hasFocus()) rpc("notify").catch(() => {});
 });
 remoteStatus();

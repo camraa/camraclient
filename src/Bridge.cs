@@ -26,9 +26,9 @@ public sealed class Bridge
         _core = core;
         _agent = new Agent(this);
         _compare = new Compare(this);
-        _scheduler = new Scheduler(this, (sess, text) => { _agent.Send(sess, text, null); return true; });
+        _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; });
         _sync = new SyncService(Emit, id => _agent.IsRunning(id));
-        _remote = new RemoteService(this, _agent);
+        _remote = new RemoteService(this, _agent, _scheduler);
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
@@ -728,6 +728,9 @@ public sealed class Bridge
         catch (OperationCanceledException) { Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "cancelled" }); }
         catch (Exception ex) { Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "error", ["error"] = ex.Message }); }
     }
+
+    /// <summary>Closes the app (an update asked from camra.fr is in place, the new version is starting).</summary>
+    public Task Quit() => OnUi(() => { _form.Quit(); return true; });
 
     Task<T> OnUi<T>(Func<T> f)
     {

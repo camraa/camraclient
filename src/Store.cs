@@ -75,6 +75,7 @@ public sealed class Settings
     public bool WebApproval { get; set; }
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
+    public bool RemoteTerminal { get; set; }          // commands typed on camra.fr/app/ may run in that folder: only switched on this PC
     public string RemoteDeviceId { get; set; } = "";  // random id of this PC for camra.fr
     public string RemoteChoice { get; set; } = "";    // "" = never chosen; "on" | "off" once chosen ("default" = turned on by v0.8-0.11 without asking)
     public bool AutoStart { get; set; }

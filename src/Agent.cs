@@ -14,6 +14,8 @@ public sealed class Agent(Bridge bridge)
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
     public bool IsRemote(string id) => _remote.ContainsKey(id);
 
+    public bool AnyRunning => !_running.IsEmpty;
+
     public bool IsRunning(string id) => _running.ContainsKey(id);
 
     public void Stop(string id)

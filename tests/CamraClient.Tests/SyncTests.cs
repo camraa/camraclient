@@ -9,6 +9,7 @@ namespace CamraClient.Tests;
 /// Conversation sync (Sync.cs) against an in-memory copy of the camra.fr sync routes (docs/SITE_INTEGRATION.md §6).
 /// The two cases that lost data or hammered the Pi before v0.11.1.
 /// </summary>
+[Collection("settings")] // shares Store.Instance.Settings with RemoteCallsTests
 public class SyncTests : IDisposable
 {
     sealed class Row { public long Rev, UpdatedAt; public bool Deleted; public JsonNode? Data; }
