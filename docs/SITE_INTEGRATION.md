@@ -162,6 +162,19 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
   « Toujours autoriser » ou l'acceptation automatique sont actifs sur le PC. « Toujours autoriser » n'existe pas côté web.
 - Une conversation nouvelle lancée depuis le web travaille dans `RemoteFolder` (refusée s'il n'est pas choisi).
 
+### Appels directs (v0.14.0, `src/RemoteCalls.cs`)
+
+- `send` accepte aussi `images` (3 au plus, `data:image/png|jpeg|webp;base64,…`), `mode` et `effort` (nouvelles conversations).
+- Commande `{ type: "call", id, method, params }` ; l'app répond par un événement `remote.result` `{ command: id, ok, data | error }`
+  envoyé seul (1 Mo au plus). Le site le remet à la page qui attend (`POST /api/web/remote/call`, 25 s) et ne le garde pas.
+- Méthodes : `state`, `session.get|update|compact`, `changes.list|diff|revert`, `files.list|read`, `git.status|diff|commit|branch`,
+  `proc.kill`, `tasks.run|toggle`, `shell.run|get`, `update.check|install`. Une nouvelle méthode s'ajoute dans les deux listes
+  (`RemoteCalls.Run` et `CALLS` de `remote-routes.js`).
+- Tout passe par `Tools.Confine(RemoteFolder)` : fichiers, modifications, conversations, processus, tâches, et le dépôt git **en entier**
+  (un dépôt qui commence au-dessus du dossier est refusé, car `git add -A` prendrait des fichiers de l'extérieur).
+- `shell.run` exige l'interrupteur « Terminal à distance » (`RemoteTerminal`), désactivé par défaut et réglable seulement sur le PC.
+- Jamais accessibles depuis le web : réglages, clé, choix du dossier, « Toujours autoriser », serveurs MCP, activation d'une tâche qui agit sans demander.
+
 ## Skills du compte (v0.12.0, `src/wwwroot/app9.js`, camra-api `skills.js`)
 - `$nom` dans un message ajoute les instructions du skill **à ce message seulement**. Rien n'est ajouté au contexte de base.
 - L'app charge l'index du compte (`GET /api/skills` : nom, description, serveurs MCP, portée `mine`/`official`, sans contenu) au démarrage, à la liaison du compte puis toutes les 30 min. Le contenu (`GET /api/skills/item/:nom`) n'est téléchargé qu'à l'envoi d'un message qui cite le skill, puis gardé en cache tant que `updated` ne change pas.

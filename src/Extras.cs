@@ -64,11 +64,11 @@ public sealed class Compare(Bridge bridge)
 public sealed class Scheduler
 {
     readonly Bridge _bridge;
-    readonly Func<Session, string, bool> _send;
+    readonly Func<Session, string, bool, bool> _send;
     readonly System.Threading.Timer _timer;
     int _busy;
 
-    public Scheduler(Bridge bridge, Func<Session, string, bool> send)
+    public Scheduler(Bridge bridge, Func<Session, string, bool, bool> send)
     {
         _bridge = bridge;
         _send = send;
@@ -127,7 +127,8 @@ public sealed class Scheduler
         finally { Interlocked.Exchange(ref _busy, 0); }
     }
 
-    public string Run(string taskId)
+    /// <param name="remote">Started from camra.fr: every write/command asks, even for a task allowed to run on its own.</param>
+    public string Run(string taskId, bool remote = false)
     {
         var store = Store.Instance;
         var t = store.Settings.Tasks.FirstOrDefault(x => x.Id == taskId) ?? throw new Exception("Tâche introuvable.");
@@ -137,14 +138,14 @@ public sealed class Scheduler
         if (t.Model != "") s.Model = Store.Sold(t.Model);
         s.Mode = t.Mode is "agent" or "chat" or "plan" ? t.Mode : "agent";
         s.Title = "⏰ " + (t.Name != "" ? t.Name : "Tâche programmée");
-        s.AutoApprove = t.AutoApprove && s.Mode == "agent";
+        s.AutoApprove = !remote && t.AutoApprove && s.Mode == "agent";
         s.TaskId = t.Id;
         t.LastSession = s.Id;
         store.SaveSession(s);
         store.SaveSettings();
         _bridge.Emit("session.updated", Store.Summary(s));
         _bridge.Emit("tasks.updated", Bridge.TasksJson());
-        _send(s, t.Prompt);
+        _send(s, t.Prompt, remote);
         return s.Id;
     }
 }

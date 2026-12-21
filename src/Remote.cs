@@ -22,6 +22,7 @@ public sealed class RemoteService
 
     readonly Bridge _bridge;
     readonly Agent _agent;
+    readonly RemoteCalls _calls;
     readonly ConcurrentQueue<JsonObject> _out = new();
     readonly object _gate = new();
     CancellationTokenSource? _cts;
@@ -30,10 +31,11 @@ public sealed class RemoteService
     long _lastCommand;
     readonly System.Threading.Timer _watch;
 
-    public RemoteService(Bridge bridge, Agent agent)
+    public RemoteService(Bridge bridge, Agent agent, Scheduler scheduler)
     {
         _bridge = bridge;
         _agent = agent;
+        _calls = new RemoteCalls(agent, scheduler, bridge);
         Apply();
         // the key can change from several places (sign-in by code, pasted key, sign-out): follow it
         _watch = new System.Threading.Timer(_ => Apply(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
@@ -60,6 +62,7 @@ public sealed class RemoteService
         ["state"] = _state,
         ["error"] = _error,
         ["folder"] = St.RemoteFolder,
+        ["terminal"] = St.RemoteTerminal,
         ["device"] = Environment.MachineName,
         ["lastCommand"] = _lastCommand,
     };
@@ -261,6 +264,43 @@ public sealed class RemoteService
     void Ack(string id, string session, bool ok, string error = "") =>
         _out.Enqueue(new JsonObject { ["ev"] = "notice", ["data"] = new JsonObject { ["sessionId"] = session, ["command"] = id, ["ok"] = ok, ["text"] = error } });
 
+    /// <summary>The answer to a call goes back on its own (it can be big, and a page is waiting for it).</summary>
+    async Task Reply(string id, JsonObject result)
+    {
+        result["command"] = id;
+        for (var i = 0; i < 2; i++)
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var body = new JsonObject { ["device"] = DeviceId, ["events"] = new JsonArray(new JsonObject { ["ev"] = "remote.result", ["data"] = result.DeepClone() }) };
+                using var res = await Http.SendAsync(Req("/api/app/remote/events", body), cts.Token);
+                if (res.StatusCode != HttpStatusCode.RequestEntityTooLarge) return;
+                result = new JsonObject { ["command"] = id, ["ok"] = false, ["error"] = "Réponse trop volumineuse : regarde-la sur le PC." };
+            }
+            catch { /* one more try; the page says that the PC did not answer */ }
+    }
+
+    async Task Call(string id, string method, JsonObject p)
+    {
+        // shown on this PC: what the web changes or runs here
+        if (method is "changes.revert" or "git.commit" or "git.branch" or "proc.kill" or "tasks.run" or "tasks.toggle" or "shell.run" or "update.install")
+            _bridge.Emit("remote.command", new JsonObject { ["type"] = "call", ["method"] = method, ["text"] = method == "shell.run" ? p["command"]?.ToString() ?? "" : method });
+        JsonObject r;
+        try { r = new JsonObject { ["ok"] = true, ["data"] = await _calls.Run(method, p) }; }
+        catch (Exception ex) { r = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
+        await Reply(id, r);
+    }
+
+    /// <summary>Photos sent from the web: at most 3 images, embedded in the message (never an address to load).</summary>
+    public static JsonArray? Images(JsonNode? n)
+    {
+        if (n is not JsonArray { Count: > 0 } a) return null;
+        if (a.Count > 3 || a.Any(x => x is not JsonValue v || !v.TryGetValue<string>(out var u) || u.Length > 2_000_000
+                || !new[] { "data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64," }.Any(u.StartsWith)))
+            throw new Exception("Image refusée.");
+        return (JsonArray)a.DeepClone();
+    }
+
     void Handle(JsonObject c)
     {
         var type = (string?)c["type"] ?? "";
@@ -272,16 +312,22 @@ public sealed class RemoteService
         {
             switch (type)
             {
+                case "call":
+                    _ = Task.Run(() => Call(id, (string?)c["method"] ?? "", c["params"] as JsonObject ?? new JsonObject()));
+                    break;
                 case "send":
                 {
                     var text = ((string?)c["text"] ?? "").Trim();
                     if (text == "") return;
                     if (FolderProblem(St.RemoteFolder) is { } problem) { Ack(id, session, false, problem); return; }
+                    var images = Images(c["images"]);
                     var s = Store.Instance.GetSession(session);
                     if (s == null)
                     {
                         s = new Session { Id = session, Model = St.DefaultModel, Mode = "agent", Effort = St.Effort, Cwd = St.RemoteFolder };
                         if ((string?)c["model"] is { Length: > 0 } m) s.Model = Store.Sold(m);
+                        if ((string?)c["mode"] is "agent" or "plan" or "chat") s.Mode = (string)c["mode"]!;
+                        if ((string?)c["effort"] is "default" or "low" or "medium" or "high") s.Effort = (string)c["effort"]!;
                         Store.Instance.ImportSession(s);
                     }
                     else if (s.Mode != "chat" && !Inside(St.RemoteFolder, s.Cwd))
@@ -290,7 +336,7 @@ public sealed class RemoteService
                         Ack(id, session, false, "Cette conversation travaille hors du dossier de pilotage : continue-la sur le PC, ou commence une nouvelle conversation.");
                         return;
                     }
-                    _agent.Send(s, text, null, remote: true);
+                    _agent.Send(s, text, images, remote: true);
                     _bridge.Emit("remote.command", new JsonObject { ["sessionId"] = s.Id, ["type"] = "send", ["title"] = s.Title, ["text"] = text.Length > 120 ? text[..120] + "…" : text });
                     break;
                 }

@@ -51,6 +51,11 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.14
+
+- **Pilotage du PC depuis le téléphone, plus complet** (camra.fr/app/, installable sur l'écran d'accueil) : fichiers du dossier de pilotage, modifications de l'agent et annulation, git (diff, commit, branches), processus, tâches programmées, mise à jour de l'app, photos jointes aux messages, choix du mode et de l'effort. Tout reste limité au dossier de pilotage.
+- **Terminal à distance** : interrupteur séparé dans Réglages → Compte → Pilotage depuis le web, désactivé par défaut.
+
 ### Nouveautés v0.4
 
 - **Synchronisation des conversations** avec le compte camra.fr : connecte-toi avec ton compte sur chaque PC et retrouve toutes tes conversations (créées, continuées ou supprimées). Depuis un Mac, Linux ou un téléphone, elles sont lisibles sur camra.fr (« Mes conversations »). Toutes les 45 s, après chaque réponse, au retour sur la fenêtre, ou via `/sync` et la barre d'état. Réglages → Fournisseurs & compte → Synchronisation. Les conversations d'un autre compte utilisé sur le même PC ne sont jamais envoyées.
