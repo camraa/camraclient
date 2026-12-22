@@ -1,0 +1,23 @@
+{
+  "description": "在编辑器中使用 CAMRA 模型：聊天，以及经你同意后修改文件并运行命令的智能体。",
+  "untrusted": "在不受信任的文件夹中只能聊天：智能体无法读取或修改文件，也不能运行命令。",
+  "virtual": "智能体需要磁盘上的文件夹。",
+  "cmd.newChat": "新对话",
+  "cmd.history": "对话记录",
+  "cmd.addSelection": "添加到聊天",
+  "cmd.edit": "修改选中内容…",
+  "cmd.explain": "解释",
+  "cmd.fix": "修复",
+  "cmd.tests": "编写测试",
+  "cmd.signIn": "使用 camra.fr 登录",
+  "cmd.enterKey": "粘贴 API 密钥",
+  "cmd.signOut": "退出登录",
+  "cfg.effort": "模型回答前的思考程度。",
+  "effort.default": "默认",
+  "effort.low": "快速",
+  "effort.medium": "均衡",
+  "effort.high": "深入",
+  "cfg.instructions": "添加到每个对话的指令，例如你的语言或代码风格。",
+  "cfg.baseUrl": "CAMRA API 的地址。你的密钥会发送到该地址。",
+  "cfg.siteUrl": "用于登录的网站地址。"
+}

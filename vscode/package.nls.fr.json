@@ -1,0 +1,23 @@
+{
+  "description": "Les modèles CAMRA dans ton éditeur : un chat, et un agent qui modifie tes fichiers et lance des commandes avec ton accord.",
+  "untrusted": "Dans un dossier non approuvé, seul le chat marche : l'agent ne peut ni lire ni modifier les fichiers, ni lancer de commandes.",
+  "virtual": "L'agent a besoin d'un dossier sur un disque.",
+  "cmd.newChat": "Nouvelle conversation",
+  "cmd.history": "Conversations",
+  "cmd.addSelection": "Ajouter au chat",
+  "cmd.edit": "Modifier la sélection…",
+  "cmd.explain": "Expliquer",
+  "cmd.fix": "Corriger",
+  "cmd.tests": "Écrire des tests",
+  "cmd.signIn": "Se connecter avec camra.fr",
+  "cmd.enterKey": "Coller une clé API",
+  "cmd.signOut": "Se déconnecter",
+  "cfg.effort": "Temps de réflexion du modèle avant de répondre.",
+  "effort.default": "Par défaut",
+  "effort.low": "Rapide",
+  "effort.medium": "Équilibré",
+  "effort.high": "Approfondi",
+  "cfg.instructions": "Instructions ajoutées à chaque conversation, par exemple ta langue ou ton style de code.",
+  "cfg.baseUrl": "Adresse de l'API CAMRA. Ta clé y est envoyée.",
+  "cfg.siteUrl": "Adresse du site utilisé pour se connecter."
+}

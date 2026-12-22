@@ -1,0 +1,80 @@
+{
+  "name": "camra",
+  "displayName": "CAMRA",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "camra",
+  "license": "UNLICENSED",
+  "private": true,
+  "homepage": "https://camra.fr",
+  "repository": { "type": "git", "url": "https://github.com/camraa/camraclient", "directory": "vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Chat", "Programming Languages", "Machine Learning"],
+  "keywords": ["ai", "agent", "chat", "camra", "code"],
+  "icon": "media/icon.png",
+  "galleryBanner": { "color": "#0b0a10", "theme": "dark" },
+  "main": "./extension.js",
+  "l10n": "./l10n",
+  "extensionKind": ["workspace"],
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": "limited", "description": "%untrusted%" },
+    "virtualWorkspaces": { "supported": "limited", "description": "%virtual%" }
+  },
+  "contributes": {
+    "viewsContainers": { "activitybar": [{ "id": "camra", "title": "CAMRA", "icon": "media/activity.svg" }] },
+    "views": { "camra": [{ "type": "webview", "id": "camra.chat", "name": "Chat", "icon": "media/activity.svg" }] },
+    "commands": [
+      { "command": "camra.newChat", "title": "%cmd.newChat%", "category": "CAMRA", "icon": "$(add)" },
+      { "command": "camra.history", "title": "%cmd.history%", "category": "CAMRA", "icon": "$(history)" },
+      { "command": "camra.addSelection", "title": "%cmd.addSelection%", "category": "CAMRA" },
+      { "command": "camra.edit", "title": "%cmd.edit%", "category": "CAMRA" },
+      { "command": "camra.explain", "title": "%cmd.explain%", "category": "CAMRA" },
+      { "command": "camra.fix", "title": "%cmd.fix%", "category": "CAMRA" },
+      { "command": "camra.tests", "title": "%cmd.tests%", "category": "CAMRA" },
+      { "command": "camra.signIn", "title": "%cmd.signIn%", "category": "CAMRA" },
+      { "command": "camra.enterKey", "title": "%cmd.enterKey%", "category": "CAMRA" },
+      { "command": "camra.signOut", "title": "%cmd.signOut%", "category": "CAMRA" }
+    ],
+    "submenus": [{ "id": "camra.menu", "label": "CAMRA" }],
+    "menus": {
+      "view/title": [
+        { "command": "camra.newChat", "when": "view == camra.chat", "group": "navigation@1" },
+        { "command": "camra.history", "when": "view == camra.chat", "group": "navigation@2" },
+        { "command": "camra.enterKey", "when": "view == camra.chat", "group": "z@1" },
+        { "command": "camra.signOut", "when": "view == camra.chat && camra.signedIn", "group": "z@2" }
+      ],
+      "editor/context": [{ "submenu": "camra.menu", "group": "1_modification@90", "when": "resourceScheme != output" }],
+      "camra.menu": [
+        { "command": "camra.edit", "group": "1@1" },
+        { "command": "camra.fix", "group": "1@2" },
+        { "command": "camra.explain", "group": "2@1" },
+        { "command": "camra.tests", "group": "2@2" },
+        { "command": "camra.addSelection", "group": "3@1" }
+      ],
+      "commandPalette": [{ "command": "camra.signOut", "when": "camra.signedIn" }]
+    },
+    "keybindings": [
+      { "command": "camra.edit", "key": "shift+alt+e", "when": "editorTextFocus && !editorReadonly" },
+      { "command": "camra.addSelection", "key": "shift+alt+q", "when": "editorTextFocus" }
+    ],
+    "configuration": {
+      "title": "CAMRA",
+      "properties": {
+        "camra.effort": {
+          "type": "string", "enum": ["", "low", "medium", "high"], "default": "", "markdownDescription": "%cfg.effort%",
+          "enumItemLabels": ["%effort.default%", "%effort.low%", "%effort.medium%", "%effort.high%"]
+        },
+        "camra.instructions": { "type": "string", "editPresentation": "multilineText", "default": "", "scope": "application", "markdownDescription": "%cfg.instructions%" },
+        "camra.baseUrl": { "type": "string", "default": "https://api.camra.fr/v1", "scope": "application", "markdownDescription": "%cfg.baseUrl%" },
+        "camra.siteUrl": { "type": "string", "default": "https://camra.fr", "scope": "application", "markdownDescription": "%cfg.siteUrl%" }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:vscode": "node test/run-vscode.js",
+    "package": "vsce package --no-dependencies --skip-license --allow-missing-repository -o camra-vscode.vsix"
+  },
+  "devDependencies": { "@vscode/test-electron": "^2.5.2", "@vscode/vsce": "^3.6.0" }
+}
