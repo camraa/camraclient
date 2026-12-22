@@ -615,6 +615,7 @@ function dictBindStream() {
   Dict.node.onaudioprocess = e => {
     if (!Dict.on) return;
     const lvl = dictPush(e.inputBuffer.getChannelData(0));
+    Dict.levels && (Dict.levels.push(lvl), Dict.levels.length > 400 && Dict.levels.splice(0, 200));
     const btn = $("#btn-mic");
     btn && btn.style.setProperty("--lvl", lvl.toFixed(2));
     Dict.onLevel && Dict.onLevel(lvl);
@@ -702,6 +703,47 @@ function dictStep() {
     .finally(() => { Dict.job = null; });
 }
 
+/* --- recording strip in the composer while dictating: live waveform, timer, what the keys do */
+function dictBar(show) {
+  cancelAnimationFrame(Dict.raf);
+  $("#dict-bar")?.remove();
+  Dict.levels = null;
+  if (!show) return;
+  const comp = $("#composer"), bar = comp && comp.querySelector(".composer-bar");
+  if (!bar) return;
+  const cv = h("canvas", { class: "dict-wave", height: "28" });
+  const time = h("span", { class: "dict-time" }, "0:00");
+  const state = h("span", { class: "dict-state" }, I18N.t("Écoute… Entrée pour envoyer, Échap pour annuler"));
+  comp.insertBefore(h("div", { class: "dict-bar", id: "dict-bar" }, h("span", { class: "dict-dot" }), time, cv, state), bar);
+  Dict.levels = [];
+  const draw = () => {
+    if (!Dict.levels) return;
+    const w = cv.clientWidth, H = 28, dpr = devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, H);
+    g.fillStyle = getComputedStyle(cv).color;
+    const step = 4, n = Math.floor(w / step), L = Dict.levels;
+    for (let i = 0; i < n; i++) {
+      const v = L[L.length - n + i] ?? 0;
+      const bh = Math.max(2, Math.min(H, v * H * 1.6));
+      g.fillRect(i * step, (H - bh) / 2, 2, bh);
+    }
+    const sec = Math.floor((Dict.len || 0) / DICT_RATE);
+    time.textContent = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+    Dict.raf = requestAnimationFrame(draw);
+  };
+  Dict.raf = requestAnimationFrame(draw);
+}
+function dictBarState(kind) {
+  const b = $("#dict-bar");
+  if (!b) return;
+  b.classList.toggle("busy", kind === "busy");
+  const st = b.querySelector(".dict-state");
+  if (st && kind === "busy") st.textContent = I18N.t("Transcription…");
+}
+
 async function dictStart(viaKey, target) {
   if (Dict.on || Dict.busy) return;
   if (!target && (!$("#composer") || !$("#composer").offsetParent)) { closeSettings(); await wait(50); }
@@ -722,6 +764,9 @@ async function dictStart(viaKey, target) {
     ta.readOnly = true; // the field shows the live text: typing at the same time would be overwritten
   }
   Dict.timer = setInterval(dictStep, DICT_TICK);
+  if (!target) dictBar(true);
+  // load the Whisper model while the user starts speaking: the first live words come faster
+  rpc("dictation.warmup").catch(() => {});
   const btn = $("#btn-mic");
   btn && btn.classList.add("rec");
   document.body.classList.add("dictating");
@@ -746,10 +791,11 @@ async function dictStop(cancel) {
   btn && btn.classList.remove("rec");
   document.body.classList.remove("dictating");
   dictCloseStream();
+  dictBarState(cancel ? null : "busy");
   const restore = () => { if (!Dict.target && Dict.base) { const ta = $("#input"); if (ta) { ta.value = Dict.base.orig; ta.dispatchEvent(new Event("input")); } } };
-  if (cancel) { restore(); dictRelease(); return; }
+  if (cancel) { restore(); dictBar(false); dictRelease(); return; }
   if (Dict.len / DICT_RATE < 0.5 && !Dict.committed) {
-    restore(); dictRelease();
+    restore(); dictBar(false); dictRelease();
     return toast("Enregistrement trop court — maintiens Ctrl+Shift+Espace ou clique sur le micro pour parler.");
   }
   Dict.busy = true;
@@ -767,11 +813,13 @@ async function dictStop(cancel) {
     if (!Dict.committed) { restore(); toast("Je n'ai rien entendu. Parle plus près du micro ?"); }
     else {
       dictShow(true);
-      if (!Dict.target && localStorage.getItem("camra.dictSend") === "1") { dictRelease(); submit(); }
+      if (!Dict.target && (Dict.sendAfter || localStorage.getItem("camra.dictSend") === "1")) { Dict.sendAfter = false; dictBar(false); dictRelease(); submit(); }
     }
   } catch (e) { toast(e.message, "err"); }
   Dict.busy = false;
+  Dict.sendAfter = false;
   Dict.pcm = new Float32Array(0);
+  dictBar(false);
   btn && btn.classList.remove("busy");
   dictRelease();
 }
@@ -783,7 +831,16 @@ document.addEventListener("keyup", e => {
   // push-to-talk: releasing the shortcut after holding it > 0.6 s stops the recording
   if (Dict.on && Dict.viaKey && (e.key === " " || e.key === "Control" || e.key === "Shift") && Date.now() - Dict.t0 > 600) dictStop(false);
 }, true);
-window.addEventListener("keydown", e => { if (e.key === "Escape" && Dict.on) { e.stopPropagation(); dictStop(true); toast("Dictée annulée"); } }, true);
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape" && Dict.on) { e.stopPropagation(); dictStop(true); toast("Dictée annulée"); }
+  // Enter while dictating: finish the transcription, then send (instead of sending half a sentence)
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && Dict.on && !Dict.target && e.target === $("#input")) {
+    e.preventDefault(); e.stopPropagation(); Dict.sendAfter = true; dictStop(false);
+  }
+}, true);
+document.addEventListener("click", e => {
+  if (Dict.on && !Dict.target && e.target.closest && e.target.closest("#btn-send")) { e.preventDefault(); e.stopPropagation(); Dict.sendAfter = true; dictStop(false); }
+}, true);
 // right-click on the mic button: choose the microphone
 document.addEventListener("contextmenu", e => {
   const b = e.target.closest && e.target.closest("#btn-mic");
