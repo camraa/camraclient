@@ -502,7 +502,11 @@ public sealed class Bridge
                 var s = Sess(p);
                 try
                 {
-                    var r = await SiteClient.Share(s.Title, S(p, "markdown"), s.Model, CancellationToken.None);
+                    // an artifact alone, or the messages of the conversation
+                    var body = new JsonObject { ["source"] = s.Id, ["model"] = s.Model, ["title"] = p?["artifact"] is JsonObject ? S(p, "title") : s.Title };
+                    if (p?["artifact"] is JsonObject art) body["artifact"] = art.DeepClone();
+                    else body["messages"] = p?["messages"]?.DeepClone();
+                    var r = await SiteClient.Share(body, CancellationToken.None);
                     var url = r?["url"]?.ToString() ?? throw new Exception("Réponse du site invalide.");
                     return new JsonObject { ["url"] = url };
                 }
@@ -511,6 +515,12 @@ public sealed class Bridge
                     throw new Exception("Le partage n'est pas encore disponible sur camra.fr. Utilise « Exporter en page web » en attendant.");
                 }
             }
+            case "share.list":
+                // a site without this route yet: no link to show, the button to make one stays
+                try { return await SiteClient.Shares(Sess(p).Id, CancellationToken.None); }
+                catch (ApiException ex) when (ex.Status == 404) { return new JsonObject { ["shares"] = new JsonArray() }; }
+            case "share.delete":
+                return await SiteClient.Unshare(S(p, "id"), CancellationToken.None);
             case "clipboard.set":
                 await OnUi(() => { Clipboard.SetText(S(p, "text")); return true; });
                 return true;

@@ -133,7 +133,7 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
-`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
 
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 

@@ -52,6 +52,7 @@
     const ICONS = {
         html: 'M4 5h16v14H4zM4 9h16M10 12l-2 2 2 2M14 12l2 2-2 2', svg: 'M4 19h16L14 8l-4 6-2-2zM7 7h.01',
         reload: 'M19 12a7 7 0 1 1-2-5M19 4v4h-4', copy: 'M9 9h10v11H9zM5 15V4h10', save: 'M12 4v11M7 11l5 5 5-5M5 20h14', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6 6 18',
+        share: 'M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6',
     };
     function icon(name) {
         const s = document.createElementNS(NS, 'svg');
@@ -61,7 +62,7 @@
         return s;
     }
 
-    let O = null;         // { host, src, t, copy, save, texts, onToggle, onFix }
+    let O = null;         // { host, src, t, copy, save, texts, onToggle, onFix, onShare, fixed }; without onFix or onShare: no such button; fixed: no close button
     let cur = null;       // the artifact shown in the panel
     let tab = 'view', frame = null, timer = 0, opener = null, ui = null;
     const auto = new Set();   // already opened by themselves
@@ -112,12 +113,15 @@
         u.reload = button('reload', O.t('reload'), () => draw());
         u.full = button('full', O.t('full'), () => { (document.fullscreenElement ? document.exitFullscreen() : u.body.requestFullscreen()).catch(() => {}); });
         u.full.hidden = !document.fullscreenEnabled;
+        u.fix.hidden = !O.onFix;
         u.close = button('close', O.t('close'), () => close());
+        u.close.hidden = !!O.fixed;
         const head = el('div', 'art-head'), bar = el('div', 'art-bar'), tabs = el('div', 'art-tabs');
         tabs.append(u.view, u.code);
         head.append(u.title, u.pick, u.close);
         bar.append(tabs, u.reload, button('copy', O.t('copy'), () => O.copy(cur.code)),
             button('save', O.t('save'), () => O.save((cur.id.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'artifact') + '.' + cur.type, cur.code, cur.type)), u.full);
+        if (O.onShare) u.full.before(button('share', O.t('share'), () => O.onShare(cur)));
         u.err.setAttribute('role', 'status');
         u.fix.type = 'button';
         u.fix.addEventListener('click', () => O.onFix(cur, u.errText.textContent));

@@ -16,6 +16,7 @@ LOG = []
 LINKS = {}  # code -> polls
 SYNC = {}   # account -> {session id -> {id, rev, updated_at, deleted, title, data}}
 REV = 0
+SHARES = {}  # id -> public link
 MEM = {"memory": True, "auto_skills": True, "items": [{"id": 1, "content": "Code en C++ sous Windows"}]}
 
 
@@ -56,6 +57,9 @@ class H(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/app/sync/"):
             return self._sync("GET")
+        if self.path.startswith("/api/app/shares"):
+            source = self.path.partition("source=")[2]
+            return self._json(200, {"shares": [s for s in SHARES.values() if s["source"] == source]})
         if self.path == "/api/memory":
             return self._json(200, MEM)
         if self.path == "/api/skills":
@@ -118,8 +122,12 @@ class H(BaseHTTPRequestHandler):
             self._sync("PUT")
 
     def do_DELETE(self):
-        if self._auth():
-            self._sync("DELETE")
+        if not self._auth():
+            return
+        if self.path.startswith("/api/app/shares/"):
+            gone = SHARES.pop(self.path.rsplit("/", 1)[1], None)
+            return self._json(200 if gone else 404, {"success": True} if gone else {"error": "Ce lien n'existe plus."})
+        self._sync("DELETE")
 
     def _chunk(self, obj):
         self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
@@ -142,9 +150,14 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/app/share":
             if not self._auth():
                 return
-            LOG.append({"share": body.get("title"), "chars": len(body.get("markdown") or "")})
+            art = body.get("artifact")
+            ref = art["id"] if art else ""
+            sid = body.get("source", "") + "-" + (ref or "conversation")
+            LOG.append({"share": body.get("title"), "messages": len(body.get("messages") or []), "artifact": ref})
             port = self.server.server_address[1]
-            return self._json(200, {"url": f"http://127.0.0.1:{port}/s/abc123"})
+            SHARES[sid] = {"id": sid, "kind": "artifact" if art else "conversation", "ref": ref, "source": body.get("source", ""), "views": 0,
+                           "url": f"http://127.0.0.1:{port}/s/?id={sid}", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            return self._json(200, {"id": sid, "url": SHARES[sid]["url"]})
         # --- camra.fr site: desktop app account link ---
         if self.path == "/api/app/link/start":
             code = "dev_" + str(len(LINKS) + 1)

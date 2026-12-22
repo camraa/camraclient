@@ -5,7 +5,7 @@
 
 const ART_TEXT = {
   html: "Page interactive", svg: "Dessin", open: "Ouvrir", writing: "Écriture… {X} ko", cut: "incomplet", preview: "Aperçu", code: "Code",
-  version: "Version", reload: "Relancer", full: "Plein écran", close: "Fermer", copy: "Copier le code", save: "Télécharger",
+  version: "Version", reload: "Relancer", full: "Plein écran", close: "Fermer", copy: "Copier le code", save: "Télécharger", share: "Partager par lien",
   fix: "Demander la correction", error: "Erreur : {X}",
   failed: "L'aperçu ne s'est pas affiché. Le code reste disponible dans l'onglet Code.",
   fixText: "Corrige l'artifact « {X} ». {X}",
@@ -42,6 +42,7 @@ CAMRA_ARTIFACTS.attach({
   copy: text => { navigator.clipboard.writeText(text); toast("Copié", "ok"); },
   texts: () => (S.cur?.messages || []).filter(m => m && m.role === "assistant" && !m.error).map(m => msgText(m.content)),
   save: async (name, text) => { try { const p = await rpc("artifact.save", { name, text }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } },
+  onShare: art => openShare(art),
   onToggle: on => {
     $('#rp-tabs [data-tab="artifact"]').classList.toggle("hidden", !on);
     if (on) { $("#rightpanel").classList.remove("hidden"); setRpTab("artifact"); }

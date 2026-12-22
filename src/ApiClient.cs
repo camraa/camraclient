@@ -250,11 +250,11 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
-    /// <summary>A request to camra.fr with the account's key: POST with a body, GET without.</summary>
-    static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key)
+    /// <summary>A request to camra.fr with the account's key: POST with a body, GET (or `method`) without.</summary>
+    static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key, HttpMethod? method = null)
     {
         if (body != null) return await Post(path, body, ct, key);
-        using var req = new HttpRequestMessage(HttpMethod.Get, Site + path);
+        using var req = new HttpRequestMessage(method ?? HttpMethod.Get, Site + path);
         req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var res = await Http.SendAsync(req, ct);
@@ -275,7 +275,17 @@ public static class SiteClient
     public static Task<JsonNode?> PollLink(string code, CancellationToken ct) =>
         Post("/api/app/link/poll", new JsonObject { ["code"] = code }, ct);
 
-    /// <summary>Publishes a read-only copy of a conversation; returns { url }.</summary>
-    public static Task<JsonNode?> Share(string title, string markdown, string model, CancellationToken ct) =>
-        Post("/api/app/share", new JsonObject { ["title"] = title, ["markdown"] = markdown, ["model"] = model, ["client"] = "camra-desktop" }, ct, Store.Instance.ApiKey);
+    // Public links to a conversation or to one of its artifacts. See camra-api shares.js: sharing again updates the same link,
+    // and the server removes the files, skills, tools and their results from what is published.
+    static string ShareKey => Store.Instance.ApiKey is { Length: > 0 } k ? k : throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour partager un lien.");
+
+    /// <summary>Creates or updates the link; returns { id, url }.</summary>
+    public static Task<JsonNode?> Share(JsonObject body, CancellationToken ct) => Post("/api/app/share", body, ct, ShareKey);
+
+    /// <summary>The links already made from a conversation: { shares: [{ id, kind, ref, url, views, created_at, updated_at }] }.</summary>
+    public static Task<JsonNode?> Shares(string sessionId, CancellationToken ct) =>
+        Account("/api/app/shares?source=" + Uri.EscapeDataString(sessionId), null, ct, ShareKey);
+
+    public static Task<JsonNode?> Unshare(string id, CancellationToken ct) =>
+        Account("/api/app/shares/" + Uri.EscapeDataString(id), null, ct, ShareKey, HttpMethod.Delete);
 }
