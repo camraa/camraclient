@@ -428,6 +428,8 @@ public sealed class Bridge
                 try { foreach (var r in System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()) arr.Add(r.Culture.Name); } catch { }
                 return new JsonObject { ["windows"] = arr, ["local"] = LocalWhisper.Status(store.Settings.WhisperModel) };
             }
+            case "dictation.warmup":
+                return store.Settings.DictationEngine == "windows" ? false : await LocalWhisper.Warmup(store.Settings.WhisperModel);
             case "dictation.download":
             {
                 await LocalWhisper.EnsureModel(store.Settings.WhisperModel, pr => Emit("dictation.progress", pr), CancellationToken.None);

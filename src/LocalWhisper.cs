@@ -131,6 +131,39 @@ public static class LocalWhisper
         return rate > 0 ? (wav.Length - 44) / 2.0 / ch / rate : 0;
     }
 
+    /// <summary>Loads the native DLLs and the model (call with Gate held).</summary>
+    static void LoadFactory(string path)
+    {
+        EnsureNative();
+        if (_factory != null && _factoryPath == path) return;
+        _factory?.Dispose();
+        _factory = null;
+        try { _factory = WhisperFactory.FromPath(path); }
+        catch
+        {
+            // unreadable model file (cut download from an older version...): delete it so the next try downloads it again
+            _factoryPath = "";
+            try { File.Delete(path); } catch { }
+            throw;
+        }
+        _factoryPath = path;
+    }
+
+    /// <summary>
+    /// Called when a dictation starts: loads the model in the background while the user begins to speak,
+    /// so the first live words do not wait for it. Never downloads; returns false when the model is not there.
+    /// </summary>
+    public static async Task<bool> Warmup(string modelId)
+    {
+        var path = ModelPath(modelId);
+        if (!File.Exists(path)) return false;
+        if (_factory != null && _factoryPath == path) return true;
+        await Gate.WaitAsync();
+        try { await Task.Run(() => LoadFactory(path)); return true; }
+        catch { return false; }
+        finally { Gate.Release(); }
+    }
+
     public static async Task<string> Transcribe(byte[] wav, string lang, string modelId, Action<double>? download, CancellationToken ct,
         string prompt = "", bool partial = false)
     {
@@ -138,21 +171,7 @@ public static class LocalWhisper
         await Gate.WaitAsync(ct);
         try
         {
-            EnsureNative();
-            if (_factory == null || _factoryPath != path)
-            {
-                _factory?.Dispose();
-                _factory = null;
-                try { _factory = WhisperFactory.FromPath(path); }
-                catch
-                {
-                    // unreadable model file (cut download from an older version...): delete it so the next try downloads it again
-                    _factoryPath = "";
-                    try { File.Delete(path); } catch { }
-                    throw;
-                }
-                _factoryPath = path;
-            }
+            LoadFactory(path);
             var lang2 = string.IsNullOrEmpty(lang) ? "auto" : lang[..Math.Min(2, lang.Length)].ToLowerInvariant();
             var b = _factory.CreateBuilder()
                 .WithLanguage(lang2)
