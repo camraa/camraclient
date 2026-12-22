@@ -48,4 +48,7 @@
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CamraClient.Tests" />
+  </ItemGroup>
 </Project>
