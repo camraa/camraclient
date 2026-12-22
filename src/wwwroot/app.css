@@ -588,7 +588,7 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .q-title{font-weight:600;font-size:14.5px;overflow-wrap:anywhere;margin-bottom:2px}
 .q-hint{font-size:12px;color:var(--muted);margin-top:-4px}
 .q-opt{display:flex;align-items:flex-start;gap:10px;text-align:left;padding:9px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--surface2);transition:border-color .15s,background .15s}
-.q-opt:hover:not(:disabled){border-color:var(--muted)}
+.q-opt:hover:not(:disabled,[aria-checked=true]){border-color:var(--muted)}
 .q-opt:focus-visible,.question input:focus-visible,.tk-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .q-opt[aria-checked=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface2))}
 .q-opt span{min-width:0;overflow-wrap:anywhere}
