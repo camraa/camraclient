@@ -67,7 +67,9 @@ class Api {
     /** Token balance, or null when the API does not give one. */
     async balance() {
         const j = await (await this.request('/account', { signal: AbortSignal.timeout(20000) })).json();
-        return typeof j.balance === 'number' ? j.balance : null;
+        // { remaining_tokens, "…Tokens": { remaining } }: the object is the balance Camra's models use, remaining_tokens the old Regular one
+        const own = Object.entries(j).find(([k, v]) => /tokens$/i.test(k) && typeof v?.remaining === 'number');
+        return own ? own[1].remaining : [j.remaining_tokens, j.balance].find((v) => typeof v === 'number') ?? null;
     }
 
     /**

@@ -511,6 +511,8 @@ public sealed class Agent(Bridge bridge)
         };
         ApiClient.CapOutput(payload);
         var r = await ApiClient.StreamChat(payload, _ => { }, _ => { }, ct);
+        s.PromptTokens += r.PromptTokens;            // the summary is paid for too: part of the conversation's cost
+        s.CompletionTokens += r.CompletionTokens;
         return r.Content.Trim();
     }
 

@@ -23,7 +23,7 @@ exports.run = async () => {
         if (req.url === '/api/app/link/poll') return send(200, { status: 'approved', api_key: 'sk-test', user: { name: 'demo' } });
         if (req.headers.authorization !== 'Bearer sk-test') return send(401, { error: { message: 'bad key' } });
         if (req.url === '/v1/models') return send(200, { data: [{ id: 'camra-gpt' }, { id: 'camra-arion' }, { id: 'camra-beast' }] });
-        if (req.url === '/v1/account') return send(200, { balance: 1234567 });
+        if (req.url === '/v1/account') return send(200, { name: 'x', remaining_tokens: 0, camraTokens: { remaining: 1234567 } });
         seen.push(JSON.parse(raw));
         const next = script.shift();
         if (!next) return send(500, { error: { message: 'no answer planned' } });
