@@ -25,7 +25,7 @@ public static class Features
             lock (s) msgs = s.Messages.Where(m => m != null).Select(m => m!).ToArray();
             foreach (var m in msgs)
             {
-                if (m["role"]?.ToString() != "assistant" || m["usage"] is not JsonObject u) continue;
+                if (m["role"]?.ToString() is not ("assistant" or "tool") || m["usage"] is not JsonObject u) continue;
                 var ts = m["ts"]?.GetValue<long>() ?? s.UpdatedAt;
                 var day = DateTimeOffset.FromUnixTimeMilliseconds(ts).LocalDateTime.ToString("yyyy-MM-dd");
                 var model = m["model"]?.ToString() ?? s.Model;

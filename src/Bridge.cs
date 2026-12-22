@@ -231,6 +231,25 @@ public sealed class Bridge
 
             case "mcp.status": return Mcp.Instance.Status();
             case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();
+            case "mcp.login":
+                _mcpLogin?.Cancel();
+                _mcpLogin = new CancellationTokenSource();
+                await Mcp.Instance.Login(S(p, "name"), OpenUrl, _mcpLogin.Token);
+                return Mcp.Instance.Status();
+            case "mcp.login.cancel": _mcpLogin?.Cancel(); return true;
+            case "mcp.logout":
+            {
+                var srv = store.Settings.McpServers.FirstOrDefault(m => m.Name == S(p, "name"));
+                if (srv is { Url.Length: > 0 }) McpAuth.Forget(srv.Url, p["all"]?.GetValue<bool>() == true);
+                await Mcp.Instance.Restart(S(p, "name"));
+                return Mcp.Instance.Status();
+            }
+            case "mcp.client": // client id created by the user at the service (Google…): kept encrypted, never in mcp.json
+            {
+                var srv = store.Settings.McpServers.FirstOrDefault(m => m.Name == S(p, "name") && m.Url != "") ?? throw new Exception("Serveur MCP introuvable.");
+                McpAuth.SetClient(srv, S(p, "clientId"), S(p, "clientSecret"));
+                return true;
+            }
             case "mcp.config": McpConfig.Ensure(); McpConfig.Sync(); return McpConfig.Info();
             case "mcp.config.reload":
                 McpConfig.Ensure();
@@ -439,6 +458,23 @@ public sealed class Bridge
             case "skills.call":
                 return await SiteClient.Skills(S(p, "path"), p["body"] as JsonObject is { } b ? (JsonObject)b.DeepClone() : null, CancellationToken.None);
 
+            case "memory.call":
+            {
+                var r = await SiteClient.Memory(S(p, "path"), p["body"] as JsonObject is { } mb ? (JsonObject)mb.DeepClone() : null, CancellationToken.None);
+                if (p["body"] != null) AccountAi.Invalidate();
+                return r;
+            }
+            case "skills.builtin": // the app's own skills live in the page (translated): the agent needs them to pick one by itself
+                AccountAi.SetBuiltin((p["items"] as JsonArray ?? new JsonArray()).Deserialize<List<Skill>>(Store.Json) ?? new());
+                return true;
+            case "doc.extract":
+            {
+                var b64 = S(p, "data");
+                var bytes = Convert.FromBase64String(b64[(b64.IndexOf(',') + 1)..]);
+                var (text, cut) = await Task.Run(() => DocText.Attach(S(p, "name"), bytes));
+                return new JsonObject { ["text"] = text, ["truncated"] = cut };
+            }
+
             case "share.create":
             {
                 var s = Sess(p);
@@ -572,6 +608,7 @@ public sealed class Bridge
                 _agent.Stop(S(p, "id"));
                 store.DeleteSession(S(p, "id"));
                 _sync.MarkDeleted(S(p, "id"));
+                Background.StopSession(S(p, "id"));
                 return true;
 
             case "session.rewindInfo":
@@ -614,7 +651,7 @@ public sealed class Bridge
             case "chat.stop": _agent.Stop(S(p, "id")); return true;
 
             case "tool.approve":
-                _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"));
+                _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"), S(p, "rule"));
                 return true;
 
             case "shell.run":
@@ -659,8 +696,13 @@ public sealed class Bridge
                     }
                     else
                     {
-                        if (info.Length > 1_000_000) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = "Fichier trop gros (> 1 Mo)" }); continue; }
-                        arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["text"] = await File.ReadAllTextAsync(f) });
+                        if (info.Length > (DocText.IsDoc(f) ? DocText.MaxFile : 1_000_000)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = DocText.IsDoc(f) ? "Fichier trop gros (30 Mo max)." : "Fichier trop gros (> 1 Mo)" }); continue; }
+                        try
+                        {
+                            var (text, cut) = await Task.Run(() => DocText.Attach(f, DocText.IsDoc(f) ? DocText.ReadShared(f) : File.ReadAllBytes(f)));
+                            arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["text"] = text, ["truncated"] = cut });
+                        }
+                        catch (Exception ex) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = ex.Message }); }
                     }
                 }
                 return arr;
@@ -700,6 +742,13 @@ public sealed class Bridge
     }
 
     CancellationTokenSource? _linkCts;
+    CancellationTokenSource? _mcpLogin;
+
+    static void OpenUrl(string url)
+    {
+        if (url.StartsWith("https://") || url.StartsWith("http://127.0.0.1") || url.StartsWith("http://localhost"))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+    }
 
     async Task PollLink(string code, int interval, CancellationToken ct)
     {

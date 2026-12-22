@@ -763,32 +763,57 @@ function skillDialog(skill) {
 }
 function mcpDialog(cfg) {
   return new Promise(res => {
+    let remote = !!(cfg && cfg.url);
+    const pairs = (o, sep) => Object.entries(o || {}).map(([k, v]) => k + sep + v).join("\n");
+    const unpair = (text, sep) => { const o = {}; text.split(/\r?\n/).forEach(l => { const i = l.indexOf(sep); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }); return o; };
     const name = h("input", { type: "text", value: cfg ? cfg.name : "", placeholder: "ex. github" });
     const cmd = h("input", { type: "text", value: cfg ? cfg.command : "", placeholder: "ex. npx" });
     const args = h("input", { type: "text", value: cfg ? (cfg.args || []).map(a => /\s/.test(a) ? JSON.stringify(a) : a).join(" ") : "", placeholder: "ex. -y @modelcontextprotocol/server-filesystem C:\\Projets" });
     const env = h("textarea", { placeholder: "CLE=valeur (une par ligne)" });
-    env.value = cfg ? Object.entries(cfg.env || {}).map(([k, v]) => `${k}=${v}`).join("\n") : "";
+    env.value = cfg ? pairs(cfg.env, "=") : "";
+    const url = h("input", { type: "text", value: cfg ? cfg.url || "" : "", placeholder: "https://mcp.exemple.com/mcp" });
+    const headers = h("textarea", { placeholder: "Authorization: Bearer … (une par ligne)" });
+    headers.value = cfg ? pairs(cfg.headers, ": ") : "";
     let done = false;
     const finish = v => { if (done) return; done = true; close(); res(v); };
     const parseArgs = s => (s.match(/"([^"]*)"|\S+/g) || []).map(x => x.startsWith('"') ? x.slice(1, -1) : x);
     const ok = () => {
       const n = name.value.trim();
       if (!/^[a-z0-9_-]{1,40}$/i.test(n)) return toast("Nom invalide : lettres, chiffres, - et _ uniquement.", "err");
+      const base = { name: n, command: "", args: [], env: {}, url: "", headers: {}, scope: cfg ? cfg.scope || "" : "", enabled: cfg ? cfg.enabled : true };
+      if (remote) {
+        const u = url.value.trim();
+        if (!/^https:\/\/[^\s/]+/i.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u)) return toast("Adresse invalide : elle doit commencer par https://", "err");
+        return finish({ ...base, url: u, headers: unpair(headers.value, ":") });
+      }
       if (!cmd.value.trim()) return toast("La commande est obligatoire.", "err");
-      const e = {};
-      env.value.split(/\r?\n/).forEach(l => { const i = l.indexOf("="); if (i > 0) e[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
-      finish({ name: n, command: cmd.value.trim(), args: parseArgs(args.value), env: e, enabled: cfg ? cfg.enabled : true });
+      finish({ ...base, command: cmd.value.trim(), args: parseArgs(args.value), env: unpair(env.value, "="), scope: "" });
     };
+    const field = (l, c) => h("div", { class: "field" }, h("label", {}, l), c);
+    const local = h("div", {}, h("p", {}, "Un programme lancé sur ce PC. Ses outils deviennent disponibles pour l'agent, avec demande d'autorisation à chaque appel."),
+      field("Commande", cmd), field("Arguments", args), field("Variables d'environnement", env));
+    const web = h("div", {}, h("p", {}, "Un service en ligne. S'il demande un compte, tu te connectes ensuite dans ton navigateur avec « Se connecter »."),
+      field("Adresse", url), field("En-têtes (facultatif)", headers));
+    const tabs = [["Sur ce PC", false], ["En ligne", true]].map(([l, r]) => h("button", { class: "btn sm", onclick: () => { remote = r; show(); } }, l));
+    const show = () => { local.classList.toggle("hidden", remote); web.classList.toggle("hidden", !remote); tabs.forEach((b, i) => b.classList.toggle("primary", !!i === remote)); };
     const dlg = h("div", { class: "dialog", style: "width:min(620px,92vw)" }, h("h3", {}, cfg ? "Modifier le serveur MCP" : "Ajouter un serveur MCP"),
-      h("p", {}, "Serveur MCP local (stdio). Ses outils deviennent disponibles pour l'agent, avec demande d'autorisation à chaque appel."),
-      h("div", { class: "field" }, h("label", {}, "Nom"), name),
-      h("div", { class: "field" }, h("label", {}, "Commande"), cmd),
-      h("div", { class: "field" }, h("label", {}, "Arguments"), args),
-      h("div", { class: "field" }, h("label", {}, "Variables d'environnement"), env),
+      h("div", { class: "x-bar" }, ...tabs), field("Nom", name), local, web,
       h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => finish(null) }, "Annuler"), h("button", { class: "btn primary", onclick: ok }, "Enregistrer")));
+    show();
     const close = modal(dlg, () => finish(null));
     setTimeout(() => name.focus(), 10);
   });
+}
+/* sign-in to a remote server: the browser opens, the answer comes back to the app (McpAuth.cs) */
+let mcpSigning = "";
+async function mcpLogin(name) {
+  mcpSigning = name;
+  renderExtOrSettings();
+  toast("Continue dans ton navigateur…");
+  try { S.mcp = await rpc("mcp.login", { name }) || S.mcp; if ((S.mcp.find(x => x.name === name) || {}).status === "ready") toast(I18N.f("{X} est connecté.", name), "ok"); }
+  catch (e) { if (mcpSigning === name) toast(I18N.t(e.message), "err"); }
+  if (mcpSigning === name) mcpSigning = "";
+  renderExtOrSettings();
 }
 async function refreshMcp() { try { S.mcp = await rpc("mcp.status") || []; } catch { S.mcp = []; } }
 on("mcp.status", st => { S.mcp = st || []; if (S.view === "extensions" && extTab === "mcp") renderExtensions(); if (S.view === "settings" && setPage === "extensions") renderSettings(); });
@@ -798,18 +823,22 @@ function mcpCards(container) {
   if (!servers.length) container.append(h("div", { class: "skill-card" }, h("p", { style: "margin:0" }, "Aucun serveur MCP. Ajoute-en un pour donner de nouveaux outils à l'agent (GitHub, base de données, navigateur…).")));
   servers.forEach((cfg, i) => {
     const st = S.mcp.find(x => x.name === cfg.name) || { status: "stopped", tools: [] };
-    const status = !cfg.enabled ? "désactivé" : { ready: "prêt", starting: "démarrage…", error: "erreur", stopped: "arrêté (démarre au prochain message en mode Agent)" }[st.status] || st.status;
+    const status = !cfg.enabled ? "désactivé" : { ready: "prêt", starting: "démarrage…", error: "erreur", auth: "connexion nécessaire", stopped: "arrêté (démarre au prochain message en mode Agent)" }[st.status] || st.status;
     container.append(h("div", { class: "skill-card" },
       h("div", { class: "top" }, h("b", {}, cfg.name), h("span", { class: "mcp-status " + (cfg.enabled ? st.status : "") }, h("i"), status), h("span", { class: "spacer" }),
         sw(cfg.enabled, async v => { servers[i].enabled = v; await saveSettings({ mcpServers: servers }); await rpc("mcp.restart", { name: cfg.name }).catch(() => {}); refreshMcp().then(renderExtOrSettings); })),
-      h("p", {}, h("code", {}, [cfg.command, ...(cfg.args || [])].join(" "))),
+      h("p", {}, h("code", {}, cfg.url || [cfg.command, ...(cfg.args || [])].join(" "))),
       st.tools && st.tools.length ? h("p", {}, `${st.tools.length} outil(s) : ${st.tools.join(", ")}`) : null,
       st.error ? h("p", { style: "color:var(--err)" }, st.error) : null,
       h("div", { class: "acts" },
+        cfg.url && cfg.enabled && mcpSigning === cfg.name ? h("button", { class: "btn sm", onclick: () => { mcpSigning = ""; rpc("mcp.login.cancel").catch(() => {}); renderExtOrSettings(); } }, "Annuler la connexion")
+          : cfg.url && cfg.enabled && st.status === "auth" ? h("button", { class: "btn sm primary", onclick: () => mcpLogin(cfg.name) }, "Se connecter") : null,
+        cfg.url && st.signedIn ? h("button", { class: "btn sm", onclick: async () => { S.mcp = await rpc("mcp.logout", { name: cfg.name }).catch(e => (toast(e.message, "err"), S.mcp)); renderExtOrSettings(); } }, "Se déconnecter") : null,
+        cfg.url && !st.signedIn ? h("button", { class: "btn sm", onclick: () => mcpClientDialog(cfg.name) }, "Identifiant client") : null,
         h("button", { class: "btn sm", onclick: async () => { toast("Redémarrage de " + cfg.name + "…"); S.mcp = await rpc("mcp.restart", { name: cfg.name }).catch(e => (toast(e.message, "err"), S.mcp)); renderExtOrSettings(); } }, "Redémarrer"),
         h("button", { class: "btn sm", onclick: async () => { const v = await mcpDialog(cfg); if (v) { servers[i] = v; await saveSettings({ mcpServers: servers }); await rpc("mcp.restart", { name: v.name }).catch(() => {}); refreshMcp().then(renderExtOrSettings); } } }, "Modifier"),
         st.stderr ? h("button", { class: "btn sm", onclick: () => modal(h("div", { class: "dialog", style: "width:min(760px,94vw)" }, h("h3", {}, "Journal de " + cfg.name), h("pre", { style: "max-height:50vh;overflow:auto;font:12px var(--mono);white-space:pre-wrap" }, st.stderr))) }, "Journal") : null,
-        h("button", { class: "btn sm danger", onclick: async () => { if (await confirmDialog("Supprimer ce serveur ?", cfg.name, "Supprimer")) { servers.splice(i, 1); await saveSettings({ mcpServers: servers }); await rpc("mcp.restart", { name: cfg.name }).catch(() => {}); refreshMcp().then(renderExtOrSettings); } } }, "Supprimer"))));
+        h("button", { class: "btn sm danger", onclick: async () => { if (await confirmDialog("Supprimer ce serveur ?", cfg.name, "Supprimer")) { if (cfg.url) await rpc("mcp.logout", { name: cfg.name, all: true }).catch(() => {}); servers.splice(i, 1); await saveSettings({ mcpServers: servers }); await rpc("mcp.restart", { name: cfg.name }).catch(() => {}); refreshMcp().then(renderExtOrSettings); } } }, "Supprimer"))));
   });
   container.append(h("button", { class: "btn primary", onclick: async () => {
     const v = await mcpDialog(null);
@@ -853,11 +882,18 @@ function renderExtensions() {
     inner.append(h("h2", {}, "Outils de l'agent"), h("p", { class: "sub" }, "Ce que l'agent peut faire en mode Agent. Les actions qui modifient ton PC demandent ton autorisation (sauf si « Accepter automatiquement » est activé)."));
     const tools = [
       ["list_dir", "Lister un dossier", "Lecture seule", "ls"], ["read_file", "Lire un fichier", "Lecture seule", "rd"], ["search", "Chercher dans le projet", "Lecture seule", "/"],
+      ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
     for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
     for (const m of S.mcp) for (const t of m.tools || []) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, "⚡"), h("div", {}, h("b", {}, t), h("span", {}, `MCP ${m.name} · demande l'autorisation`))));
     inner.append(card);
+    const rules = S.settings.commandRules || [];
+    inner.append(h("h2", { style: "margin-top:26px" }, "Commandes toujours autorisées"), h("p", { class: "sub" }, "Ajoutées avec « Toujours autoriser » quand l'agent demande à lancer une commande. Elles ne valent que dans leur dossier, et jamais pour une demande venue de camra.fr."));
+    if (!rules.length) inner.append(h("p", { class: "muted" }, "Aucune pour l'instant."));
+    else inner.append(h("div", { class: "card", style: "padding:0 14px" }, ...rules.map((r, i) => h("div", { class: "tool-row" }, h("span", { class: "ic" }, ">_"),
+      h("div", { style: "flex:1;min-width:0;overflow-wrap:anywhere" }, h("code", {}, r.rule), h("span", {}, r.cwd || S.home || "")),
+      h("button", { class: "btn sm danger", onclick: async () => { await saveSettings({ commandRules: rules.filter((_, j) => j !== i) }); renderExtensions(); } }, "Retirer")))));
   }
   if (extTab === "mcp") {
     inner.append(h("h2", {}, "Serveurs MCP"), h("p", { class: "sub" }, "Model Context Protocol : branche des outils externes à l'agent."));

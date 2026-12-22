@@ -51,6 +51,16 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.15
+
+- **PDF, Word, Excel, PowerPoint** : joints à un message ou lus par l'agent (`read_file`), le texte est extrait sur le PC (`src/DocText.cs`). Un PDF scanné ou protégé par mot de passe est signalé.
+- **Mémoire entre conversations** : l'agent retient et oublie des informations (`remember`, `forget`), les mêmes que dans CAMRA Web. Réglages → Mémoire pour tout voir, corriger, supprimer ou couper.
+- **Skills automatiques** : le modèle reçoit seulement le nom et la description des skills, et charge le bon avec `use_skill` sans qu'on tape `$nom`.
+- **Sous-agents** (`run_subagent`) : l'agent confie des recherches à des sous-agents en lecture seule (4 en même temps au plus) et ne garde que leur résumé.
+- **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive. Gmail et Drive demandent un identifiant client Google créé par l'utilisateur.
+- **Commandes en arrière-plan** : `run_command` avec `background`, puis `command_output` et `stop_command`. Elles s'arrêtent avec l'app.
+- **« Toujours autoriser » par commande** (par exemple `npm run *`), limité au dossier du projet et retirable dans Extensions → Outils.
+
 ### Nouveautés v0.14
 
 - **Pilotage du PC depuis le téléphone, plus complet** (camra.fr/app/, installable sur l'écran d'accueil) : fichiers du dossier de pilotage, modifications de l'agent et annulation, git (diff, commit, branches), processus, tâches programmées, mise à jour de l'app, photos jointes aux messages, choix du mode et de l'effort. Tout reste limité au dossier de pilotage.

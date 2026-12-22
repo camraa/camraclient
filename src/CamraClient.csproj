@@ -10,7 +10,7 @@
     <RootNamespace>CamraClient</RootNamespace>
     <Product>CAMRA Client</Product>
     <Company>CAMRA</Company>
-    <Version>0.14.1</Version>
+    <Version>0.15.0</Version>
     <ApplicationIcon>camra.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- Single exe -->
@@ -28,6 +28,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3485.44" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
+    <!-- Text of the PDF files attached or read by the agent (DocText.cs), Apache 2.0, fully managed -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <!-- Offline dictation (whisper.cpp). The runtime package only supplies the win-x64 CPU DLLs, embedded below and
          extracted on first use by LocalWhisper.cs (Whisper.net's loader cannot find them inside a single-file exe). -->
     <PackageReference Include="Whisper.net" Version="1.9.1" />
