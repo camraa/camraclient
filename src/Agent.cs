@@ -85,6 +85,15 @@ public sealed class Agent(Bridge bridge)
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
     }
 
+    // shown by wwwroot/artifacts.js; CAMRA Web has the same text (camra-api, web-routes.js)
+    internal const string ArtifactPrompt =
+        "Artifacts : quand l'utilisateur veut quelque chose à voir ou à utiliser (page, mini-app, jeu, visualisation, schéma, dessin), écris-le en entier dans un seul bloc, qui s'affiche et fonctionne à côté du chat :\n" +
+        "```artifact type=html id=nom-court title=\"Titre lisible\"\n" +
+        "<!doctype html>…\n" +
+        "```\n" +
+        "type=svg pour un dessin. Page autonome : CSS et JavaScript dans le fichier, aucune bibliothèque, police, image ni requête externe (le réseau est bloqué), pas de alert/confirm/prompt, rien n'est gardé après fermeture, lisible sur téléphone.\n" +
+        "Pour modifier un artifact, renvoie le bloc complet avec le même id. Pas d'artifact pour un extrait de code, une commande ou un script sans rendu visuel. Autour du bloc, une ou deux phrases suffisent.\n";
+
     string SystemPrompt(Session s)
     {
         var st = Store.Instance.Settings;
@@ -119,6 +128,8 @@ public sealed class Agent(Bridge bridge)
             sb.Append($"\nTu travailles dans une copie de travail git isolée (branche {s.WorktreeBranch}). D'autres agents travaillent en parallèle sur la même tâche ; l'utilisateur gardera la meilleure version.\n");
         if (!string.IsNullOrWhiteSpace(st.CustomInstructions))
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
+        sb.Append('\n').Append(ArtifactPrompt);
+        if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
         sb.Append(AccountAi.Prompt());
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');

@@ -296,6 +296,20 @@ public sealed class Bridge
                 return path;
             }
 
+            case "artifact.save":
+            {
+                var file = Artifacts.FileName(S(p, "name"));
+                var ext = Path.GetExtension(file);
+                var path = await OnUi(() =>
+                {
+                    using var d = new SaveFileDialog { FileName = file, DefaultExt = ext, Filter = (ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html") };
+                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
+                });
+                if (path == null) return false;
+                await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
+                return path;
+            }
+
             case "window.zoom":
             {
                 var z = p["zoom"]?.GetValue<double>() ?? 1.0;

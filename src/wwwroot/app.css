@@ -580,3 +580,42 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .tool-row code{margin-right:10px}
 .mem-add{display:flex;gap:8px;margin:14px 0}
 .approval .btns code{overflow-wrap:anywhere}
+
+/* artifacts (artifacts.js): the card in the chat, and the Artifact tab of the right panel */
+:root{--art-bg:transparent;--art-text:var(--text);--art-muted:var(--muted);--art-line:var(--line2);--art-fill:var(--surface2);--art-accent:var(--accent);--art-err:var(--err)}
+.art { flex-direction: column; min-width: 0; min-height: 0; background: var(--art-bg); color: var(--art-text); }
+.art-card { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 460px; margin: 10px 0; padding: 12px 14px; border: 1px solid var(--art-line); border-radius: 12px; background: var(--art-fill); color: var(--art-text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s; }
+.art-card:hover, .art-card:focus-visible { border-color: var(--art-accent); }
+.art-card:disabled { cursor: default; border-color: var(--art-line); }
+.art-card svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--art-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.art-busy svg { animation: art-pulse 1.2s ease-in-out infinite; }
+@keyframes art-pulse { 50% { opacity: .3; } }
+.art-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.art-card-main strong { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-card-sub { font-size: 12.5px; color: var(--art-muted); }
+.art-card-go { flex: none; font-size: 13px; font-weight: 600; color: var(--art-accent); }
+.art-head, .art-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0 14px; }
+.art-bar { padding: 4px 10px 8px; border-bottom: 1px solid var(--art-line); }
+.art-title { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-pick { height: 30px; padding: 0 6px; border: 1px solid var(--art-line); border-radius: 8px; background: var(--art-fill); color: var(--art-text); font: inherit; font-size: 13px; }
+.art-pick option { background: var(--art-bg); }
+.art-tabs { flex: 1; display: flex; gap: 2px; }
+.art-tab { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--art-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.art-tab[aria-pressed="true"] { background: var(--art-fill); color: var(--art-text); font-weight: 600; }
+.art-btn { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--art-text); cursor: pointer; }
+.art-btn:hover { background: var(--art-fill); }
+.art-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.art-err { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--art-line); font-size: 13px; }
+.art-err span { flex: 1; min-width: 0; max-height: 60px; overflow: auto; overflow-wrap: anywhere; color: var(--art-err); }
+.art-fix { flex: none; padding: 6px 10px; border: 1px solid var(--art-line); border-radius: 8px; background: var(--art-fill); color: var(--art-text); font: inherit; font-size: 13px; cursor: pointer; }
+.art-body { flex: 1; min-height: 0; display: flex; }
+.art-frame { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
+.art-code { flex: 1; min-width: 0; margin: 0; padding: 14px; overflow: auto; font: 12.5px/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.art-note { margin: auto; padding: 24px; max-width: 380px; text-align: center; color: var(--art-muted); }
+.art[hidden], .art-err[hidden], .art-pick[hidden], .art-btn[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .art-busy svg { animation: none; } }
+.art-pick option{background:var(--surface2)}
+#rp-art{flex:1;display:flex;padding:0}
+#rp-art[hidden]{display:none}
+#rp-art .art-head .art-btn{display:none} /* the panel has its own close button */
+body.resizing #rp-art iframe{pointer-events:none}

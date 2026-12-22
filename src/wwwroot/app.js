@@ -720,6 +720,16 @@ function msgText(c) {
   return "";
 }
 
+/* the text of an answer; an artifact in it becomes a card that opens it in the right panel (artifacts.js) */
+function mdBody(body, text, writing) {
+  if (!CAMRA_ARTIFACTS.has(text)) { body.innerHTML = MD.render(text); return body; }
+  body.innerHTML = "";
+  for (const p of CAMRA_ARTIFACTS.parse(text)) {
+    if (p.art) body.append(CAMRA_ARTIFACTS.card(p.art, writing));
+    else body.insertAdjacentHTML("beforeend", MD.render(p.text));
+  }
+  return body;
+}
 function appendMessage(m, index, animate = true) {
   const tl = $("#timeline");
   let el;
@@ -749,7 +759,7 @@ function appendMessage(m, index, animate = true) {
     } else {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
-      if (m.content) el.append(h("div", { class: "body md", html: MD.render(m.content) }));
+      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
       for (const tc of m.tool_calls || []) {
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
@@ -819,7 +829,7 @@ function renderLive() {
   if (!live || !S.live) return;
   S.live.raf = 0;
   const body = live.querySelector(".body");
-  body.innerHTML = MD.render(S.live.text);
+  mdBody(body, S.live.text, true);
   body.classList.toggle("caret", !!S.live.text);
   live.querySelector(".typing").classList.toggle("hidden", !!S.live.text);
   if (S.live.reasoning) {

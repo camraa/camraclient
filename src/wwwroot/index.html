@@ -118,8 +118,9 @@
   </main>
   <aside id="rightpanel" class="hidden">
     <div class="rp-resize" id="rp-resize"></div>
-    <div class="rp-head"><div class="rp-tabs" id="rp-tabs"><button data-tab="changes" class="active">Modifications</button><button data-tab="git">Git</button><button data-tab="preview">Aperçu</button></div><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
+    <div class="rp-head"><div class="rp-tabs" id="rp-tabs"><button data-tab="changes" class="active">Modifications</button><button data-tab="git">Git</button><button data-tab="preview">Aperçu</button><button data-tab="artifact" class="hidden">Artifact</button></div><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
     <div class="rp-body" id="rp-body"></div>
+    <div class="art" id="rp-art" hidden></div>
   </aside>
 </div>
 
@@ -175,6 +176,7 @@
 <div id="toasts"></div>
 
 <script src="md.js"></script>
+<script src="artifacts.js"></script>
 <script src="models.js"></script>
 <script src="i18n.js"></script>
 <script src="i18n-more.js"></script>
@@ -188,5 +190,6 @@
 <script src="app8.js"></script>
 <script src="app9.js"></script>
 <script src="app10.js"></script>
+<script src="app12.js"></script>
 </body>
 </html>

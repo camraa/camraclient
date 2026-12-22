@@ -224,6 +224,13 @@ public sealed class MainForm : Form
                 OpenExternal(a.Uri);
             }
         };
+        // The frame of the artifacts runs code written by the model. Its page allows no network request; going to another
+        // address would be the one way left to send something out or show another site, so that is refused too.
+        core.FrameCreated += (_, a) =>
+        {
+            if (a.Frame.Name != "camra-artifact") return;
+            a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
+        };
         core.PermissionRequested += (_, a) =>
         {
             // microphone for dictation, clipboard for paste; only for the app's own pages
