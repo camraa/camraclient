@@ -1258,6 +1258,9 @@ const Mock = {
       case "doc.extract": return { text: "Texte de " + p.name, truncated: false };
       case "skills.call": return MockSkills.call(p.path, p.body);
       case "site.open": return true;
+      case "share.list": return { shares: Object.values(this.shares || {}).filter(x => x.source === p.id) };
+      case "share.create": { const ref = p.artifact?.id || "", id = p.id + "-" + (ref || "conversation"), url = "https://camra.fr/s/?id=" + id; this.sharedLast = p; this.shares = { ...this.shares, [id]: { id, url, ref, source: p.id, kind: ref ? "artifact" : "conversation", views: 0, created_at: new Date().toISOString() } }; return { id, url }; }
+      case "share.delete": delete this.shares[p.id]; return { success: true };
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
       case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, remote: !!c.url, signedIn: !!(this.signed || {})[c.name], status: !c.enabled ? "stopped" : c.url && !(this.signed || {})[c.name] ? "auth" : "ready", error: "", tools: c.enabled && !(c.url && !(this.signed || {})[c.name]) ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
