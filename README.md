@@ -118,6 +118,16 @@ npm run package         # camra-vscode.vsix
 
 Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
 
+## Relecture des pull requests sur GitHub
+
+Le dossier [`review/`](review/) est une action GitHub : le client l'ajoute à son dépôt avec sa clé CAMRA en secret, et Camra commente ses pull requests ([mode d'emploi](review/README.md)). JavaScript sans dépendance, l'appel au modèle est celui de l'extension (`vscode/lib/api.js`). Tests : `node --test review/test/review.test.js`.
+
+Les clients utilisent le tag `review-v1` : **rien n'est en ligne tant qu'il n'existe pas**. Le créer, ou le déplacer après une correction (il ne déclenche pas de release de l'app) :
+
+```
+git tag -f review-v1 origin/main && git push -f origin review-v1
+```
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -175,4 +185,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
 | `vscode/` | Extension VS Code |
+| `review/` | Action GitHub : relecture des pull requests |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |
