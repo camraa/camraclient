@@ -315,7 +315,7 @@ const I18N = (() => {
   const attrOrig = new WeakMap();    // element -> {attr: original}
   /* Free text (conversation content, titles typed by the user, paths…) is never translated,
      except default titles written by the app itself. */
-  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-err span,.mention-item,.act,.approval pre,.dict-test";
+  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-err span,.mention-item,.act,.approval pre,.raw,.dict-test";
   const SAFE = new Set(["Nouvelle conversation", "Tâche programmée"]);
 
   function tr(s) {

@@ -761,6 +761,7 @@ function appendMessage(m, index, animate = true) {
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
       if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
       for (const tc of m.tool_calls || []) {
+        if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
         const d = h("details", { class: "tool run" },
@@ -769,6 +770,7 @@ function appendMessage(m, index, animate = true) {
         S.toolEls.set(tc.id, d);
         el.append(d);
       }
+      if (!el.children.length) return;
       if (m.content && !(m.tool_calls || []).length) {
         el.append(h("div", { class: "meta" },
           h("span", {}, Models.pretty(m.model || "")),
@@ -794,7 +796,7 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
@@ -921,8 +923,7 @@ on("tool.progress", d => {
   const el = S.toolEls && S.toolEls.get(d.callId);
   if (el && el.classList.contains("run")) el.querySelector(".ts").textContent = `${I18N.t(toolLabel(d.name))} : ${d.text || ""}`;
 });
-on("tool.approval", d => {
-  if (!S.cur || d.sessionId !== S.cur.id) { toast("Une conversation attend ton autorisation."); return; }
+function approvalCard(d) {
   const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
   const always = d.name === "run_command"
@@ -937,6 +938,11 @@ on("tool.approval", d => {
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
       h("button", { class: "btn danger", onclick: () => decide("deny") }, "Refuser")));
+  return card;
+}
+on("tool.approval", d => {
+  if (!S.cur || d.sessionId !== S.cur.id) { toast("Une conversation attend ton autorisation."); return; }
+  const card = approvalCard(d);
   const live = $("#live");
   live ? $("#timeline").insertBefore(card, live) : $("#timeline").append(card);
   scrollBottom(true);

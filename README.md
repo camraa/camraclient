@@ -55,6 +55,12 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
 
+### Nouveautés v0.16
+
+- **Questions à choix** (`ask_user`, modes Agent et Plan) : quand un choix te revient, l'agent pose une à quatre questions avec des options, et attend. Tu peux aussi écrire ta propre réponse, ou passer. Répondre depuis camra.fr/app/ marche pour un message envoyé de là-bas. Une tâche programmée qui agit seule ne pose pas de question.
+- **Liste de tâches** (`update_tasks`, mode Agent) : pour un travail en plusieurs étapes, l'avancement s'affiche au-dessus du champ de saisie. C'est toujours la liste du dernier appel dans la conversation (`src/Ask.cs`), sans stockage à part.
+- Une demande d'autorisation arrivée pendant que tu regardais une autre conversation réapparaît quand tu ouvres la sienne.
+
 ### Nouveautés v0.15
 
 - **PDF, Word, Excel, PowerPoint** : joints à un message ou lus par l'agent (`read_file`), le texte est extrait sur le PC (`src/DocText.cs`). Un PDF scanné ou protégé par mot de passe est signalé.

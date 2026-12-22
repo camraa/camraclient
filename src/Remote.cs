@@ -17,7 +17,7 @@ namespace CamraClient;
 public sealed class RemoteService
 {
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
-    static readonly HashSet<string> Forward = new() { "turn.start", "turn.end", "msg.delta", "msg.reasoning", "msg.append", "tool.approval", "tool.running", "notice", "session.updated" };
+    static readonly HashSet<string> Forward = new() { "turn.start", "turn.end", "msg.delta", "msg.reasoning", "msg.append", "tool.approval", "tool.question", "tool.running", "notice", "session.updated" };
     const int MaxField = 4000; // characters of a tool result / file content sent to the web
 
     readonly Bridge _bridge;
@@ -348,6 +348,10 @@ public sealed class RemoteService
                     if (!_agent.IsRemote(session)) return; // only the turns asked from camra.fr can be answered from it
                     var decision = (string?)c["decision"] == "allow" ? "allow" : "deny"; // "always" is only given on this PC
                     _agent.Approve(session, (string?)c["call_id"] ?? "", decision);
+                    break;
+                case "answer":
+                    if (!_agent.IsRemote(session)) return;
+                    _agent.Answer(session, (string?)c["call_id"] ?? "", c["answers"]?.DeepClone() as JsonArray);
                     break;
             }
         }

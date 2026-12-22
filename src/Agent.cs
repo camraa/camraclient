@@ -8,6 +8,7 @@ public sealed class Agent(Bridge bridge)
 {
     readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
     readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _approvals = new();
+    readonly ConcurrentDictionary<string, TaskCompletionSource<JsonArray?>> _questions = new(); // sessionId:callId -> answers (Ask.cs)
     readonly ConcurrentDictionary<string, bool> _alwaysAllow = new(); // sessionId:tool (commands have their own rules: Permissions.cs)
     readonly ConcurrentDictionary<string, string> _rules = new();     // sessionId:callId -> rule chosen with "always"
     readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
@@ -31,6 +32,28 @@ public sealed class Agent(Bridge bridge)
     {
         if (rule != "") _rules[sessionId + ":" + callId] = rule;
         if (_approvals.TryRemove(sessionId + ":" + callId, out var tcs)) tcs.TrySetResult(decision);
+    }
+
+    /// <param name="answers">[{choices, text}], one per question; null = skipped.</param>
+    public void Answer(string sessionId, string callId, JsonArray? answers)
+    {
+        if (_questions.TryRemove(sessionId + ":" + callId, out var tcs)) tcs.TrySetResult(answers);
+    }
+
+    /// <summary>Shows the questions (here, and on camra.fr/app/ if the turn came from it) and waits for the answers.</summary>
+    async Task<(string Text, JsonArray? Asked)> AskUser(Session s, string callId, JsonNode args, CancellationToken ct)
+    {
+        var questions = Ask.Questions(args);
+        if (questions.Count == 0) return ("Erreur : aucune question lisible dans « questions ».", null);
+        var tcs = new TaskCompletionSource<JsonArray?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _questions[s.Id + ":" + callId] = tcs;
+        try
+        {
+            bridge.Emit("tool.question", new JsonObject { ["sessionId"] = s.Id, ["callId"] = callId, ["questions"] = questions.DeepClone(), ["remote"] = IsRemote(s.Id) });
+            var (text, asked) = Ask.Answers(questions, await tcs.Task.WaitAsync(ct));
+            return (text, asked);
+        }
+        finally { _questions.TryRemove(s.Id + ":" + callId, out _); }
     }
 
     static void AddMsg(Session s, JsonObject m) { lock (s) s.Messages.Add(m); }
@@ -113,13 +136,14 @@ public sealed class Agent(Bridge bridge)
             sb.Append($"Mode PLAN. Dossier du projet : {(string.IsNullOrEmpty(s.Cwd) ? "(aucun)" : s.Cwd)}.\n");
             sb.Append("Tu peux seulement lire, lister et chercher (aucune modification, aucune commande). Explore ce qu'il faut, ");
             sb.Append("puis rédige un plan d'action numéroté, concret et vérifiable : fichiers à modifier, changements prévus, commandes de vérification, risques. ");
-            sb.Append("Termine par une question si un choix revient à l'utilisateur. N'exécute rien : l'utilisateur validera le plan, puis le fera exécuter en mode Agent.\n");
+            sb.Append("N'exécute rien : l'utilisateur validera le plan, puis le fera exécuter en mode Agent.\n");
         }
         else sb.Append("Mode CHAT : conversation simple, sans accès aux fichiers.\n");
         if (s.Mode is "agent" or "plan" && st.WebTools)
             sb.Append("Tu peux chercher sur le web (web_search) et lire des pages (web_fetch) quand une information récente ou une documentation est utile. Cite les URL utilisées.\n");
         if (s.Mode is "agent" or "plan")
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
+        sb.Append(Ask.Prompt(s));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
         if (s.Mode is "agent" or "plan" && Features.Rules(s.Cwd) is var (rulesPath, rules))
@@ -170,6 +194,7 @@ public sealed class Agent(Bridge bridge)
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
+            Ask.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -240,6 +265,7 @@ public sealed class Agent(Bridge bridge)
                     try { args = JsonNode.Parse(tc.Args.ToString()); } catch { args = null; }
                     string result;
                     SubResult? sub = null;
+                    JsonArray? asked = null;
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
                     else if (subs.TryGetValue(tc.Id, out var running))
@@ -247,6 +273,10 @@ public sealed class Agent(Bridge bridge)
                         sub = await running;
                         result = sub.Text;
                     }
+                    else if (tc.Name == Ask.AskTool && Ask.CanAsk(s))
+                        (result, asked) = await AskUser(s, tc.Id, args, cts.Token);
+                    else if (tc.Name == Ask.TasksTool && Ask.CanList(s))
+                        result = Ask.TasksResult(args);
                     else
                     {
                         var allowed = true;
@@ -292,6 +322,7 @@ public sealed class Agent(Bridge bridge)
                         ["content"] = result,
                         ["ts"] = Now,
                     };
+                    if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
                         s.PromptTokens += sub.Prompt;
