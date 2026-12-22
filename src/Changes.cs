@@ -81,7 +81,7 @@ public static class Changes
         {
             if (!File.Exists(path)) return "";
             var fi = new FileInfo(path);
-            return fi.Length > 400_000 ? "(fichier trop gros pour afficher le diff)" : File.ReadAllText(path);
+            return fi.Length > 400_000 ? "(fichier trop gros pour afficher le diff)" : TextFile.Read(path).Text;
         }
         catch (Exception ex) { return "(" + ex.Message + ")"; }
     }

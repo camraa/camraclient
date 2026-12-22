@@ -128,7 +128,7 @@ public static class Features
                 if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) continue; // a link could show a file from anywhere
                 if (new FileInfo(full).Length > 200_000) { sb.Append($"diff --git a/{f} b/{f}\nnew file (trop gros pour être affiché)\n"); continue; }
                 sb.Append($"diff --git a/{f.Trim()} b/{f.Trim()}\nnew file\n--- /dev/null\n+++ b/{f.Trim()}\n");
-                foreach (var line in File.ReadAllLines(full)) sb.Append('+').Append(line).Append('\n');
+                foreach (var line in TextFile.Lines(TextFile.Read(full).Text)) sb.Append('+').Append(line).Append('\n');
             }
             catch { }
         }
