@@ -250,6 +250,19 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
+    // Projects (instructions, files, conversations), shared with CAMRA Web. See camra-api spaces.js.
+    static readonly System.Text.RegularExpressions.Regex SpacePath = new("^/api/spaces(/delete|/file|/file/delete|/move)?$");
+
+    public static async Task<JsonNode?> Spaces(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!SpacePath.IsMatch(path)) throw new ArgumentException("Chemin de projet invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les projets.");
+        return await Account(path, body, ct, key);
+    }
+    public static Task<JsonNode?> SpaceContext(string sessionId, CancellationToken ct) => Account("/api/spaces/context?conversation=" + Uri.EscapeDataString(sessionId), null, ct, Store.Instance.ApiKey);
+    public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
+
     /// <summary>A request to camra.fr with the account's key: POST with a body, GET (or `method`) without.</summary>
     static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key, HttpMethod? method = null)
     {

@@ -163,7 +163,6 @@ const I18N = (() => {
     "URL de l'API": ["API URL", "URL de la API", "API-URL", "URL da API", "URL dell'API", "API 地址", "URL API"],
     "Adresse du site": ["Website address", "Dirección del sitio", "Website-Adresse", "Endereço do site", "Indirizzo del sito", "网站地址", "Адрес сайта"],
     "État": ["Status", "Estado", "Status", "Status", "Stato", "状态", "Статус"],
-    "+ Ajouter un projet": ["+ Add project", "+ Añadir proyecto", "+ Projekt hinzufügen", "+ Adicionar projeto", "+ Aggiungi progetto", "+ 添加项目", "+ Добавить проект"],
     "Tout rétablir": ["Reset all", "Restablecer todo", "Alle zurücksetzen", "Redefinir tudo", "Ripristina tutto", "全部重置", "Сбросить всё"],
     "Toujours actifs": ["Always active", "Siempre activos", "Immer aktiv", "Sempre ativos", "Sempre attivi", "始终有效", "Всегда активны"],
     "Dans le champ de saisie": ["In the input box", "En el campo de texto", "Im Eingabefeld", "No campo de texto", "Nel campo di testo", "在输入框中", "В поле ввода"],

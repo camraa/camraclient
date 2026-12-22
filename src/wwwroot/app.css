@@ -57,6 +57,8 @@ svg{width:18px;height:18px;flex:none}
 #sidebar{width:280px;flex:none;border-right:1px solid var(--line);background:rgba(15,14,21,.92);backdrop-filter:blur(8px);display:flex;flex-direction:column}
 .side-head{padding:10px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line)}
 .side-head input{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 10px;outline:none}
+.side-head select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 8px;color:var(--text);outline:none;min-width:0}
+.side-head select:focus-visible{border-color:var(--accent)}
 .side-head input:focus{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
 .chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
 #side-list{flex:1;overflow:auto;padding:6px}
@@ -663,3 +665,13 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 #rp-art[hidden]{display:none}
 #rp-art .art-head .art-btn{display:none} /* the panel has its own close button */
 body.resizing #rp-art iframe{pointer-events:none}
+
+/* projects (spaces.js) */
+.sp-head{display:flex;align-items:center;gap:8px;margin:22px 0 8px}
+.sp-head h4{margin:0;flex:1}
+.sp-instr{padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow-y:auto}
+.sp-list{padding:0 14px}
+.sp-link{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-link:hover{color:var(--accent)}
+.sp-badge{font-size:11.5px;color:var(--muted);padding:3px 8px;border-radius:99px;background:var(--surface);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-badge:hover{color:var(--text)}

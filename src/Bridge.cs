@@ -486,6 +486,8 @@ public sealed class Bridge
                 if (p["body"] != null) AccountAi.Invalidate();
                 return r;
             }
+            case "spaces.call":
+                return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
             case "skills.builtin": // the app's own skills live in the page (translated): the agent needs them to pick one by itself
                 AccountAi.SetBuiltin((p["items"] as JsonArray ?? new JsonArray()).Deserialize<List<Skill>>(Store.Json) ?? new());
                 return true;
