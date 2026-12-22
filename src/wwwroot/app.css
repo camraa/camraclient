@@ -347,6 +347,12 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 .diff .ctx{color:var(--dim)}
 .diff .gap{color:var(--dim);background:var(--surface2);text-align:center}
 .chg-actions{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.undo-card{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:4px 0 18px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:13px}
+.undo-text{flex:1 1 200px;min-width:0;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.undo-files{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:12px var(--mono)}
+.undo-text small{flex-basis:100%;color:var(--muted);font-size:12px}
+.undo-card.undone b{color:var(--muted)}
+.undo-list{display:block;margin-top:10px;max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* background activity chips */
 .activity{display:flex;flex-wrap:wrap;gap:6px}

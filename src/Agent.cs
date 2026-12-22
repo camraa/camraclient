@@ -144,6 +144,7 @@ public sealed class Agent(Bridge bridge)
         if (s.Mode is "agent" or "plan")
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
         sb.Append(Ask.Prompt(s));
+        if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
         if (s.Mode is "agent" or "plan" && Features.Rules(s.Cwd) is var (rulesPath, rules))

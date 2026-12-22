@@ -213,7 +213,15 @@ public sealed class Bridge
             }
             case "changes.list": return Changes.List(S(p, "id"));
             case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
-            case "changes.revert": return Changes.RevertFrom(S(p, "id"), S(p, "changeId"));
+            case "changes.undoInfo": return Changes.UndoInfo(S(p, "id"), p["index"]!.GetValue<int>());
+            case "changes.revert": case "changes.undo": case "changes.redo":
+                if (_agent.IsRunning(S(p, "id"))) throw new Exception("Arrête d'abord la réponse en cours.");
+                return method switch
+                {
+                    "changes.revert" => Changes.RevertFrom(S(p, "id"), S(p, "changeId")),
+                    "changes.undo" => Changes.UndoAfter(S(p, "id"), p["index"]!.GetValue<int>()),
+                    _ => Changes.Redo(S(p, "id"), S(p, "undo"), p["force"]?.GetValue<bool>() == true),
+                };
 
             case "rea.status": return Rea.Status();
             case "rea.check": return await Rea.Check();

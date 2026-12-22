@@ -34,6 +34,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Analyse REA** (v0.10, Extensions > MCP) : moteur local de rétro-ingénierie [REA](https://github.com/morluto/rea) branché comme serveur MCP `rea`. « Installer REA » télécharge `rea-agents` 7.1.0 dans `%LOCALAPPDATA%\CamraClient\rea` (avec un Node 24 privé, vérifié par SHA-256, si celui du PC manque ou a moins de 22.23.4 / 24.22.1) et écrit l'entrée `rea` dans mcp.json avec des chemins absolus (pas de npx). Modes : Off, Auto (catalogue réduit `REA_MCP_TOOL_CATALOG_PROFILE=hot-cold`, le modèle charge les outils avec `discover_tools`) et Manuel (catégories cochées, `REA_MCP_TOOL_FAMILIES`). Le client relit la liste d'outils quand un serveur envoie `notifications/tools/list_changed`.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
+- **Retour arrière** : sous chaque réponse qui a modifié des fichiers, **« Annuler les modifications »** les remet tous comme avant, et **« Rétablir »** revient dessus tant que l'agent n'a rien modifié d'autre. L'agent en est informé. Un fichier changé entre-temps est signalé avant d'être remplacé. Les commandes lancées par l'agent ne sont pas annulées.
 - **Terminal** intégré en bas (Ctrl+\`), historique des commandes, `cd`, bouton Windows Terminal.
 - **Barre d'état** : conversations en cours / en attente, processus en arrière-plan, coût estimé de la conversation, contexte utilisé, modèle actif.
 - **Activité en arrière-plan** : les commandes qui tournent s'affichent au-dessus du champ de saisie, avec bouton Arrêter.
@@ -144,7 +145,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Bridge.cs` | Pont JSON-RPC entre l'interface et .NET (réglages, sessions, dialogues, chat) |
 | `src/Agent.cs` | Boucle de l'agent : appels streamés, outils, autorisations, compaction |
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
-| `src/Changes.cs` | Copies avant modification, diff et annulation des changements de l'agent |
+| `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |

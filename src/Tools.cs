@@ -173,13 +173,17 @@ public static class Tools
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
                 return "Refusé : le filtre de fichiers ne peut pas contenir de dossier ni « .. ».";
-            if (name is "write_file" or "edit_file") Changes.Record(s, P(Arg(args, "path")), name);
+            if (name is "write_file" or "edit_file")
+            {
+                var path = P(Arg(args, "path"));
+                Changes.Record(s, path, name);
+                try { return name == "write_file" ? WriteFile(path, Arg(args, "content")) : EditFile(path, Arg(args, "old_string"), Arg(args, "new_string")); }
+                finally { Changes.Done(s.Id, path); }
+            }
             return name switch
             {
                 "list_dir" => ListDir(P(Arg(args, "path"))),
                 "read_file" => ReadFile(P(Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
-                "write_file" => WriteFile(P(Arg(args, "path")), Arg(args, "content")),
-                "edit_file" => EditFile(P(Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
                 "search" => Search(P(Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob"), jail != null),
                 "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct, s.Id, "agent"),
                 _ => $"Erreur : outil inconnu « {name} »."

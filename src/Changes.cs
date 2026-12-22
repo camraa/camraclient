@@ -1,9 +1,13 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace CamraClient;
 
-/// <summary>Snapshots of files before the agent writes them, so every change can be reviewed and undone.</summary>
+/// <summary>
+/// Snapshots of files before the agent writes them, so every change can be reviewed and undone.
+/// An undo keeps what it replaces and can itself be undone ("Rétablir") until the agent changes a file again.
+/// </summary>
 public static class Changes
 {
     sealed class Entry
@@ -17,7 +21,15 @@ public static class Changes
         public string Tool { get; set; } = "";
         public bool Reverted { get; set; }
         public bool Dropped { get; set; }   // left as is by a rewind ("revenir ici" without restoring files): never undone by a later rewind
+        public string NewDir { get; set; } = "";    // topmost folder that did not exist yet: removed with the file if it is empty
+        public string? After { get; set; }          // fingerprint of the file once written (null = unknown)
+        public string Undo { get; set; } = "";      // the undo that reverted this change
+        public bool CanRedo { get; set; }
+        public string Redo { get; set; } = "";      // on the first change of each file: the file as that undo found it ("" = no file)
     }
+
+    const long MaxCopy = 20_000_000;
+    static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
     static readonly object Lock = new();
     static string Dir(string sessionId) => System.IO.Path.Combine(Store.Instance.DataDir, "changes", new string(sessionId.Where(char.IsLetterOrDigit).ToArray()));
@@ -49,8 +61,9 @@ public static class Changes
                 MsgIndex = s.Messages.Count,
                 Tool = tool,
             };
+            for (var d = System.IO.Path.GetDirectoryName(path); !string.IsNullOrEmpty(d) && !Directory.Exists(d); d = System.IO.Path.GetDirectoryName(d)) e.NewDir = d;
             Directory.CreateDirectory(Dir(s.Id));
-            if (e.Existed && new FileInfo(path).Length <= 20_000_000)
+            if (e.Existed && new FileInfo(path).Length <= MaxCopy)
             {
                 e.Before = e.Id + ".bak";
                 File.Copy(path, System.IO.Path.Combine(Dir(s.Id), e.Before), true);
@@ -60,16 +73,54 @@ public static class Changes
         }
     }
 
+    /// <summary>After the write: a write that failed or changed nothing is forgotten; a real one ends the redo of earlier undos.</summary>
+    public static void Done(string sessionId, string path)
+    {
+        lock (Lock)
+        {
+            var list = Load(sessionId);
+            var e = list.FindLast(x => Paths.Equals(x.Path, path));
+            if (e == null || e.After != null || e.Reverted) return;
+            e.After = Print(path);
+            if (e.Existed ? e.Before != "" && e.After == Print(Copy(sessionId, e.Before)) : e.After == "")
+            {
+                list.Remove(e);
+                Forget(sessionId, e.Before);
+            }
+            else
+                foreach (var x in list.Where(x => x.CanRedo)) { x.CanRedo = false; Forget(sessionId, x.Redo); x.Redo = ""; }
+            Save(sessionId, list);
+        }
+    }
+
+    static string Copy(string sessionId, string name) => System.IO.Path.Combine(Dir(sessionId), name);
+    static void Forget(string sessionId, string name) { if (name != "") try { File.Delete(Copy(sessionId, name)); } catch { } }
+
+    /// <summary>"" = no file, null = cannot tell (too big, locked).</summary>
+    static string? Print(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return "";
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return f.Length > MaxCopy ? null : Convert.ToHexString(SHA256.HashData(f));
+        }
+        catch { return null; }
+    }
+
     public static JsonArray List(string sessionId)
     {
         lock (Lock)
         {
             var arr = new JsonArray();
-            foreach (var e in Load(sessionId))
+            var list = Load(sessionId);
+            var next = NextRedo(list);
+            foreach (var e in list)
                 arr.Add(new JsonObject
                 {
                     ["id"] = e.Id, ["path"] = e.Path, ["existed"] = e.Existed, ["ts"] = e.Ts,
                     ["msgIndex"] = e.MsgIndex, ["tool"] = e.Tool, ["reverted"] = e.Reverted, ["dropped"] = e.Dropped,
+                    ["undo"] = e.Undo, ["canRedo"] = e.CanRedo && e.Undo == next,
                 });
             return arr;
         }
@@ -120,27 +171,23 @@ public static class Changes
         lock (Lock)
         {
             var list = Load(sessionId);
-            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int k = list.Count - 1; k >= 0; k--)
-            {
-                var e = list[k];
-                if (e.MsgIndex <= msgIndex || e.Reverted || e.Dropped) continue;
-                if (!restore) { e.Dropped = true; continue; }
-                if (e.Existed && e.Before != "")
+            var after = list.Where(e => e.MsgIndex > msgIndex && !e.Dropped).ToList();
+            var files = restore ? Revert(sessionId, list, after, "r" + msgIndex) : new Result();
+            if (files.Failed.Count == 0)
+                foreach (var e in after)
                 {
-                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(e.Path)!);
-                    File.Copy(System.IO.Path.Combine(Dir(sessionId), e.Before), e.Path, true);
+                    e.Dropped = true;   // their messages are gone: nothing to redo
+                    e.CanRedo = false;
+                    Forget(sessionId, e.Redo);
+                    e.Redo = "";
                 }
-                else if (!e.Existed && File.Exists(e.Path)) File.Delete(e.Path);
-                e.Reverted = true;
-                files.Add(e.Path);
-            }
             Save(sessionId, list);
-            return files.Count;
+            files.ThrowIfFailed();
+            return files.Files.Count;
         }
     }
 
-    /// <summary>Undo this change and every later change (latest first).</summary>
+    /// <summary>Undo this change and every later change.</summary>
     public static int RevertFrom(string sessionId, string id)
     {
         lock (Lock)
@@ -148,22 +195,140 @@ public static class Changes
             var list = Load(sessionId);
             var i = list.FindIndex(x => x.Id == id);
             if (i < 0) throw new Exception("Modification introuvable.");
-            int n = 0;
-            for (int k = list.Count - 1; k >= i; k--)
+            var r = Revert(sessionId, list, list.Skip(i), "c" + id);
+            Save(sessionId, list);
+            r.ThrowIfFailed();
+            return r.Changes;
+        }
+    }
+
+    // ------------------------------------------------------------------ undo / redo of an answer
+
+    sealed class Result
+    {
+        public int Changes;
+        public readonly List<string> Files = new(), Kept = new(), Failed = new();
+        public void ThrowIfFailed()
+        {
+            if (Failed.Count > 0) throw new Exception("Fichiers non restaurés (ouverts dans un autre programme ?) : " + string.Join(", ", Failed));
+        }
+        public JsonObject Json() => new() { ["files"] = Files.Count, ["kept"] = Names(Kept), ["failed"] = Names(Failed) };
+    }
+
+    static JsonArray Names(IEnumerable<string> paths) => new(paths.Select(p => (JsonNode)p).ToArray());
+
+    /// <summary>
+    /// Puts each file back as it was before the first of these changes. A file that cannot be written now stays "changed"
+    /// (the undo can be tried again); a file too big to have been copied is left as it is.
+    /// </summary>
+    static Result Revert(string sessionId, List<Entry> list, IEnumerable<Entry> changes, string undo)
+    {
+        var r = new Result();
+        foreach (var g in changes.Where(e => !e.Reverted && !e.Dropped).GroupBy(e => e.Path, Paths).ToList())
+        {
+            var first = g.First();
+            if (first.Existed && first.Before == "")
             {
-                var e = list[k];
-                if (e.Reverted) continue;
-                if (e.Existed && e.Before != "")
-                {
-                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(e.Path)!);
-                    File.Copy(System.IO.Path.Combine(Dir(sessionId), e.Before), e.Path, true);
-                }
-                else if (!e.Existed && File.Exists(e.Path)) File.Delete(e.Path);
-                e.Reverted = true;
-                n++;
+                foreach (var e in g) e.Dropped = true;
+                r.Kept.Add(first.Path);
+                continue;
+            }
+            try
+            {
+                var redo = "";
+                if (File.Exists(first.Path)) File.Copy(first.Path, Copy(sessionId, redo = first.Id + ".redo"), true);
+                Put(sessionId, first.Path, first.Before);
+                if (!first.Existed) RemoveEmpty(first);
+                first.Redo = redo;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r.Failed.Add(first.Path); continue; }
+            foreach (var e in g) { e.Reverted = true; e.Undo = undo; e.CanRedo = true; r.Changes++; }
+            r.Files.Add(first.Path);
+        }
+        return r;
+    }
+
+    /// <summary>The file becomes this copy, or disappears ("").</summary>
+    static void Put(string sessionId, string path, string copy)
+    {
+        if (copy == "") { File.Delete(path); return; }
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        File.Copy(Copy(sessionId, copy), path, true);
+    }
+
+    static void RemoveEmpty(Entry e)
+    {
+        if (e.NewDir == "") return;
+        try
+        {
+            for (var d = System.IO.Path.GetDirectoryName(e.Path); d != null && d.Length >= e.NewDir.Length; d = System.IO.Path.GetDirectoryName(d))
+                Directory.Delete(d);   // throws when something else is in it
+        }
+        catch { }
+    }
+
+    /// <summary>What an undo of the answers after message <paramref name="msgIndex"/> would overwrite: files changed since by something else than the agent.</summary>
+    public static JsonObject UndoInfo(string sessionId, int msgIndex)
+    {
+        lock (Lock)
+        {
+            var files = Load(sessionId).Where(e => e.MsgIndex > msgIndex && !e.Reverted && !e.Dropped).GroupBy(e => e.Path, Paths).ToList();
+            return new JsonObject
+            {
+                ["touched"] = Names(files.Where(g => g.Last().After is { } a && a != Print(g.Key)).Select(g => g.Key)),
+            };
+        }
+    }
+
+    /// <summary>Undo the changes of the answers after message <paramref name="msgIndex"/>, without cutting the conversation.</summary>
+    public static JsonObject UndoAfter(string sessionId, int msgIndex)
+    {
+        lock (Lock)
+        {
+            var list = Load(sessionId);
+            var r = Revert(sessionId, list, list.Where(e => e.MsgIndex > msgIndex), "t" + msgIndex);
+            Save(sessionId, list);
+            return r.Json();
+        }
+    }
+
+    // undos are redone in the order of the conversation, each on top of the state it was made from
+    static string? NextRedo(List<Entry> list) => list.Find(e => e.CanRedo) is { } e && !list.Skip(list.FindLastIndex(x => x.CanRedo) + 1).Any(x => !x.Reverted && !x.Dropped) ? e.Undo : null;
+
+    /// <summary>Puts back what an undo removed. Files changed since that undo are only listed in "touched" unless <paramref name="force"/>.</summary>
+    public static JsonObject Redo(string sessionId, string undo, bool force)
+    {
+        lock (Lock)
+        {
+            var list = Load(sessionId);
+            if (undo == "" || NextRedo(list) != undo) throw new Exception("Ces modifications ne peuvent plus être rétablies.");
+            var files = list.Where(e => e.CanRedo && e.Undo == undo).GroupBy(e => e.Path, Paths).ToList();
+            var touched = files.Where(g => Print(g.Key) != (g.First().Existed ? Print(Copy(sessionId, g.First().Before)) : "")).Select(g => g.Key).ToList();
+            if (touched.Count > 0 && !force) return new JsonObject { ["touched"] = Names(touched) };
+            var r = new Result();
+            foreach (var g in files)
+            {
+                var first = g.First();
+                try { Put(sessionId, first.Path, first.Redo); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r.Failed.Add(first.Path); continue; }
+                g.Last().After = Print(first.Path);
+                Forget(sessionId, first.Redo);
+                foreach (var e in g) { e.Reverted = false; e.CanRedo = false; e.Undo = ""; e.Redo = ""; }
+                r.Files.Add(first.Path);
             }
             Save(sessionId, list);
-            return n;
+            return r.Json();
         }
+    }
+
+    /// <summary>For the model: its messages still say that these files were written.</summary>
+    public static string Prompt(string sessionId)
+    {
+        List<string> files;
+        lock (Lock)
+            files = Load(sessionId).Where(e => !e.Dropped).GroupBy(e => e.Path, Paths).Where(g => g.Last() is { Reverted: true, Undo: not "" }).Select(g => g.Key).ToList();
+        return files.Count == 0 ? "" :
+            "L'utilisateur a annulé tes dernières modifications de ces fichiers, revenus à leur état d'avant (relis-les avant d'y toucher, et ne refais pas ces modifications sans qu'il le demande) :\n"
+            + string.Concat(files.Take(30).Select(f => "- " + f + "\n")) + (files.Count > 30 ? $"… et {files.Count - 30} autres\n" : "");
     }
 }
