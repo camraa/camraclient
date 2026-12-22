@@ -253,19 +253,21 @@ public static class Tools
     static string ReadFile(string path, int offset, int limit)
     {
         if (!File.Exists(path)) return $"Erreur : fichier introuvable : {path}";
-        var lines = File.ReadAllLines(path);
+        var lines = TextFile.Lines(TextFile.Read(path).Text);
         offset = Math.Max(1, offset);
         var sb = new StringBuilder();
-        for (int i = offset - 1; i < lines.Length && i < offset - 1 + limit; i++)
+        for (int i = offset - 1; i < lines.Count && i < offset - 1 + limit; i++)
             sb.Append(i + 1).Append('\t').Append(lines[i]).Append('\n');
-        if (lines.Length == 0) return "(fichier vide)";
+        if (lines.Count == 0) return "(fichier vide)";
         return Trunc(sb.ToString());
     }
 
     static string WriteFile(string path, string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content, new UTF8Encoding(false));
+        // an existing file keeps its encoding, unless the new text has characters it cannot hold
+        if (!(File.Exists(path) && new FileInfo(path).Length > 0 && TextFile.TryWrite(path, content, TextFile.Read(path).Encoding)))
+            File.WriteAllText(path, content, new UTF8Encoding(false));
         return $"Écrit : {path} ({content.Length} caractères)";
     }
 
@@ -273,11 +275,12 @@ public static class Tools
     {
         if (!File.Exists(path)) return $"Erreur : fichier introuvable : {path}";
         if (oldS == "") return "Erreur : old_string vide.";
-        var text = File.ReadAllText(path);
+        var (text, encoding) = TextFile.Read(path);
         var idx = text.IndexOf(oldS, StringComparison.Ordinal);
         if (idx < 0) return "Erreur : old_string introuvable dans le fichier.";
         if (text.IndexOf(oldS, idx + oldS.Length, StringComparison.Ordinal) >= 0) return "Erreur : old_string apparaît plusieurs fois ; ajoute du contexte.";
-        File.WriteAllText(path, text[..idx] + newS + text[(idx + oldS.Length)..], new UTF8Encoding(false));
+        if (!TextFile.TryWrite(path, text[..idx] + newS + text[(idx + oldS.Length)..], encoding))
+            return $"Erreur : ce fichier est encodé en {encoding.WebName}, qui ne contient pas certains caractères de new_string (emoji, flèches…). Rien n'a été modifié : utilise d'autres caractères.";
         return $"Modifié : {path}";
     }
 
@@ -295,7 +298,7 @@ public static class Tools
             {
                 if (new FileInfo(f).Length > 2_000_000) continue;
                 int n = 0;
-                foreach (var line in File.ReadLines(f))
+                foreach (var line in TextFile.Lines(TextFile.Read(f).Text))
                 {
                     n++;
                     if (rx.IsMatch(line))
@@ -366,7 +369,7 @@ public static class Tools
         var fi = new FileInfo(path);
         if (DocText.IsDoc(path)) { try { return DocText.Attach(path, DocText.ReadShared(path)).text; } catch (Exception ex) { return $"({ex.Message})"; } }
         if (fi.Length > 300_000) return $"(fichier trop gros pour être joint : {fi.Length} octets)";
-        return File.ReadAllText(path);
+        return TextFile.Read(path).Text;
     }
 
     static string? _shell;
