@@ -1,10 +1,10 @@
 {
-  "version": "0.14.0",
-  "url": "https://camra.fr/download/CamraClient-0.14.0.exe",
+  "version": "0.14.1",
+  "url": "https://camra.fr/download/CamraClient-0.14.1.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.14.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.14.1/CamraClient.exe"
   ],
-  "sha256": "42ae0caa622cdddf4076b90ecd8ac3fffa7b1adbc21026156682cf3429784619",
-  "notes": "v0.14.0 : pilotage étendu depuis le téléphone (fichiers, modifications, git, tâches, photos, terminal en option)",
+  "sha256": "9956db73610f75ab04cabb66d54ea767d0e755b35b61c4ff6435b35cba747f33",
+  "notes": "v0.14.1 : dictée peaufinée (bandeau avec onde et chrono, premiers mots plus rapides, Entrée pendant la dictée = finir la phrase puis envoyer)",
   "date": "2026-12-22"
 }
