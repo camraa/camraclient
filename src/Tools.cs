@@ -29,7 +29,7 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "command_output", "stop_command" };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command" };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization.</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
@@ -140,11 +140,11 @@ public static class Tools
         "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
-        "web_search" => Arg(args, "query"),
+        "web_search" or "search_project_files" => Arg(args, "query"),
         "web_fetch" => Arg(args, "url"),
         "run_subagent" => Arg(args, "title") is { Length: > 0 } tt ? tt : Arg(args, "task"),
         "remember" => Arg(args, "content"),
-        "use_skill" => Arg(args, "name"),
+        "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
         _ => args?.ToJsonString() ?? ""
     };
@@ -160,8 +160,9 @@ public static class Tools
             string P(string? path) => jail == null ? Resolve(cwd, path) : Confine(jail, Resolve(string.IsNullOrEmpty(cwd) ? jail : cwd, path));
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
-            if (s.Mode == "chat" && !AccountAi.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
+            if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
+            if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
             if (name == "stop_command") return await Background.Stop(Arg(args, "id"), s.Id);

@@ -79,7 +79,7 @@ renderSidebar = function () {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
+  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
     .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
   const groups = [["ask", "Attend ta réponse"], ["run", "En cours"], ["unread", "Non lues"], ["", "Boîte de réception"]];
   for (const [state, label] of groups) {
@@ -697,7 +697,7 @@ function appMenu() {
       { label: "Skills & extensions", key: K("skills"), run: () => openExtensions() },
       { label: "Modèles", run: () => openSettings("models") },
       { label: "Fournisseurs & compte", run: () => openSettings("account") },
-      { label: "Projets", run: () => openSettings("projects") },
+      { label: "Projets", run: () => openSettings("spaces") },
       ...(recent.length ? ["-", { header: "Conversations récentes" }, ...recent.map(s => ({ label: s.title.length > 40 ? s.title.slice(0, 38) + "…" : s.title, run: () => activate(s.id) }))] : []),
     ] },
     { label: "Fenêtre", sub: [
@@ -1070,24 +1070,24 @@ window.renderSettings = function () {
   if (setPage === "projects") {
     const list = projList();
     const card = h("div", { class: "card" });
-    if (!list.length) card.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucun projet. Ajoute un dossier pour y lancer des conversations.")));
+    if (!list.length) card.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucun dossier. Ajoutes-en un pour y lancer des conversations.")));
     list.forEach((p, i) => {
       const count = [...S.sessions.values()].filter(s => (s.cwd || "").toLowerCase() === p.path.toLowerCase()).length;
       card.append(row(p.name || baseName(p.path), `${p.path} · ${count} conversation(s)`, h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end" },
         h("button", { class: "btn sm primary", onclick: () => { S.draft.cwd = p.path; saveSettings({ lastCwd: p.path }); closeSettings(true); activate("new"); } }, "Nouvelle conversation"),
         h("button", { class: "btn sm", onclick: () => rpc("open.folder", { path: p.path }) }, "Ouvrir"),
         h("button", { class: "btn sm", onclick: () => { Term.cwd = p.path; closeSettings(); toggleTerminal(true); } }, "Terminal"),
-        h("button", { class: "btn sm", onclick: async () => { const v = await promptDialog("Renommer le projet", p.path, p.name || baseName(p.path)); if (v && v.trim()) { list[i].name = v.trim(); saveProj(list).then(renderSettings); } } }, "Renommer"),
+        h("button", { class: "btn sm", onclick: async () => { const v = await promptDialog("Renommer le dossier", p.path, p.name || baseName(p.path)); if (v && v.trim()) { list[i].name = v.trim(); saveProj(list).then(renderSettings); } } }, "Renommer"),
         h("button", { class: "btn sm danger", onclick: () => { list.splice(i, 1); saveSettings({ projectsJson: JSON.stringify(list), recentProjects: (st.recentProjects || []).filter(x => x.toLowerCase() !== p.path.toLowerCase()) }).then(renderSettings); } }, "Retirer"))));
     });
-    page.append(h("h2", {}, "Projets"), h("p", { class: "sub" }, "Les dossiers dans lesquels l'agent travaille"),
+    page.append(h("h2", {}, "Dossiers"), h("p", { class: "sub" }, "Les dossiers dans lesquels l'agent travaille"),
       card,
       h("div", { style: "margin-top:12px" }, h("button", { class: "btn primary", onclick: async () => {
         const p = await rpc("dialog.folder", { initial: S.home });
         if (!p) return;
         if (!list.some(x => x.path.toLowerCase() === p.toLowerCase())) list.unshift({ path: p, name: baseName(p) });
         saveProj(list).then(renderSettings);
-      } }, "+ Ajouter un projet")));
+      } }, "+ Ajouter un dossier")));
   }
 
   if (setPage === "server") {

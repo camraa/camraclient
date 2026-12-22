@@ -183,3 +183,10 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Priorité des noms : skill de ce PC (`settings.skills`) > skill perso du compte > skill officiel > skill intégré.
 - MCP : un skill peut lister ses serveurs MCP (`mcp:` dans le front matter). La page Skills affiche ✓/✕ selon `mcpServers` activés, et l'envoi prévient s'il en manque.
 - Les skills officiels sont écrits par le staff dans camra.fr → Admin → Skills officiels.
+
+## Projets du compte (`src/Spaces.cs`, `src/wwwroot/spaces.js`, camra-api `spaces.js`)
+- Un projet = nom, consignes, fichiers (leur texte seulement) et conversations, communs à CAMRA Web et à l'app. Rien à voir avec les dossiers de travail (Réglages → Dossiers).
+- Le lien conversation → projet est gardé par le site, à part de la synchro : une conversation pas encore synchronisée peut être dans un projet, et une ancienne version de l'app ne l'efface pas.
+- À chaque tour, l'app appelle `GET /api/spaces/context?conversation=ID` → `{ space: null | { id, name, prompt, tools } }`. `prompt` s'ajoute aux instructions système. Hors ligne, la dernière réponse sert encore.
+- Jusqu'à 40 000 caractères au total, les fichiers sont dans `prompt`. Au-delà, le modèle reçoit leurs noms et deux outils, `search_project_files` et `read_project_file`, exécutés par le site (`POST /api/spaces/tool`). L'app n'accepte du site aucun autre nom d'outil.
+- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`.

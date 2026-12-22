@@ -155,6 +155,7 @@ public sealed class Agent(Bridge bridge)
         sb.Append('\n').Append(ArtifactPrompt);
         if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
         sb.Append(AccountAi.Prompt());
+        sb.Append(Spaces.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
         return sb.ToString();
@@ -195,6 +196,7 @@ public sealed class Agent(Bridge bridge)
         {
             var defs = Tools.Definitions(s.Mode);
             Ask.AddTools(defs, s);
+            Spaces.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -212,7 +214,7 @@ public sealed class Agent(Bridge bridge)
         {
             if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
                 try { await Mcp.Instance.EnsureStarted(); } catch { }
-            await AccountAi.Refresh(cts.Token);
+            await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             var noTools = false; // the model refused them
             for (int step = 0; step < 60; step++)

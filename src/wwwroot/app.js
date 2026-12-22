@@ -232,7 +232,7 @@ function renderHome() {
   $("#home-project-path").textContent = cwd || "";
   const box = $("#home-recent");
   box.innerHTML = "";
-  const recent = [...S.sessions.values()].filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   if (recent.length) {
     box.append(h("div", { class: "home-label" }, "Récentes"));
     for (const s of recent)
@@ -249,7 +249,7 @@ function renderSidebar() {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
+  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
     .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
   let group = null;
   for (const s of items) {
@@ -278,6 +278,7 @@ function sessionMenu(id, x, y) {
     { label: s.pinned ? "Désépingler" : "Épingler", run: () => updateSession(id, { pinned: !s.pinned }) },
     { label: s.archived ? "Désarchiver" : "Archiver", run: async () => { await updateSession(id, { archived: !s.archived }); if (!s.archived) closeTab(id); } },
     { label: "Ouvrir le dossier du projet", disabled: !s.cwd, run: () => rpc("open.folder", { path: s.cwd }) },
+    { label: "Mettre dans un projet…", disabled: !S.settings.hasKey, run: () => moveToSpace(id) },
     "-",
     { label: "Supprimer", danger: true, run: () => deleteSession(id) },
   ]);
@@ -522,6 +523,7 @@ async function ensureSession() {
   if (S.cur) return S.cur.id;
   const sum = await rpc("session.create", { cwd: S.draft.cwd, model: S.draft.model, mode: S.draft.mode });
   S.sessions.set(sum.id, sum);
+  await joinSpace(sum.id);   // before the first message: the agent asks for the project when its turn starts
   if (S.draft.effort !== "default") await rpc("session.update", { id: sum.id, effort: S.draft.effort });
   S.tabs.push(sum.id);
   await activate(sum.id);
@@ -796,14 +798,15 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
   if (n === "remember") return a.content || "";
   if (n === "use_skill") return "$" + (a.name || "");
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
-  if (n === "web_search") return a.query || "";
+  if (n === "web_search" || n === "search_project_files") return a.query || "";
+  if (n === "read_project_file") return a.name || "";
   if (n === "web_fetch") return a.url || "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
   return a.path || ".";
@@ -1240,6 +1243,20 @@ const MockMemory = {
   },
 };
 
+const MockSpaces = {
+  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [] }],
+  call(path, b) {
+    const sp = this.items.find(x => x.id === (b && (b.space || b.id)));
+    if (!b) return JSON.parse(JSON.stringify({ items: this.items, limits: { inline: 40000, file: 200000 } }));
+    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [] }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces/delete") this.items = this.items.filter(x => x !== sp);
+    if (path === "/api/spaces/file") sp.files.push({ id: Date.now(), name: b.name, size: b.text.length });
+    if (path === "/api/spaces/file/delete") sp.files = sp.files.filter(f => f.id !== b.id);
+    if (path === "/api/spaces/move") { for (const x of this.items) x.conversations = x.conversations.filter(c => c !== b.conversation); if (sp) sp.conversations.push(b.conversation); }
+    return { success: true };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1252,6 +1269,7 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
+      case "spaces.call": return MockSpaces.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
