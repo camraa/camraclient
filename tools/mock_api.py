@@ -59,7 +59,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/memory":
             return self._json(200, MEM)
         if self.path == "/api/skills":
-            return self._json(200, {"official": [{"name": "audit", "description": "Audit de code"}], "mine": []})
+            return self._json(200, {"items": [{"name": "audit", "description": "Audit de code"}]})
         if self.path.startswith("/api/skills/item/"):
             return self._json(200, {"name": self.path.rsplit("/", 1)[1], "content": "Commence ta réponse par « Audit : »."})
         if self.path.endswith("/models"):
@@ -175,7 +175,7 @@ class H(BaseHTTPRequestHandler):
                         i["content"] = body["content"]
             else:
                 MEM["items"].append({"id": max([i["id"] for i in MEM["items"]], default=0) + 1, "content": body.get("content", "")})
-            return self._json(200, {"ok": True, "id": body.get("id") or (MEM["items"][-1]["id"] if MEM["items"] else 0)})
+            return self._json(200, {"id": body.get("id") or (MEM["items"][-1]["id"] if MEM["items"] else 0), "content": body.get("content", "")})
         LOG.append(body)
         msgs = body.get("messages", [])
         last = msgs[-1] if msgs else {}
