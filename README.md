@@ -93,6 +93,20 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 `%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée), `sessions\*.json` (une conversation par fichier) et `changes\` (copies des fichiers avant modification par l'agent, pour pouvoir annuler).
 
+## Extension VS Code
+
+Le dossier [`vscode/`](vscode/) contient l'extension CAMRA pour VS Code (chat, agent, modification de la sélection), en JavaScript sans dépendance ni compilation. Elle a sa propre version (`vscode/package.json`), indépendante de celle de l'app. L'agent est réécrit en JavaScript : il ne partage pas de code avec `src/Agent.cs`.
+
+```powershell
+cd vscode
+npm install
+npm test                # tests rapides
+npm run test:vscode     # dans un vrai VS Code, avec une fausse API
+npm run package         # camra-vscode.vsix
+```
+
+Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -149,4 +163,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
+| `vscode/` | Extension VS Code |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

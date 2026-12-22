@@ -1,0 +1,23 @@
+{
+  "description": "CAMRA models in your editor: chat, and an agent that edits your files and runs commands with your approval.",
+  "untrusted": "In an untrusted folder, only the chat works: the agent cannot read files, edit them or run commands.",
+  "virtual": "The agent needs a folder on a disk.",
+  "cmd.newChat": "New conversation",
+  "cmd.history": "Conversations",
+  "cmd.addSelection": "Add to the chat",
+  "cmd.edit": "Edit the selection…",
+  "cmd.explain": "Explain",
+  "cmd.fix": "Fix",
+  "cmd.tests": "Write tests",
+  "cmd.signIn": "Sign in with camra.fr",
+  "cmd.enterKey": "Paste an API key",
+  "cmd.signOut": "Sign out",
+  "cfg.effort": "How long the model thinks before it answers.",
+  "effort.default": "Default",
+  "effort.low": "Fast",
+  "effort.medium": "Balanced",
+  "effort.high": "Thorough",
+  "cfg.instructions": "Instructions added to every conversation, for example your preferred language or code style.",
+  "cfg.baseUrl": "Address of the CAMRA API. Your key is sent there.",
+  "cfg.siteUrl": "Address of the site used to sign in."
+}

@@ -52,6 +52,25 @@ jobs:
           for i in $(seq 1 30); do curl -sf -H "Authorization: Bearer test" http://127.0.0.1:8787/v1/models >/dev/null && break; sleep 1; done
           curl -sf -H "Authorization: Bearer test" http://127.0.0.1:8787/v1/models | head -c 300
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: VS Code extension (tests, then in a real VS Code, then camra-vscode.vsix)
+        shell: bash
+        working-directory: vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run test:vscode
+          npm run package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-vscode-${{ github.sha }}
+          path: vscode/camra-vscode.vsix
+          retention-days: 14
+
       - name: Publish the single-file exe
         run: dotnet publish src/CamraClient.csproj -c Release -o dist
 
@@ -67,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe vscode/camra-vscode.vsix --verify-tag \
             --title "CAMRA Client ${GITHUB_REF_NAME#v}" --generate-notes
 
       - name: GitHub release when main has a new <Version> (no tag needed)
@@ -78,5 +97,5 @@ jobs:
         run: |
           ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
           if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
-          gh release create "v$ver" dist/CamraClient.exe --target "$GITHUB_SHA" \
+          gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix --target "$GITHUB_SHA" \
             --title "CAMRA Client $ver" --generate-notes
