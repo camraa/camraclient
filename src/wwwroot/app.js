@@ -399,12 +399,12 @@ function bindComposer(c) {
   });
   ta.addEventListener("blur", () => setTimeout(() => pop.classList.add("hidden"), 120));
   ta.addEventListener("paste", e => {
-    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/") || DOC_FILE.test(f.name));
     if (!files.length) return;
     e.preventDefault();
-    files.forEach(readImageFile);
+    files.forEach(f => f.type.startsWith("image/") ? readImageFile(f) : readTextFile(f));
   });
-  c.addEventListener("dragover", e => { e.preventDefault(); if (!$(".drop-hint", c)) c.append(h("div", { class: "drop-hint" }, "Déposer les images ici")); });
+  c.addEventListener("dragover", e => { e.preventDefault(); if (!$(".drop-hint", c)) c.append(h("div", { class: "drop-hint" }, "Déposer les fichiers ici")); });
   c.addEventListener("dragleave", e => { if (!c.contains(e.relatedTarget)) $(".drop-hint", c)?.remove(); });
   c.addEventListener("drop", e => {
     e.preventDefault(); $(".drop-hint", c)?.remove();
@@ -431,7 +431,21 @@ function readImageFile(f) {
   r.onload = () => { S.attachments.push({ name: f.name || "image.png", image: r.result }); renderAttachments(); };
   r.readAsDataURL(f);
 }
+const DOC_FILE = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm)$/i;
 function readTextFile(f) {
+  if (DOC_FILE.test(f.name)) {
+    if (f.size > 30e6) return toast("Fichier trop gros (30 Mo max).", "err");
+    const d = new FileReader();
+    d.onload = async () => {
+      try {
+        const r = await rpc("doc.extract", { name: f.name, data: d.result });
+        S.attachments.push({ name: f.name, text: r.text, truncated: r.truncated });
+        renderAttachments();
+      } catch (e) { toast(`${f.name} : ${I18N.t(e.message)}`, "err"); }
+    };
+    d.readAsDataURL(f);
+    return;
+  }
   if (f.size > 1e6) return toast("Fichier trop gros (1 Mo max)", "err");
   const r = new FileReader();
   r.onload = () => { S.attachments.push({ name: f.name, text: r.result }); renderAttachments(); };
@@ -441,7 +455,7 @@ async function pickFiles(images) {
   try {
     const files = await rpc("dialog.files", { images, initial: S.cur?.cwd || S.draft.cwd });
     for (const f of files) {
-      if (f.error) toast(`${f.name} : ${f.error}`, "err");
+      if (f.error) toast(`${f.name} : ${I18N.t(f.error)}`, "err");
       else S.attachments.push(f);
     }
     renderAttachments();
@@ -455,6 +469,8 @@ function renderAttachments() {
     box.append(h("div", { class: "att", title: a.path || a.name },
       a.image ? h("img", { src: a.image }) : h("span", {}, "📄"),
       h("span", {}, a.name),
+      a.text != null ? h("span", { class: "muted" }, `≈ ${fmtNum(Math.round(a.text.length / 4))} tokens`) : null,
+      a.truncated ? h("span", { style: "color:var(--amber)", title: "Seul le début du fichier est envoyé" }, "coupé") : null,
       h("button", { html: "×", onclick: () => { S.attachments.splice(i, 1); renderAttachments(); } })));
   });
 }
@@ -767,9 +783,14 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web" }[n] || n);
+const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
 function toolSummary(n, a) {
-  if (n === "run_command") return a.command || "";
+  if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
+  if (n === "run_subagent") return a.title || a.task || "";
+  if (n === "remember") return a.content || "";
+  if (n === "use_skill") return "$" + (a.name || "");
+  if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
   if (n === "web_search") return a.query || "";
   if (n === "web_fetch") return a.url || "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
@@ -777,6 +798,7 @@ function toolSummary(n, a) {
 }
 function toolDetail(n, a) {
   if (n === "write_file") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
+  if (n === "run_subagent") return a.task || "";
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
   return "";
 }
@@ -883,17 +905,27 @@ on("tool.running", d => {
   if (!S.cur || d.sessionId !== S.cur.id) return;
   $$(".approval").forEach(a => a.remove());
 });
+/* what a sub-agent is doing, on its own line */
+on("tool.progress", d => {
+  if (!S.cur || d.sessionId !== S.cur.id) return;
+  const el = S.toolEls && S.toolEls.get(d.callId);
+  if (el && el.classList.contains("run")) el.querySelector(".ts").textContent = `${I18N.t(toolLabel(d.name))} : ${d.text || ""}`;
+});
 on("tool.approval", d => {
   if (!S.cur || d.sessionId !== S.cur.id) { toast("Une conversation attend ton autorisation."); return; }
-  const decide = decision => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision }); card.remove(); };
+  const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
+  // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
+  const always = d.name === "run_command"
+    ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
+    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
   const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? "L'agent veut exécuter cette commande :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
-      h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`),
+      ...always,
       h("button", { class: "btn danger", onclick: () => decide("deny") }, "Refuser")));
   const live = $("#live");
   live ? $("#timeline").insertBefore(card, live) : $("#timeline").append(card);
@@ -1179,6 +1211,19 @@ const MockSkills = {
   },
 };
 
+const MockMemory = {
+  st: { memory: true, auto_skills: true, max: 100, items: [{ id: 1, content: "Code en C++ sous Windows", updated: 1 }, { id: 2, content: "Préfère les réponses courtes", updated: 2 }] },
+  call(path, b) {
+    const s = this.st;
+    if (path === "/api/memory" && !b) return JSON.parse(JSON.stringify(s));
+    if (path === "/api/memory/prefs") { Object.assign(s, b); return s; }
+    if (path === "/api/memory/delete") { s.items = b.all ? [] : s.items.filter(x => x.id !== b.id); return { success: true }; }
+    const id = b.id || Date.now();
+    s.items = [{ id, content: b.content, updated: id }, ...s.items.filter(x => x.id !== id)];
+    return { success: true, id, content: b.content };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1191,10 +1236,14 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
+      case "memory.call": return MockMemory.call(p.path, p.body);
+      case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
+      case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
+      case "doc.extract": return { text: "Texte de " + p.name, truncated: false };
       case "skills.call": return MockSkills.call(p.path, p.body);
       case "site.open": return true;
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
-      case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, status: c.enabled ? "ready" : "stopped", error: "", tools: c.enabled ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
+      case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, remote: !!c.url, signedIn: !!(this.signed || {})[c.name], status: !c.enabled ? "stopped" : c.url && !(this.signed || {})[c.name] ? "auth" : "ready", error: "", tools: c.enabled && !(c.url && !(this.signed || {})[c.name]) ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
       case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];

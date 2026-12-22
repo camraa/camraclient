@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace CamraClient;
 
 /// <summary>
-/// The MCP configuration file (%USERPROFILE%\.config\camra\mcp.json, format { "mcpServers": { name: { command, args, env } } }),
+/// The MCP configuration file (%USERPROFILE%\.config\camra\mcp.json, format { "mcpServers": { name: { command, args, env } or { url, headers } } }),
 /// the same format as the other desktop MCP clients, so a server's own docs can be followed as is.
 /// The file holds the server definitions; whether a server is on lives in the app (the MCP switch), never in the file.
 /// </summary>
@@ -86,9 +86,10 @@ public static class McpConfig
 
     static bool Same(List<McpServerConfig> a, List<McpServerConfig> b) =>
         a.Count == b.Count && a.Zip(b).All(p => p.First.Name == p.Second.Name && p.First.Command == p.Second.Command && p.First.Enabled == p.Second.Enabled
+            && p.First.Url == p.Second.Url && p.First.Scope == p.Second.Scope && p.First.Headers.OrderBy(k => k.Key).SequenceEqual(p.Second.Headers.OrderBy(k => k.Key))
             && p.First.Args.SequenceEqual(p.Second.Args) && p.First.Env.OrderBy(k => k.Key).SequenceEqual(p.Second.Env.OrderBy(k => k.Key)));
 
-    /// <summary>Parses { "mcpServers": { … } } (also accepts { "servers": { … } }). Remote (url) entries are skipped.</summary>
+    /// <summary>Parses { "mcpServers": { … } } (also accepts { "servers": { … } }). An entry with a url is a remote server.</summary>
     public static List<McpServerConfig> Parse(string text)
     {
         var list = new List<McpServerConfig>();
@@ -101,8 +102,14 @@ public static class McpConfig
         {
             if (v is not JsonObject o) continue;
             var cmd = o["command"]?.ToString() ?? "";
-            if (cmd == "") continue; // url / http servers are not supported by the app
-            var cfg = new McpServerConfig { Name = name, Command = cmd };
+            var url = cmd == "" ? (o["url"] ?? o["serverUrl"])?.ToString().Trim() ?? "" : "";
+            if (cmd == "" && url == "") continue;
+            var cfg = new McpServerConfig { Name = name, Command = cmd, Url = url };
+            if (url != "")
+            {
+                cfg.Scope = o["scope"]?.ToString() ?? "";
+                if (o["headers"] is JsonObject hs) foreach (var (k, hv) in hs) cfg.Headers[k] = hv?.ToString() ?? "";
+            }
             if (o["args"] is JsonArray a) cfg.Args = a.Select(x => x?.ToString() ?? "").ToList();
             if (o["env"] is JsonObject e) foreach (var (k, ev) in e) cfg.Env[k] = ev?.ToString() ?? "";
             list.Add(cfg);
@@ -131,14 +138,23 @@ public static class McpConfig
         {
             var o = before[s.Name]?.DeepClone() as JsonObject ?? new JsonObject();
             o.Remove("enabled"); o.Remove("disabled"); // the app's switch decides
+            if (s.Url != "")
+            {
+                foreach (var k in new[] { "command", "args", "env", "serverUrl" }) o.Remove(k);
+                o["url"] = s.Url;
+                if (s.Scope != "") o["scope"] = s.Scope; else o.Remove("scope");
+                if (s.Headers.Count > 0) o["headers"] = new JsonObject(s.Headers.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
+                else o.Remove("headers");
+                servers[s.Name] = o;
+                continue;
+            }
+            foreach (var k in new[] { "url", "serverUrl", "headers", "scope" }) o.Remove(k);
             o["command"] = s.Command;
             o["args"] = new JsonArray(s.Args.Select(x => (JsonNode)x).ToArray());
             if (s.Env.Count > 0) o["env"] = new JsonObject(s.Env.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
             else o.Remove("env");
             servers[s.Name] = o;
         }
-        // remote entries the app can't run stay in the file untouched
-        foreach (var (k, v) in before) if (!servers.ContainsKey(k) && v is JsonObject o && o["command"] == null && o["url"] != null) servers[k] = o.DeepClone();
         root["mcpServers"] = servers;
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, root.ToJsonString(Pretty) + "\n", new UTF8Encoding(false));

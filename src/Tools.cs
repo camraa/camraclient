@@ -29,12 +29,42 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "command_output", "stop_command" };
 
-    /// <summary>Tool definitions for a mode: agent = all, plan = read-only (+ web).</summary>
+    /// <summary>What a sub-agent may use: reading only, never something that needs an authorization.</summary>
+    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
+
+    /// <param name="remote">Turn asked from camra.fr: a page download could send files out, and nobody is asked inside a sub-agent.</param>
+    public static JsonArray SubAgentDefinitions(bool remote)
+    {
+        var res = new JsonArray();
+        foreach (var d in Definitions("agent"))
+        {
+            var n = d!["function"]!["name"]!.ToString();
+            if (SubAgent.Contains(n) && !RequiresApproval(n) && !(remote && n == "web_fetch")) res.Add(d.DeepClone());
+        }
+        return res;
+    }
+
+    /// <summary>Memory and skills of the camra.fr account (AccountAi.cs), in every mode.</summary>
+    static void AddAccount(JsonArray all)
+    {
+        if (AccountAi.MemoryOn)
+        {
+            all.Add(Fn("remember", "Keep one short lasting fact about the user for future conversations.",
+                new JsonObject { ["content"] = P("string", "One self-contained sentence, 400 characters at most"), ["id"] = P("integer", "Memory to replace, when correcting an existing one") }, "content"));
+            all.Add(Fn("forget", "Delete a memory that is wrong or that the user asks to forget.", new JsonObject { ["id"] = P("integer", "Memory id, the number in brackets") }, "id"));
+        }
+        if (AccountAi.Index().Count > 0)
+            all.Add(Fn("use_skill", "Load the instructions of one of the available skills.", new JsonObject { ["name"] = P("string", "Skill name, without $") }, "name"));
+    }
+
+    /// <summary>Tool definitions for a mode: agent = all, plan = read-only (+ web), chat = only memory and skills.</summary>
     public static JsonArray Definitions(string mode)
     {
+        if (mode == "chat") { var few = new JsonArray(); AddAccount(few); return few; }
         var all = Definitions();
+        AddAccount(all);
         if (Store.Instance.Settings.WebTools)
         {
             all.Add(Fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets.",
@@ -55,7 +85,7 @@ public static class Tools
     public static JsonArray Definitions() => new(
         Fn("list_dir", "List files and folders in a directory (relative to the project folder).",
             new JsonObject { ["path"] = P("string", "Directory path. Default: project folder.") }),
-        Fn("read_file", "Read a text file. Returns numbered lines.",
+        Fn("read_file", "Read a text file, or the text of a PDF, Word, Excel or PowerPoint file. Returns numbered lines.",
             new JsonObject
             {
                 ["path"] = P("string", "File path"),
@@ -83,7 +113,13 @@ public static class Tools
             {
                 ["command"] = P("string", "PowerShell command"),
                 ["timeout_seconds"] = P("integer", "Timeout (default 120, max 600)"),
-            }, "command")
+                ["background"] = P("boolean", "true = leave it running (dev server, watch, long build) and return an id at once"),
+            }, "command"),
+        Fn("command_output", "Read what a background command printed since the last reading, and whether it is still running.",
+            new JsonObject { ["id"] = P("string", "Id returned by run_command"), ["wait_seconds"] = P("integer", "Wait for its end, at most this long (default 0, max 300)") }, "id"),
+        Fn("stop_command", "Stop a background command.", new JsonObject { ["id"] = P("string", "Id returned by run_command") }, "id"),
+        Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
+            new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }, "task")
     );
 
     static string Resolve(string cwd, string? path)
@@ -106,6 +142,10 @@ public static class Tools
         "search" => Arg(args, "pattern"),
         "web_search" => Arg(args, "query"),
         "web_fetch" => Arg(args, "url"),
+        "run_subagent" => Arg(args, "title") is { Length: > 0 } tt ? tt : Arg(args, "task"),
+        "remember" => Arg(args, "content"),
+        "use_skill" => Arg(args, "name"),
+        "forget" or "command_output" or "stop_command" => Arg(args, "id"),
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -120,7 +160,15 @@ public static class Tools
             string P(string? path) => jail == null ? Resolve(cwd, path) : Confine(jail, Resolve(string.IsNullOrEmpty(cwd) ? jail : cwd, path));
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
+            if (s.Mode == "chat" && !AccountAi.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
+            if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
+            if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
+            if (name == "stop_command") return await Background.Stop(Arg(args, "id"), s.Id);
+            if (name == "run_command" && Arg(args, "background").Equals("true", StringComparison.OrdinalIgnoreCase))
+                return await Background.Start(Arg(args, "command"), Resolve(cwd, null), s.Id, ct);
+            if (name == "read_file" && DocText.IsDoc(Arg(args, "path")) && P(Arg(args, "path")) is var doc && File.Exists(doc))
+                return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
@@ -140,6 +188,16 @@ public static class Tools
         catch (OperationCanceledException) { throw; }
         catch (UnauthorizedAccessException ex) when (jail != null) { return ex.Message; }
         catch (Exception ex) { return "Erreur : " + ex.Message; }
+    }
+
+    static string ReadDoc(string path, int offset, int limit)
+    {
+        var lines = DocText.ExtractFile(path).Split('\n');
+        offset = Math.Max(1, offset);
+        var sb = new StringBuilder();
+        for (int i = offset - 1; i < lines.Length && i - (offset - 1) < limit && sb.Length <= MaxOutput; i++)
+            sb.Append(i + 1).Append('\t').Append(lines[i]).Append('\n');
+        return sb.Length == 0 ? $"(rien après la ligne {lines.Length})" : Trunc(sb.ToString());
     }
 
     static bool SafeGlob(string glob) => glob.IndexOfAny(['/', '\\', ':']) < 0 && !glob.Contains("..");
@@ -309,6 +367,7 @@ public static class Tools
         var path = Resolve(cwd, rel);
         if (!File.Exists(path)) return "";
         var fi = new FileInfo(path);
+        if (DocText.IsDoc(path)) { try { return DocText.Attach(path, DocText.ReadShared(path)).text; } catch (Exception ex) { return $"({ex.Message})"; } }
         if (fi.Length > 300_000) return $"(fichier trop gros pour être joint : {fi.Length} octets)";
         return TextFile.Read(path).Text;
     }
@@ -342,7 +401,8 @@ public static class Tools
         return true;
     }
 
-    public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId = null, string source = "shell")
+    /// <summary>How a PowerShell command is started. A missing folder becomes the user's one.</summary>
+    internal static ProcessStartInfo ShellInfo(string command, ref string cwd)
     {
         if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var psi = new ProcessStartInfo(Shell)
@@ -360,6 +420,26 @@ public static class Tools
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-Command");
         psi.ArgumentList.Add("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " + command);
+        return psi;
+    }
+
+    internal static string Register(Process p, string command, string cwd, string? sessionId, string source)
+    {
+        var info = new ProcInfo(Guid.NewGuid().ToString("N")[..8], command, cwd, sessionId, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), p);
+        Procs[info.Id] = info;
+        OnProc?.Invoke("proc.start", new JsonObject { ["id"] = info.Id, ["command"] = command, ["sessionId"] = sessionId, ["source"] = source, ["start"] = info.Start });
+        return info.Id;
+    }
+
+    internal static void Unregister(string id)
+    {
+        Procs.TryRemove(id, out _);
+        OnProc?.Invoke("proc.end", new JsonObject { ["id"] = id });
+    }
+
+    public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId = null, string source = "shell")
+    {
+        var psi = ShellInfo(command, ref cwd);
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();
         // only the start is ever shown (Trunc): stop keeping text past a few times that, so a very chatty command cannot fill the memory
@@ -368,9 +448,7 @@ public static class Tools
         p.OutputDataReceived += (_, e) => Add(e.Data);
         p.ErrorDataReceived += (_, e) => Add(e.Data);
         p.Start();
-        var info = new ProcInfo(Guid.NewGuid().ToString("N")[..8], command, cwd, sessionId, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), p);
-        Procs[info.Id] = info;
-        OnProc?.Invoke("proc.start", new JsonObject { ["id"] = info.Id, ["command"] = command, ["sessionId"] = sessionId, ["source"] = source, ["start"] = info.Start });
+        var id = Register(p, command, cwd, sessionId, source);
         try
         {
             p.StandardInput.Close();
@@ -389,8 +467,7 @@ public static class Tools
         }
         finally
         {
-            Procs.TryRemove(info.Id, out _);
-            OnProc?.Invoke("proc.end", new JsonObject { ["id"] = info.Id });
+            Unregister(id);
         }
         string text;
         lock (output) text = output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : "");

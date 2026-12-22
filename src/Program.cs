@@ -76,6 +76,7 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             try { Mcp.Instance.StopAll(); } catch { }
+            try { Background.StopAll(); } catch { }
             _tray.Visible = false;
             _tray.Dispose();
         };

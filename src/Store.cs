@@ -82,6 +82,9 @@ public sealed class Settings
     public bool InstallDismissed { get; set; }
     public string PreviewUrl { get; set; } = "http://localhost:3000";
     public bool HideTemplates { get; set; }
+
+    // ---- v0.15 ----
+    public List<CommandRule> CommandRules { get; set; } = new();
 }
 
 public sealed class ScheduledTask
@@ -110,12 +113,22 @@ public sealed class Skill
     public bool Builtin { get; set; }
 }
 
+/// <summary>"Toujours autoriser" for a command, in one project folder (Permissions.cs).</summary>
+public sealed class CommandRule
+{
+    public string Cwd { get; set; } = "";
+    public string Rule { get; set; } = "";      // exact command, or "npm run *"
+}
+
 public sealed class McpServerConfig
 {
     public string Name { get; set; } = "";
     public string Command { get; set; } = "";
     public List<string> Args { get; set; } = new();
     public Dictionary<string, string> Env { get; set; } = new();
+    public string Url { get; set; } = "";                             // remote server (McpHttp.cs): then Command is empty
+    public Dictionary<string, string> Headers { get; set; } = new();  // sent to the remote server, e.g. an API key
+    public string Scope { get; set; } = "";                           // permissions asked at sign-in when the server names none
     public bool Enabled { get; set; } = true;
 }
 

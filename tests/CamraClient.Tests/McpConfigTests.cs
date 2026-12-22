@@ -2,25 +2,29 @@ using System.Text.Json.Nodes;
 
 namespace CamraClient.Tests;
 
+[Collection("settings")]
 public class McpConfigTests
 {
     [Fact]
-    public void Parse_reads_mcpServers_and_skips_remote_entries()
+    public void Parse_reads_local_and_remote_servers()
     {
         var list = McpConfig.Parse("""
         {
           // comments and trailing commas are tolerated
           "mcpServers": {
             "ghidra": { "command": "bunx", "args": ["ghidra-mcp"] },
-            "web": { "url": "https://example.com/mcp" },
+            "web": { "url": "https://example.com/mcp", "headers": { "X-Key": "k" } },
+            "empty": { },
             "db": { "command": "npx", "args": ["-y", "x"], "env": { "A": "1" }, },
           }
         }
         """);
-        Assert.Equal(new[] { "ghidra", "db" }, list.Select(s => s.Name));
+        Assert.Equal(new[] { "ghidra", "web", "db" }, list.Select(s => s.Name));
         Assert.Equal("bunx", list[0].Command);
         Assert.Equal(new[] { "ghidra-mcp" }, list[0].Args);
-        Assert.Equal("1", list[1].Env["A"]);
+        Assert.Equal("https://example.com/mcp", list[1].Url);
+        Assert.Equal("k", list[1].Headers["X-Key"]);
+        Assert.Equal("1", list[2].Env["A"]);
         Assert.Empty(McpConfig.Parse(""));
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => McpConfig.Parse("{ not json"));
     }
@@ -44,9 +48,10 @@ public class McpConfigTests
         json["mcpServers"]!["remote"] = new JsonObject { ["url"] = "https://example.com/mcp" };
         File.WriteAllText(McpConfig.FilePath, json.ToJsonString());
         Assert.True(McpConfig.Sync(force: true));
-        Assert.Equal(new[] { "old", "ghidra" }, settings.McpServers.Select(s => s.Name));
+        Assert.Equal(new[] { "old", "ghidra", "remote" }, settings.McpServers.Select(s => s.Name));
         Assert.True(settings.McpServers[0].Enabled);
         Assert.False(settings.McpServers[1].Enabled);
+        Assert.False(settings.McpServers[2].Enabled);
         Assert.False(McpConfig.Sync(force: true)); // nothing new
 
         // 3. the switch is turned on in the app: the file keeps extra fields and remote entries, still no enabled field
@@ -55,7 +60,8 @@ public class McpConfigTests
         json = JsonNode.Parse(File.ReadAllText(McpConfig.FilePath))!;
         Assert.Equal(120, json["mcpServers"]!["old"]!["tool_timeout_sec"]!.GetValue<int>());
         Assert.Null(json["mcpServers"]!["ghidra"]!["enabled"]);
-        Assert.NotNull(json["mcpServers"]!["remote"]);
+        Assert.Equal("https://example.com/mcp", json["mcpServers"]!["remote"]!["url"]!.ToString());
+        Assert.Null(json["mcpServers"]!["remote"]!["command"]);
         Assert.False(McpConfig.Sync(force: true));
         Assert.True(settings.McpServers[1].Enabled);
 
@@ -63,7 +69,7 @@ public class McpConfigTests
         File.WriteAllText(McpConfig.FilePath, "{ broken");
         Assert.False(McpConfig.Sync(force: true));
         Assert.NotEqual("", McpConfig.LastError);
-        Assert.Equal(2, settings.McpServers.Count);
+        Assert.Equal(3, settings.McpServers.Count);
 
         // 5. a server removed from the file disappears from the app
         File.WriteAllText(McpConfig.FilePath, """{ "mcpServers": { "ghidra": { "command": "bunx", "args": ["ghidra-mcp"] } } }""");

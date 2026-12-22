@@ -16,6 +16,7 @@ LOG = []
 LINKS = {}  # code -> polls
 SYNC = {}   # account -> {session id -> {id, rev, updated_at, deleted, title, data}}
 REV = 0
+MEM = {"memory": True, "auto_skills": True, "items": [{"id": 1, "content": "Code en C++ sous Windows"}]}
 
 
 class H(BaseHTTPRequestHandler):
@@ -55,6 +56,12 @@ class H(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/app/sync/"):
             return self._sync("GET")
+        if self.path == "/api/memory":
+            return self._json(200, MEM)
+        if self.path == "/api/skills":
+            return self._json(200, {"items": [{"name": "audit", "description": "Audit de code"}]})
+        if self.path.startswith("/api/skills/item/"):
+            return self._json(200, {"name": self.path.rsplit("/", 1)[1], "content": "Commence ta réponse par « Audit : »."})
         if self.path.endswith("/models"):
             return self._json(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]})
         if self.path.endswith("/account"):
@@ -157,6 +164,18 @@ class H(BaseHTTPRequestHandler):
                                     "user": {"name": "camra_demo", "avatar": ""}})
         if not self._auth():
             return
+        if self.path.startswith("/api/memory"):  # memory between conversations (Réglages → Mémoire)
+            if self.path.endswith("/prefs"):
+                MEM.update({k: bool(body[k]) for k in ("memory", "auto_skills") if k in body})
+            elif self.path.endswith("/delete"):
+                MEM["items"] = [] if body.get("all") else [i for i in MEM["items"] if i["id"] != body.get("id")]
+            elif body.get("id"):
+                for i in MEM["items"]:
+                    if i["id"] == body["id"]:
+                        i["content"] = body["content"]
+            else:
+                MEM["items"].append({"id": max([i["id"] for i in MEM["items"]], default=0) + 1, "content": body.get("content", "")})
+            return self._json(200, {"id": body.get("id") or (MEM["items"][-1]["id"] if MEM["items"] else 0), "content": body.get("content", "")})
         LOG.append(body)
         msgs = body.get("messages", [])
         last = msgs[-1] if msgs else {}

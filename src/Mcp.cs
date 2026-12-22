@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace CamraClient;
 
-/// <summary>Minimal MCP (Model Context Protocol) client over stdio. Tools are exposed to the agent as mcp__server__tool.</summary>
+/// <summary>Minimal MCP (Model Context Protocol) client: local servers over stdio, remote ones over HTTP (McpHttp.cs). Tools are exposed to the agent as mcp__server__tool.</summary>
 public sealed class Mcp
 {
     public static readonly Mcp Instance = new();
@@ -16,8 +16,10 @@ public sealed class Mcp
     {
         public McpServerConfig Cfg = new();
         public Process? P;
-        public string Status = "stopped"; // stopped | starting | ready | error
+        public McpHttp? Http;              // remote server: no process
+        public string Status = "stopped"; // stopped | starting | ready | auth (sign-in needed) | error
         public string Error = "";
+        public long FailedAt;              // remote server down: not tried again at every message
         public JsonArray Tools = new();
         public readonly StringBuilder Stderr = new();
         public int NextId;
@@ -47,6 +49,8 @@ public sealed class Mcp
                 ["enabled"] = cfg.Enabled,
                 ["status"] = c?.Status ?? "stopped",
                 ["error"] = c?.Error ?? "",
+                ["remote"] = cfg.Url != "",
+                ["signedIn"] = cfg.Url != "" && McpAuth.SignedIn(cfg),
                 ["tools"] = c == null ? new JsonArray() : new JsonArray(c.Tools.Select(t => (JsonNode)(t?["name"]?.ToString() ?? "")).ToArray()),
                 ["stderr"] = c == null ? "" : Tail(c.Stderr.ToString(), 2000),
             });
@@ -67,8 +71,8 @@ public sealed class Mcp
             McpConfig.Sync();
             StopChanged();
             var cfgs = Store.Instance.Settings.McpServers;
-            var tasks = cfgs.Where(c => c.Enabled && !string.IsNullOrWhiteSpace(c.Command))
-                .Where(c => !_conns.TryGetValue(c.Name, out var x) || x.Status is "stopped" || (x.Status == "error" && x.P?.HasExited != false))
+            var tasks = cfgs.Where(c => c.Enabled && (c.Url != "" || !string.IsNullOrWhiteSpace(c.Command)))
+                .Where(c => !_conns.TryGetValue(c.Name, out var x) || x.Status is "stopped" || (x.Status == "error" && (x.Http != null ? Environment.TickCount64 - x.FailedAt > 60_000 : x.P?.HasExited != false)))
                 .Select(StartOne);
             await Task.WhenAll(tasks);
         }
@@ -76,7 +80,7 @@ public sealed class Mcp
     }
 
     static bool SameCmd(McpServerConfig a, McpServerConfig b) =>
-        a.Command == b.Command && a.Args.SequenceEqual(b.Args) && a.Env.OrderBy(k => k.Key).SequenceEqual(b.Env.OrderBy(k => k.Key));
+        a.Command == b.Command && a.Url == b.Url && a.Headers.OrderBy(k => k.Key).SequenceEqual(b.Headers.OrderBy(k => k.Key)) && a.Args.SequenceEqual(b.Args) && a.Env.OrderBy(k => k.Key).SequenceEqual(b.Env.OrderBy(k => k.Key));
 
     /// <summary>Stops the servers that were removed, switched off or whose command changed (e.g. mcp.json edited).</summary>
     public void StopChanged()
@@ -97,6 +101,8 @@ public sealed class Mcp
     {
         if (_conns.TryRemove(name, out var c))
         {
+            c.Status = "stopped";
+            c.Http?.Close();
             try { c.P?.Kill(true); } catch { }
             foreach (var t in c.Pending.Values) t.TrySetException(new Exception("Serveur MCP arrêté."));
         }
@@ -110,6 +116,7 @@ public sealed class Mcp
         var c = new Conn { Cfg = cfg, Status = "starting" };
         _conns[cfg.Name] = c;
         Notify();
+        if (cfg.Url != "") { await StartRemote(c); return; }
         try
         {
             // an absolute .exe (e.g. C:\Users\x\.bun\bin\bunx.exe) runs directly: cmd /c mangles quoted paths
@@ -148,12 +155,7 @@ public sealed class Mcp
 
             // first start of a bunx/npx server downloads the package: give it time
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            await Request(c, "initialize", new JsonObject
-            {
-                ["protocolVersion"] = "2025-06-18",
-                ["capabilities"] = new JsonObject(),
-                ["clientInfo"] = new JsonObject { ["name"] = "camra-client", ["version"] = Bridge.Version },
-            }, cts.Token);
+            await Request(c, "initialize", InitParams(), cts.Token);
             await Send(c, new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
             c.Tools = await ListTools(c, cts.Token);
             c.Status = "ready";
@@ -166,6 +168,49 @@ public sealed class Mcp
             try { c.P?.Kill(true); } catch { }
         }
         Notify();
+    }
+
+    internal static JsonObject InitParams() => new()
+    {
+        ["protocolVersion"] = "2025-06-18",
+        ["capabilities"] = new JsonObject(),
+        ["clientInfo"] = new JsonObject { ["name"] = "camra-client", ["version"] = Bridge.Version },
+    };
+    internal static JsonObject Initialize(int id) => new() { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "initialize", ["params"] = InitParams() };
+
+    async Task StartRemote(Conn c)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Connect(c, cts.Token);
+            c.Status = "ready";
+            c.Error = "";
+        }
+        catch (McpAuthException) { c.Status = "auth"; c.Error = ""; }
+        catch (OperationCanceledException) { c.Status = "error"; c.Error = "Le serveur ne répond pas."; }
+        catch (Exception ex) { c.Status = "error"; c.Error = ex.Message; }
+        c.FailedAt = Environment.TickCount64;
+        Notify();
+    }
+
+    async Task Connect(Conn c, CancellationToken ct)
+    {
+        var http = new McpHttp(c.Cfg);
+        http.OnMessage = m => { if (m["method"]?.ToString() == "notifications/tools/list_changed" && c.Status == "ready") OnToolsChanged(c); };
+        c.Http = http;
+        var init = await Request(c, "initialize", InitParams(), ct);
+        http.Protocol = init?["protocolVersion"]?.ToString() ?? "2025-06-18";
+        await http.Notify(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, ct);
+        c.Tools = await ListTools(c, ct);
+    }
+
+    /// <summary>Opens the browser to sign in to a remote server, then starts it.</summary>
+    public async Task Login(string name, Action<string> open, CancellationToken ct)
+    {
+        var cfg = Store.Instance.Settings.McpServers.FirstOrDefault(s => s.Name == name && s.Url != "") ?? throw new Exception("Serveur MCP introuvable.");
+        await McpAuth.Login(cfg, open, ct);
+        await Restart(name);
     }
 
     static async Task<JsonArray> ListTools(Conn c, CancellationToken ct)
@@ -252,6 +297,7 @@ public sealed class Mcp
     static async Task<JsonNode?> Request(Conn c, string method, JsonObject prms, CancellationToken ct)
     {
         var id = Interlocked.Increment(ref c.NextId);
+        if (c.Http != null) return await c.Http.Request(id, method, prms, ct);
         var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         c.Pending[id] = tcs;
         await Send(c, new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = prms });
@@ -296,7 +342,19 @@ public sealed class Mcp
             if (tool == null) continue;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromMinutes(5));
-            var r = await Request(c, "tools/call", new JsonObject { ["name"] = tool["name"]!.ToString(), ["arguments"] = args?.DeepClone() ?? new JsonObject() }, cts.Token);
+            JsonObject Prm() => new() { ["name"] = tool["name"]!.ToString(), ["arguments"] = args?.DeepClone() ?? new JsonObject() };
+            JsonNode? r;
+            try
+            {
+                try { r = await Request(c, "tools/call", Prm(), cts.Token); }
+                catch (McpSessionLostException) { await Connect(c, cts.Token); r = await Request(c, "tools/call", Prm(), cts.Token); }
+            }
+            catch (McpAuthException)
+            {
+                c.Status = "auth";
+                Notify();
+                return $"Erreur : le serveur « {c.Cfg.Name} » demande de se reconnecter. L'utilisateur peut le faire dans Extensions → MCP, bouton « Se connecter ».";
+            }
             try { await c.Refresh.WaitAsync(TimeSpan.FromSeconds(30), ct); } catch { } // tools loaded by this call are offered at the next step
             var sb = new StringBuilder();
             if (r?["content"] is JsonArray content)

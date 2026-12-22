@@ -28,6 +28,8 @@ static class L
     static readonly Dictionary<string, string[]> D = new()
     {
         ["(autre version)"] = ["(other version)", "(otra versión)", "(andere Version)", "(outra versão)", "(altra versione)", "（另一版本）", "(другая версия)"],
+        ["C'est connecté. Tu peux fermer cet onglet et revenir dans CAMRA."] = ["You are signed in. You can close this tab and go back to CAMRA.", "Ya estás conectado. Puedes cerrar esta pestaña y volver a CAMRA.", "Du bist angemeldet. Du kannst diesen Tab schließen und zu CAMRA zurückkehren.", "Conectado. Você pode fechar esta aba e voltar ao CAMRA.", "Accesso effettuato. Puoi chiudere questa scheda e tornare a CAMRA.", "已登录。你可以关闭此标签页并返回 CAMRA。", "Вход выполнен. Можно закрыть вкладку и вернуться в CAMRA."],
+        ["Connexion refusée. Tu peux fermer cet onglet et revenir dans CAMRA."] = ["Sign-in refused. You can close this tab and go back to CAMRA.", "Conexión rechazada. Puedes cerrar esta pestaña y volver a CAMRA.", "Anmeldung abgelehnt. Du kannst diesen Tab schließen und zu CAMRA zurückkehren.", "Login recusado. Você pode fechar esta aba e voltar ao CAMRA.", "Accesso rifiutato. Puoi chiudere questa scheda e tornare a CAMRA.", "登录被拒绝。你可以关闭此标签页并返回 CAMRA。", "Вход отклонён. Можно закрыть вкладку и вернуться в CAMRA."],
         ["Ouvrir CAMRA"] = ["Open CAMRA", "Abrir CAMRA", "CAMRA öffnen", "Abrir o CAMRA", "Apri CAMRA", "打开 CAMRA", "Открыть CAMRA"],
         ["Nouvelle conversation"] = ["New conversation", "Nueva conversación", "Neue Unterhaltung", "Nova conversa", "Nuova conversazione", "新对话", "Новый диалог"],
         ["Quitter"] = ["Quit", "Salir", "Beenden", "Sair", "Esci", "退出", "Выйти"],

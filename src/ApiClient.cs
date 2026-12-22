@@ -236,6 +236,23 @@ public static class SiteClient
         if (!SkillPath.IsMatch(path)) throw new ArgumentException("Chemin de skill invalide.");
         var key = Store.Instance.ApiKey;
         if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les skills du compte.");
+        return await Account(path, body, ct, key);
+    }
+
+    // Memory between conversations, shared with CAMRA Web. See camra-api memory.js.
+    static readonly System.Text.RegularExpressions.Regex MemoryPath = new("^/api/memory(/delete|/prefs)?$");
+
+    public static async Task<JsonNode?> Memory(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!MemoryPath.IsMatch(path)) throw new ArgumentException("Chemin de mémoire invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser la mémoire.");
+        return await Account(path, body, ct, key);
+    }
+
+    /// <summary>A request to camra.fr with the account's key: POST with a body, GET without.</summary>
+    static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key)
+    {
         if (body != null) return await Post(path, body, ct, key);
         using var req = new HttpRequestMessage(HttpMethod.Get, Site + path);
         req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
