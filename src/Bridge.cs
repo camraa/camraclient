@@ -654,6 +654,10 @@ public sealed class Bridge
                 _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"), S(p, "rule"));
                 return true;
 
+            case "tool.answer":
+                _agent.Answer(S(p, "id"), S(p, "callId"), p["answers"]?.DeepClone() as JsonArray);
+                return true;
+
             case "shell.run":
             {
                 var s = Sess(p);
