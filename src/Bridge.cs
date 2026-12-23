@@ -669,6 +669,9 @@ public sealed class Bridge
                 return r;
             }
 
+            case "session.import": // conversations of ChatGPT or Claude (Import.cs)
+                return await Task.Run(() => Import.Add(S(p, "from"), p["sessions"] as JsonArray ?? new JsonArray()));
+
             case "session.branch":
                 return Store.Summary(Rewind.Branch(Sess(p), p["index"]?.GetValue<int>() ?? -1, p["edit"]?.GetValue<bool>() == true));
 

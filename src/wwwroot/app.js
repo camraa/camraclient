@@ -896,7 +896,9 @@ on("session.updated", sum => {
     S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
     rpc("window.title", { title: `${sum.title} — CAMRA` }).catch(() => {});
   }
-  renderTabs(); renderSidebar();
+  // the sync can announce hundreds of them at once: draw once
+  clearTimeout(S.drawing);
+  S.drawing = setTimeout(() => { renderTabs(); renderSidebar(); }, 30);
 });
 on("session.compacted", d => {
   if (S.cur && d.sessionId === S.cur.id) {
@@ -1275,6 +1277,7 @@ const MockLibrary = {
     if (!b) return JSON.parse(JSON.stringify({ folders: this.folders, marks: Object.values(this.marks), limits: { folders: 100, name: 60 } }));
     if (path === "/api/library/folder") { const f = this.folders.find(x => x.id === b.id); if (f) f.name = b.name; else this.folders.push({ id: b.id = "f" + Date.now(), name: b.name }); return { success: true, id: b.id }; }
     if (path === "/api/library/folder/delete") { this.folders = this.folders.filter(f => f.id !== b.id); for (const m of Object.values(this.marks)) if (m.folder === b.id) m.folder = null; }
+    if (path === "/api/library/file") for (const id of b.conversations) this.marks[id] = { id, pinned: false, favorite: false, ...this.marks[id], folder: this.marks[id]?.folder || b.folder };
     if (path === "/api/library/mark") { const { conversation: id, ...c } = b; this.marks[id] = { id, folder: null, pinned: false, favorite: false, ...this.marks[id], ...c }; }
     return { success: true };
   },
@@ -1310,6 +1313,7 @@ const Mock = {
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
       case "library.call": return MockLibrary.call(p.path, p.body);
       case "session.delete": delete this.sessions[p.id]; return true;
+      case "session.import": { const r = { results: {}, sessions: [] }; for (const s of p.sessions) { const old = this.sessions[s.id]; r.results[s.id] = old ? "kept" : "added"; if (!old) r.sessions.push(this.sessions[s.id] = { mode: "chat", model: "camra-gpt", cwd: "", effort: "default", summary: "", summaryUpTo: 0, ...s }); } return r; }
       case "session.branch": { const s = this.sessions[p.id], b = { ...s, id: "s" + now, branchOf: s.id, title: p.index ? "⑂ " + s.title.replace(/^⑂ /, "") : "New conversation", messages: s.messages.slice(0, p.index), updatedAt: now }; this.sessions[b.id] = b; return b; }
       case "session.export": this.exported = p; return "C:\\Users\\demo\\essai." + p.ext;
       case "search.sessions": return { items: Object.values(this.sessions).flatMap(s => {

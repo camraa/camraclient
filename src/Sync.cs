@@ -152,6 +152,13 @@ public sealed class SyncService
         if (!await _gate.WaitAsync(manual ? 30000 : 0)) return Status();
         int pulled = 0, pushed = 0, deleted = 0;
         string pushError = "";
+        var changed = new List<string>();
+        void Announce()
+        {
+            foreach (var id in changed)
+                if (Store.Instance.Peek(id) is { } s) _emit("session.updated", Store.Summary(s));
+            changed.Clear();
+        }
         try
         {
             _emit("sync.status", Status());
@@ -173,7 +180,6 @@ public sealed class SyncService
             }
 
             // 2. pull everything that changed on the server since our cursor
-            var changed = new List<string>();
             long cursor = _st.Rev, firstSkipped = long.MaxValue;
             while (true)
             {
@@ -247,8 +253,7 @@ public sealed class SyncService
                 SaveState();
                 if (!(page?["more"]?.GetValue<bool>() ?? false) || items.Count == 0) break;
             }
-            foreach (var id in changed)
-                if (Store.Instance.Peek(id) is { } s) _emit("session.updated", Store.Summary(s));
+            Announce();
 
             // 3. push conversations changed here (not while the agent is still writing them)
             var paused = !manual && DateTime.UtcNow < _pushPausedUntil;
@@ -287,7 +292,9 @@ public sealed class SyncService
                 }
                 if (r?["stored"]?.GetValue<bool>() == false)
                 {
-                    // the server has a newer version made elsewhere: the next pull fetches it and keeps this one as a copy
+                    // deleted on the account, then imported again here: it comes back with today's date, or it would never be accepted
+                    if (r["deleted"]?.GetValue<bool>() == true && !_st.Synced.ContainsKey(id) && Import.Untouched(s)) Store.Instance.SaveSession(s);
+                    // otherwise the server has a newer version made elsewhere: the next pull fetches it and keeps this one as a copy
                     continue;
                 }
                 _st.Synced[s.Id] = s.UpdatedAt;
@@ -309,6 +316,12 @@ public sealed class SyncService
             _nextTry = DateTime.UtcNow.AddMinutes(30);
             _st.LastError = "La synchronisation n'est pas encore disponible sur camra.fr.";
         }
+        catch (ApiException ex) when (ex.Status == 429)
+        {
+            // many conversations at once (an import): the site takes 120 a minute, the next pass goes on from here
+            _st.LastRun = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _st.LastError = pushError;
+        }
         catch (ApiException ex) when (ex.Status == 401)
         {
             _st.LastError = "Clé refusée par camra.fr : reconnecte-toi.";
@@ -319,6 +332,7 @@ public sealed class SyncService
         }
         finally
         {
+            Announce(); // received before an error: the next pass will not see them as new
             SaveState();
             _gate.Release();
         }
@@ -367,7 +381,7 @@ public sealed class SyncService
         {
             if (s.Cwd != "" && !Directory.Exists(s.Cwd)) s.Cwd = "";
             s.Worktree = s.WorktreeBranch = s.WorktreeRoot = s.TaskId = "";
-            s.Unread = true;
+            s.Unread = !Import.Untouched(s); // years of imported conversations are not news
         }
         s.AutoApprove = false;
     }

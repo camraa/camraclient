@@ -691,3 +691,29 @@ body.resizing #rp-art iframe{pointer-events:none}
 .lib-flash{animation:lib-flash 2s ease-out;border-radius:10px}
 @keyframes lib-flash{0%,50%{background:var(--surface2);box-shadow:0 0 0 6px var(--surface2)}}
 .rw-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+
+/* import ChatGPT / Claude (import-ui.js) */
+.lib-older{display:block;margin:8px auto}
+.im-dialog{width:min(640px,94vw);max-height:90vh;overflow-y:auto}
+.im-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.im-top h3{margin:0}
+.im-body{display:flex;flex-direction:column;gap:12px}
+.im-body p{margin:0}
+.im-body progress{width:100%;accent-color:var(--accent)}
+.im-hows{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.im-how{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px 14px;margin:0}
+.im-how p{flex:1;font-size:12.5px}
+.im-drop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px;border:1.5px dashed var(--accent);border-radius:12px;background:var(--surface)}
+.im-drop:hover,.im-drop.over{border-style:solid}
+.im-note{font-size:12.5px}
+.im-state{text-align:center;font-weight:600;color:var(--text)!important}
+.im-err{color:var(--err)}
+.im-list{max-height:40vh;overflow-y:auto;border:1px solid var(--line2);border-radius:10px}
+.im-list>.im-note{padding:10px 12px}
+.im-row,.im-check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.im-row{padding:8px 12px;border-bottom:1px solid var(--line)}
+.im-row:last-child{border-bottom:0}
+.im-row>span{display:flex;flex-direction:column;min-width:0;font-size:12px}
+.im-row b{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.im-row input,.im-check input{accent-color:var(--accent);margin-top:2px}
+.im-check{padding:0 12px}

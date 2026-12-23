@@ -264,7 +264,7 @@ public static class SiteClient
     public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
 
     // Folders, pins and favourites, shared with CAMRA Web. See camra-api library.js. (The search stays on the PC: Search.cs)
-    static readonly System.Text.RegularExpressions.Regex LibraryPath = new("^/api/library(/folder|/folder/delete|/mark)?$");
+    static readonly System.Text.RegularExpressions.Regex LibraryPath = new("^/api/library(/folder|/folder/delete|/mark|/file)?$");
 
     public static async Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct)
     {

@@ -19,6 +19,7 @@ public class SyncTests : IDisposable
     readonly Dictionary<string, Row> _rows = new();
     long _rev;
     public int Puts;
+    public int Allowed = int.MaxValue; // answer 429 to the uploads after this many
     public bool Full; // answer 413 to every upload (account storage full)
 
     public SyncTests()
@@ -83,9 +84,10 @@ public class SyncTests : IDisposable
             if (method == "PUT")
             {
                 Puts++;
+                if (Allowed-- <= 0) return (429, new JsonObject { ["error"] = "Trop de requêtes" });
                 if (Full) return (413, new JsonObject { ["error"] = "Espace de synchronisation plein (200 Mo) : supprime d'anciennes conversations." });
                 var upd = (long)body!["updated_at"]!;
-                if (_rows.TryGetValue(id, out var cur) && cur.UpdatedAt > upd) return (200, new JsonObject { ["ok"] = true, ["stored"] = false, ["rev"] = cur.Rev });
+                if (_rows.TryGetValue(id, out var cur) && cur.UpdatedAt > upd) return (200, new JsonObject { ["ok"] = true, ["stored"] = false, ["rev"] = cur.Rev, ["deleted"] = cur.Deleted });
                 _rows[id] = new Row { Rev = ++_rev, UpdatedAt = upd, Data = body["data"]!.DeepClone() };
                 return (200, new JsonObject { ["ok"] = true, ["stored"] = true, ["rev"] = _rev });
             }
@@ -162,5 +164,52 @@ public class SyncTests : IDisposable
         Full = false;
         await sync.Run(true);
         Assert.True(Puts > afterFirst);
+    }
+
+    [Fact]
+    public async Task A_big_import_goes_on_at_the_next_pass_without_an_error()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        await sync.Run(true); // the conversations of the other tests
+        var ids = Enumerable.Range(0, 3).Select(_ => ImportTests.NewId()).ToList();
+        foreach (var id in ids) Import.Add("chatgpt", ImportTests.One(id));
+        Allowed = 1;
+        var first = await sync.Run(false);
+        Assert.Equal("", first["error"]?.ToString() ?? "");
+        lock (_rows) Assert.Single(ids, _rows.ContainsKey);
+        Allowed = int.MaxValue;
+        await sync.Run(false);
+        lock (_rows) Assert.All(ids, id => Assert.True(_rows.ContainsKey(id)));
+    }
+
+    [Fact]
+    public async Task A_conversation_deleted_then_imported_again_comes_back_on_the_account()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var id = ImportTests.NewId();
+        Import.Add("claude", ImportTests.One(id));
+        await sync.Run(true);
+        lock (_rows) _rows[id] = new Row { Rev = ++_rev, UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1, Deleted = true };
+        await sync.Run(true);
+        Assert.Null(Store.Instance.Peek(id));
+
+        Import.Add("claude", ImportTests.One(id));
+        await sync.Run(true); // refused by the account: older than the deletion
+        await sync.Run(true);
+        Assert.NotNull(Store.Instance.Peek(id));
+        lock (_rows) Assert.False(_rows[id].Deleted);
+    }
+
+    [Fact]
+    public async Task Conversations_imported_on_the_web_do_not_arrive_as_unread()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        await sync.Run(true);
+        var id = ImportTests.NewId();
+        var data = ImportTests.One(id)[0]!.DeepClone();
+        foreach (var m in data["messages"]!.AsArray()) m!["via"] = "claude";
+        lock (_rows) _rows[id] = new Row { Rev = ++_rev, UpdatedAt = 1_700_000_000_000, Data = data };
+        await sync.Run(true);
+        Assert.False(Store.Instance.Peek(id)!.Unread);
     }
 }

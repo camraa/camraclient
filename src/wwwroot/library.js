@@ -117,10 +117,22 @@ function sideItems(q, arch) {
   drawLibrary();
   if (Find.q !== q.trim()) findSoon(q.trim());
   const inView = id => !Lib.view || (Lib.view === "fav" ? markOf(id).favorite : markOf(id).folder === Lib.view);
-  return [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && inView(s.id)
+  const all = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && inView(s.id)
     && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || Find.items.has(s.id)))
     .sort((a, b) => (isPinned(b) - isPinned(a)) || (b.updatedAt - a.updatedAt));
+  const view = JSON.stringify([q, arch, Lib.view, $("#side-space")?.value]);
+  if (view !== Side.view) Object.assign(Side, { view, rows: SIDE_ROWS });
+  Side.more = all.length - Side.rows;
+  return all.slice(0, Side.rows);
 }
+// un import peut amener des milliers de conversations : les plus anciennes s'affichent sur demande
+const SIDE_ROWS = 200, Side = { view: "", rows: SIDE_ROWS, more: 0 };
+const _renderSidebarLib = renderSidebar;
+renderSidebar = function () {
+  Side.more = 0;
+  _renderSidebarLib();
+  if (Side.more > 0) $("#side-list").append(h("button", { class: "btn sm lib-older", onclick: () => { Side.rows += SIDE_ROWS; renderSidebar(); } }, I18N.f("Afficher les plus anciennes ({X})", Side.more)));
+};
 // l'étoile sur la ligne, et sous elle les passages trouvés
 function sideExtras(el, s) {
   if (markOf(s.id).favorite) el.querySelector(".t").prepend(h("span", { class: "lib-star", title: "Favori" }, "★ "));
