@@ -1062,7 +1062,22 @@ async function aboutExtras() {
       st.installed ? h("button", { class: "btn", onclick: () => doInstall(true) }, "Créer un raccourci sur le Bureau") : h("button", { class: "btn primary", disabled: st.dev, onclick: () => doInstall(true) }, "Installer")),
     row("Lancer au démarrage de Windows", "CAMRA démarre réduit dans la zone de notification (utile pour les tâches programmées)",
       sw(st.autostart, async v => { try { const on = await rpc("install.autostart", { on: v }); S.settings.autoStart = on; } catch (e) { toast(e.message, "err"); } })),
-    row("Désinstaller", "Paramètres Windows > Applications > CAMRA > Désinstaller", h("span", {}))));
+    row("Désinstaller", "Paramètres Windows > Applications > CAMRA > Désinstaller", h("span", {}))),
+    h("h4", {}, "Word, Excel et PowerPoint"), h("div", { class: "card" }, officeRow(st.office)));
+}
+/* the CAMRA pane of Office: shows the state it is in, one button to change it */
+function officeRow(on) {
+  const r = row(on ? "CAMRA est dans Office" : "Mettre CAMRA dans Office", on ? "Bouton CAMRA dans l'onglet Accueil, ou dans Compléments. Redémarre Office s'il n'apparaît pas." : "Pose tes questions et fais modifier ton document sans quitter Word, Excel ou PowerPoint.",
+    h("button", { class: on ? "btn" : "btn primary", onclick: async e => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const now = await rpc("install.office", { on: !on });
+        r.replaceWith(officeRow(now));
+        toast(now ? "CAMRA est ajouté à Office : redémarre Word, Excel ou PowerPoint." : "CAMRA est retiré d'Office.", "ok");
+      } catch (x) { b.disabled = false; toast(x.message, "err"); }
+    } }, on ? "Retirer" : "Installer"));
+  return r;
 }
 function prefExtras() {
   const page = $("#set-body .set-page");
