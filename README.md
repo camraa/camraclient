@@ -59,6 +59,14 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
   - L'agent ne lit ni n'écrit les mots de passe, cartes bancaires et codes, n'envoie pas de fichier, ne télécharge rien, et ne suit pas un lien vers un autre site sans ton accord.
   - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes, les fichiers, les outils MCP ni `web_fetch` dans cette conversation.
 
+### Prochaine version
+
+- **Dossiers, épingles et favoris** (clic droit sur une conversation) : ceux du compte, les mêmes que dans CAMRA Web. Sans compte, seule l'épingle marche.
+- **Recherche dans les messages** (historique et Ctrl+K) : sur le PC, sans tenir compte des accents ni des majuscules. Un clic ouvre la conversation au bon message.
+- **Branches** : « Modifier dans une branche » sur un message, « Repartir d'ici » sur une réponse. La conversation d'origine ne change pas, les fichiers du projet non plus.
+- **Export PDF et Word**, en plus de Markdown et de la page web. Le PDF est fait par WebView2, le Word par `docx.js`, le même fichier que dans camra-web : modifier les deux.
+- **Comparer des modèles** : « Continuer avec ce modèle » garde la question et la réponse, sans la redemander ni la payer à nouveau.
+
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
@@ -176,6 +184,10 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Browser.cs` | Navigateur de l'agent : outils, autorisations, règles de sécurité (`wwwroot/browser-page.js` : lecture de la page, `wwwroot/browser.js` : demandes et réglage) |
 | `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
+| `src/Rewind.cs` | « Revenir ici » et branches d'une conversation |
+| `src/Search.cs` | Recherche dans les messages des conversations du PC |
+| `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
+| `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |

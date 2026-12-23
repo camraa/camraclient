@@ -125,6 +125,8 @@ public sealed class MainForm : Form
 
     public void SetZoom(double z) { if (_web.CoreWebView2 != null) _web.ZoomFactor = Math.Clamp(z, 0.5, 2.0); }
 
+    public async Task<bool> SavePdf(string html, string path) { await Pdf.Save(_web.CoreWebView2.Environment, Handle, html, path); return true; }
+
     public void ToggleFullscreen()
     {
         if (!_fullscreen) { _prevState = WindowState; FormBorderStyle = FormBorderStyle.None; WindowState = FormWindowState.Normal; WindowState = FormWindowState.Maximized; }

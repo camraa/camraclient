@@ -175,6 +175,7 @@ public sealed class Session
     public bool ParallelSplit { get; set; }            // each has its own task: keeping one never removes the others
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
+    public string BranchOf { get; set; } = "";          // conversation this one was branched from (Rewind.Branch, CAMRA Web)
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public JsonArray Messages { get; set; } = new();
 }

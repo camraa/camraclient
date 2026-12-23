@@ -252,18 +252,17 @@ function renderSidebar() {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
-    .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
+  const items = sideItems(q, arch);
   let group = null;
   for (const s of items) {
-    const g = s.pinned ? "Épinglées" : groupOf(s.updatedAt);
+    const g = isPinned(s) ? "Épinglées" : groupOf(s.updatedAt);
     if (g !== group) { list.append(h("div", { class: "side-group" }, g)); group = g; }
     const el = h("div", { class: "side-item" + (S.active === s.id ? " active" : "") },
       h("div", { class: "t" }, (S.running.has(s.id) ? "● " : "") + s.title),
       h("div", { class: "m" }, `${Models.pretty(s.model)}${s.cwd ? " · " + baseName(s.cwd) : ""} · ${timeAgo(s.updatedAt)}`));
     el.onclick = () => activate(s.id);
     el.oncontextmenu = e => { e.preventDefault(); sessionMenu(s.id, e.clientX, e.clientY); };
-    list.append(el);
+    list.append(el, ...sideExtras(el, s));
   }
   if (!items.length) list.append(h("div", { class: "empty" }, arch ? "Aucune conversation archivée" : "Aucune conversation"));
 }
@@ -278,10 +277,12 @@ function sessionMenu(id, x, y) {
   if (!s) return;
   showMenu(x, y, [
     { label: "Renommer", run: () => renameSession(id) },
-    { label: s.pinned ? "Désépingler" : "Épingler", run: () => updateSession(id, { pinned: !s.pinned }) },
+    { label: isPinned(s) ? "Désépingler" : "Épingler", run: () => togglePin(id) },
+    ...libraryMenu(id),
     { label: s.archived ? "Désarchiver" : "Archiver", run: async () => { await updateSession(id, { archived: !s.archived }); if (!s.archived) closeTab(id); } },
     { label: "Ouvrir le dossier du projet", disabled: !s.cwd, run: () => rpc("open.folder", { path: s.cwd }) },
     { label: "Mettre dans un projet…", disabled: !S.settings.hasKey, run: () => moveToSpace(id) },
+    { label: "Exporter", sub: exportItems(id) },
     "-",
     { label: "Supprimer", danger: true, run: () => deleteSession(id) },
   ]);
@@ -1005,7 +1006,7 @@ function confirmDialog(title, sub, ok = "Confirmer") {
 function openPalette() {
   const input = h("input", { placeholder: "Rechercher des conversations, commandes…" });
   const list = h("div", { class: "list" });
-  let sel = 0, items = [];
+  let sel = 0, items = [], found = [], timer = 0;
   const render = () => {
     const q = input.value.toLowerCase().trim();
     list.innerHTML = "";
@@ -1013,7 +1014,7 @@ function openPalette() {
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
     const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
-    items = [...cmds, ...sess];
+    items = [...cmds, ...sess, ...found];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
       const el = h("div", { class: "pi" + (i === sel ? " sel" : "") }, h("span", { class: "t" }, it.t), h("span", { class: "m" }, it.m));
@@ -1022,7 +1023,18 @@ function openPalette() {
     });
     if (!items.length) list.append(h("div", { class: "empty" }, "Aucun résultat"));
   };
-  input.oninput = () => { sel = 0; render(); };
+  input.oninput = () => {
+    sel = 0; found = []; render();
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {                                  // then the messages themselves
+      const r = await rpc("search.sessions", { q }).catch(() => null);
+      if (!r || input.value.trim() !== q) return;
+      found = r.items.filter(x => x.hits.length).map(x => ({ t: x.title, m: x.hits[0].parts.map(p => p[0]).join(""), run: () => openAt(x.id, x.hits[0].index) }));
+      render();
+    }, 250);
+  };
   input.onkeydown = e => {
     if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(sel + 1, items.length - 1); render(); }
     if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(sel - 1, 0); render(); }
@@ -1302,6 +1314,17 @@ const MockAccount = {
   },
 };
 
+const MockLibrary = {
+  folders: [], marks: {},
+  call(path, b) {
+    if (!b) return JSON.parse(JSON.stringify({ folders: this.folders, marks: Object.values(this.marks), limits: { folders: 100, name: 60 } }));
+    if (path === "/api/library/folder") { const f = this.folders.find(x => x.id === b.id); if (f) f.name = b.name; else this.folders.push({ id: b.id = "f" + Date.now(), name: b.name }); return { success: true, id: b.id }; }
+    if (path === "/api/library/folder/delete") { this.folders = this.folders.filter(f => f.id !== b.id); for (const m of Object.values(this.marks)) if (m.folder === b.id) m.folder = null; }
+    if (path === "/api/library/mark") { const { conversation: id, ...c } = b; this.marks[id] = { id, folder: null, pinned: false, favorite: false, ...this.marks[id], ...c }; }
+    return { success: true };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1330,6 +1353,15 @@ const Mock = {
       case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
+      case "library.call": return MockLibrary.call(p.path, p.body);
+      case "session.delete": delete this.sessions[p.id]; return true;
+      case "session.branch": { const s = this.sessions[p.id], b = { ...s, id: "s" + now, branchOf: s.id, title: p.index ? "⑂ " + s.title.replace(/^⑂ /, "") : "New conversation", messages: s.messages.slice(0, p.index), updatedAt: now }; this.sessions[b.id] = b; return b; }
+      case "session.export": this.exported = p; return "C:\\Users\\demo\\essai." + p.ext;
+      case "search.sessions": return { items: Object.values(this.sessions).flatMap(s => {
+        const hits = s.messages.flatMap((m, index) => { const text = msgText(m.content), at = text.toLowerCase().indexOf(p.q.toLowerCase()), end = at + p.q.length; return at < 0 ? [] : [{ index, parts: [[text.slice(Math.max(0, at - 50), at), false], [text.slice(at, end), true], [text.slice(end, at + 120), false]] }]; }).slice(0, 2);
+        return hits.length ? [{ id: s.id, title: s.title, hits }] : []; }) };
+      case "compare.start": p.models.forEach((model, i) => setTimeout(() => dispatch({ event: "cmp.done", data: { runId: "r", model, content: "Réponse de **" + model + "**.", ms: 1200 + i * 400, firstMs: 300, prompt: 40, completion: 60 } }), 200 * (i + 1))); return "r";
+      case "compare.keep": { const s = { id: "s" + now, title: p.text.slice(0, 48), model: p.model, mode: "agent", cwd: p.cwd, effort: "default", messages: [{ role: "user", content: p.text }, { role: "assistant", content: p.answer, model: p.model, usage: { prompt: p.prompt, completion: p.completion } }], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.list": return Object.values(this.sessions);
       case "chat.send": {
         const s = this.sessions[p.id];

@@ -690,3 +690,19 @@ body.resizing #rp-art iframe{pointer-events:none}
 .pr-use i{grid-row:span 2;font-style:normal;font-size:18px}
 .pr-use small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr-use:hover b{color:var(--accent)}
+
+/* folders, search in the messages, branches (library.js) */
+#side-lib{display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow-y:auto}
+#side-lib.hidden{display:none}
+.lib-chip{max-width:100%;padding:3px 10px;border-radius:99px;background:var(--surface);color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-chip:hover{color:var(--text)}
+.lib-chip[aria-pressed="true"]{background:var(--accent);color:#fff}
+.lib-acts{flex-basis:100%;display:flex;gap:12px;padding:0 4px;font-size:12px}
+.lib-acts button{color:var(--dim)} .lib-acts button:hover{color:var(--text)}
+.lib-star{color:var(--amber)}
+.lib-hit{display:block;width:calc(100% - 14px);margin:0 0 4px 12px;padding:4px 8px;border-left:2px solid var(--line2);color:var(--dim);font-size:11.5px;line-height:1.4;text-align:left;overflow-wrap:anywhere}
+.lib-hit:hover{color:var(--text);border-color:var(--accent)}
+.lib-hit mark{background:none;color:var(--accent);font-weight:600}
+.lib-flash{animation:lib-flash 2s ease-out;border-radius:10px}
+@keyframes lib-flash{0%,50%{background:var(--surface2);box-shadow:0 0 0 6px var(--surface2)}}
+.rw-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
