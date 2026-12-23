@@ -52,24 +52,18 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
-### Prochaine version
+### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
   - Chaque nouveau site demande ton accord, pour la conversation en cours. Un clic ou une saisie aussi, sauf si tu fais confiance au site ; payer, envoyer ou supprimer est redemandé à chaque fois (reconnu aux mots du bouton : une aide, pas une garantie). « Accepter automatiquement » ne compte que pour un site local (`localhost`).
   - L'agent ne lit ni n'écrit les mots de passe, cartes bancaires et codes, n'envoie pas de fichier, ne télécharge rien, et ne suit pas un lien vers un autre site sans ton accord.
   - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes, les fichiers, les outils MCP ni `web_fetch` dans cette conversation.
-
-### Prochaine version
-
 - **Dossiers, épingles et favoris** (clic droit sur une conversation) : ceux du compte, les mêmes que dans CAMRA Web. Sans compte, seule l'épingle marche.
 - **Recherche dans les messages** (historique et Ctrl+K) : sur le PC, sans tenir compte des accents ni des majuscules. Un clic ouvre la conversation au bon message.
 - **Importer de ChatGPT ou Claude** (menu Fichier, ou `/importer`) : à partir du fichier d'export de ces services, lu sur le PC. Dates gardées, rien en double, sans les images.
 - **Branches** : « Modifier dans une branche » sur un message, « Repartir d'ici » sur une réponse. La conversation d'origine ne change pas, les fichiers du projet non plus.
 - **Export PDF et Word**, en plus de Markdown et de la page web. Le PDF est fait par WebView2, le Word par `docx.js`, le même fichier que dans camra-web : modifier les deux.
 - **Comparer des modèles** : « Continuer avec ce modèle » garde la question et la réponse, sans la redemander ni la payer à nouveau.
-
-### Après la v0.17
-
 - **Conversation vocale** (bouton onde du champ de saisie, ou Ctrl+Shift+Y) : tu parles, le message part après un silence, Camra répond à voix haute, puis t'écoute de nouveau. L'écoute est celle de la dictée (Whisper sur le PC, puis Windows), la voix est une de celles installées dans Windows : rien à payer. Voix et vitesse au choix dans la barre. Le code n'est pas lu, et les autorisations de l'agent se donnent toujours à l'écran. `src/wwwroot/voice.js` est commun avec CAMRA Web, `app13.js` fait le lien avec l'app.
 
 ### Nouveautés v0.17
