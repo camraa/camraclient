@@ -751,3 +751,18 @@ body.resizing #rp-art iframe{pointer-events:none}
 .im-row b{font-size:13px;font-weight:500;overflow-wrap:anywhere}
 .im-row input,.im-check input{accent-color:var(--accent);margin-top:2px}
 .im-check{padding:0 12px}
+
+/* writing styles and private conversation (styles.js) */
+.st-row small{display:block;color:var(--muted);max-height:4.5em;overflow:hidden}
+.composer.private{border:1.5px dashed var(--accent)}
+.private-bar{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:12.5px;color:var(--muted)}
+.private-bar .link{color:var(--accent)}
+#btn-private.on{background:var(--surface3);color:var(--accent)}
+#home-private{display:none;text-align:center;max-width:620px;margin:0 auto 22px}
+#home-private i svg{width:48px;height:48px;color:var(--accent)}
+#home-private h2{margin:6px 0 10px}
+#home-private p{margin:0 0 10px;line-height:1.55}
+#home-private p.muted{font-size:13px}
+.private-draft #home-private{display:block}
+.private-draft :is(.brand,#home-banner,#home-project,#home-space,#home-assistant,#home-templates,#home-recent){display:none}
+#chat.private .chat-head button{display:none}

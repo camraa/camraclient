@@ -32,6 +32,7 @@ static class L
         ["Connexion refusée. Tu peux fermer cet onglet et revenir dans CAMRA."] = ["Sign-in refused. You can close this tab and go back to CAMRA.", "Conexión rechazada. Puedes cerrar esta pestaña y volver a CAMRA.", "Anmeldung abgelehnt. Du kannst diesen Tab schließen und zu CAMRA zurückkehren.", "Login recusado. Você pode fechar esta aba e voltar ao CAMRA.", "Accesso rifiutato. Puoi chiudere questa scheda e tornare a CAMRA.", "登录被拒绝。你可以关闭此标签页并返回 CAMRA。", "Вход отклонён. Можно закрыть вкладку и вернуться в CAMRA."],
         ["Ouvrir CAMRA"] = ["Open CAMRA", "Abrir CAMRA", "CAMRA öffnen", "Abrir o CAMRA", "Apri CAMRA", "打开 CAMRA", "Открыть CAMRA"],
         ["Nouvelle conversation"] = ["New conversation", "Nueva conversación", "Neue Unterhaltung", "Nova conversa", "Nuova conversazione", "新对话", "Новый диалог"],
+        ["Conversation privée"] = ["Private conversation", "Conversación privada", "Private Unterhaltung", "Conversa privada", "Conversazione privata", "私密对话", "Приватный чат"],
         ["Question rapide"] = ["Quick question", "Pregunta rápida", "Schnelle Frage", "Pergunta rápida", "Domanda rapida", "快速提问", "Быстрый вопрос"],
         ["Quitter"] = ["Quit", "Salir", "Beenden", "Sair", "Esci", "退出", "Выйти"],
         ["Recherche de mises à jour…"] = ["Checking for updates…", "Buscando actualizaciones…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…", "正在检查更新…", "Поиск обновлений…"],

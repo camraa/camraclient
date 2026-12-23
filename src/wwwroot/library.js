@@ -117,7 +117,7 @@ function sideItems(q, arch) {
   drawLibrary();
   if (Find.q !== q.trim()) findSoon(q.trim());
   const inView = id => !Lib.view || (Lib.view === "fav" ? markOf(id).favorite : markOf(id).folder === Lib.view);
-  const all = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && inView(s.id)
+  const all = [...S.sessions.values()].filter(s => !s.private && !!s.archived === arch && inSpace(s.id) && inView(s.id)
     && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || Find.items.has(s.id)))
     .sort((a, b) => (isPinned(b) - isPinned(a)) || (b.updatedAt - a.updatedAt));
   const view = JSON.stringify([q, arch, Lib.view, $("#side-space")?.value]);

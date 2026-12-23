@@ -235,7 +235,7 @@ function renderHome() {
   $("#home-project-path").textContent = cwd || "";
   const box = $("#home-recent");
   box.innerHTML = "";
-  const recent = [...S.sessions.values()].filter(s => !s.archived && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && !s.private && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   if (recent.length) {
     box.append(h("div", { class: "home-label" }, "Récentes"));
     for (const s of recent)
@@ -1013,7 +1013,7 @@ function openPalette() {
   const render = () => {
     const q = input.value.toLowerCase().trim();
     list.innerHTML = "";
-    const sess = [...S.sessions.values()].filter(s => !q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q))
+    const sess = [...S.sessions.values()].filter(s => !s.private && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
     const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
@@ -1330,6 +1330,17 @@ const MockLibrary = {
   },
 };
 
+const MockStyles = {
+  mine: [{ id: "u1", name: "Mes e-mails", text: "Phrases courtes, tutoiement, pas de listes." }],
+  call(path, b) {
+    if (!b) return JSON.parse(JSON.stringify({ presets: ["concise", "explain", "formal"].map(id => ({ id, text: "…" })), mine: this.mine, max: 30 }));
+    if (path.endsWith("/delete")) { this.mine = this.mine.filter(s => s.id !== b.id); return { success: true }; }
+    const id = b.id || "u" + (this.mine.length + 2), i = this.mine.findIndex(s => s.id === id);
+    this.mine.splice(i < 0 ? this.mine.length : i, 1, { ...b, id });
+    return { success: true, id };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1343,6 +1354,7 @@ const Mock = {
       case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
       case "spaces.call": return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
+      case "styles.call": return MockStyles.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
@@ -1355,7 +1367,7 @@ const Mock = {
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
       case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, remote: !!c.url, signedIn: !!(this.signed || {})[c.name], status: !c.enabled ? "stopped" : c.url && !(this.signed || {})[c.name] ? "auth" : "ready", error: "", tools: c.enabled && !(c.url && !(this.signed || {})[c.name]) ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
-      case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
+      case "session.create": { const s = { id: "s" + now, title: p.private ? "Conversation privée" : "New conversation", private: !!p.private, style: p.style || "", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
       case "library.call": return MockLibrary.call(p.path, p.body);
@@ -1372,7 +1384,7 @@ const Mock = {
       case "chat.send": {
         const s = this.sessions[p.id];
         const um = { role: "user", content: p.text };
-        s.messages.push(um); s.title = p.text.slice(0, 40);
+        s.messages.push(um); if (!s.private) s.title = p.text.slice(0, 40);
         dispatch({ event: "msg.append", data: { sessionId: s.id, index: s.messages.length - 1, message: um } });
         dispatch({ event: "turn.start", data: { sessionId: s.id } });
         const reply = "Voici un **aperçu** de l'interface (mode navigateur).\n\n```js\nconst api = \"https://api.camra.fr/v1\";\nconsole.log(api);\n```\n\n- Point 1\n- Point 2";

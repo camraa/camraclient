@@ -253,6 +253,17 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
+    // Writing styles, shared with CAMRA Web. See camra-api styles.js.
+    static readonly System.Text.RegularExpressions.Regex StylePath = new(@"^/api/styles(/delete)?\z");
+
+    public static async Task<JsonNode?> Styles(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!StylePath.IsMatch(path)) throw new ArgumentException("Chemin de style invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les styles.");
+        return await Account(path, body, ct, key);
+    }
+
     // Projects (instructions, files, conversations), assistants and prompts, shared with CAMRA Web. See camra-api spaces.js,
     // assistants.js and prompts.js. The last path reads a shared assistant before it is added.
     static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(/delete|/file|/file/delete|/move)?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");

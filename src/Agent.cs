@@ -194,7 +194,7 @@ public sealed class Agent(IAgentHost bridge)
         "type=svg pour un dessin. Page autonome : CSS et JavaScript dans le fichier, aucune bibliothèque, police, image ni requête externe (le réseau est bloqué), pas de alert/confirm/prompt, rien n'est gardé après fermeture, lisible sur téléphone.\n" +
         "Pour modifier un artifact, renvoie le bloc complet avec le même id. Pas d'artifact pour un extrait de code, une commande ou un script sans rendu visuel. Autour du bloc, une ou deux phrases suffisent.\n";
 
-    string SystemPrompt(Session s)
+    internal string SystemPrompt(Session s)
     {
         var st = Store.Instance.Settings;
         var sb = new StringBuilder();
@@ -234,9 +234,11 @@ public sealed class Agent(IAgentHost bridge)
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         sb.Append('\n').Append(ArtifactPrompt);
         if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
-        sb.Append(AccountAi.Prompt(memory: !Spaces.Foreign(s)));
+        if (s.Private) sb.Append("Conversation privée : elle n'est pas enregistrée, et tu n'as pas accès à la mémoire.\n");
+        sb.Append(AccountAi.Prompt(memory: !s.Private && !Spaces.Foreign(s)));
         sb.Append(Spaces.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(ProjectMap.Prompt(s.Cwd, Jail(s)));
+        sb.Append(Styles.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
         return sb.ToString();
@@ -273,7 +275,7 @@ public sealed class Agent(IAgentHost bridge)
         return arr;
     }
 
-    JsonObject Payload(Session s, JsonArray messages, bool tools)
+    internal JsonObject Payload(Session s, JsonArray messages, bool tools)
     {
         s.Model = Store.Sold(s.Model); // conversations started before 15/12/2026 move to a model Camra still sells
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
@@ -281,7 +283,7 @@ public sealed class Agent(IAgentHost bridge)
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
-            if (Spaces.Foreign(s))
+            if (s.Private || Spaces.Foreign(s))
                 foreach (var d in defs.Where(d => d?["function"]?["name"]?.ToString() is "remember" or "forget").ToList()) defs.Remove(d);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
@@ -305,7 +307,7 @@ public sealed class Agent(IAgentHost bridge)
         try
         {
             await StartMcp(s);
-            await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
+            await Task.WhenAll(AccountAi.Refresh(cts.Token), Styles.Refresh(s, cts.Token), s.Private ? Task.CompletedTask : Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             if (s.Mode != "chat") await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
             var noTools = false; // the model refused them

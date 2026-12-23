@@ -523,6 +523,12 @@ public sealed class Bridge : IAgentHost
                 if (p["body"] != null) AccountAi.Invalidate();
                 return r;
             }
+            case "styles.call":
+            {
+                var r = await SiteClient.Styles(S(p, "path"), p["body"] as JsonObject is { } stb ? (JsonObject)stb.DeepClone() : null, CancellationToken.None);
+                if (p["body"] != null) Styles.Invalidate();
+                return r;
+            }
             case "spaces.call":
                 return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
             case "library.call":
@@ -543,6 +549,7 @@ public sealed class Bridge : IAgentHost
             case "share.create":
             {
                 var s = Sess(p);
+                if (s.Private) throw new Exception("Une conversation privée ne se partage pas.");
                 try
                 {
                     // an artifact alone, or the messages of the conversation
@@ -628,9 +635,10 @@ public sealed class Bridge : IAgentHost
             case "session.create":
             {
                 var cwd = p["cwd"]?.ToString();
-                var s = store.CreateSession(cwd);
+                var s = store.CreateSession(cwd, p["private"]?.GetValue<bool>() == true);
                 if (p["model"]?.ToString() is { Length: > 0 } m) s.Model = m;
-                if (p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
+                if (p["mode"]?.ToString() is "agent" or "chat" or "plan" && !s.Private) s.Mode = p["mode"]!.ToString();
+                if (p["style"]?.ToString() is { } style && Styles.Valid(style)) s.Style = style;
                 store.SaveSession(s);
                 return Store.Summary(s);
             }
@@ -647,9 +655,10 @@ public sealed class Bridge : IAgentHost
                     if (rec.Count > 6) rec.RemoveRange(6, rec.Count - 6);
                     store.SaveSettings();
                 }
-                if (p["mode"] is JsonNode mo && mo.ToString() is "agent" or "chat" or "plan") s.Mode = mo.ToString();
+                if (!s.Private && p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
+                if (p["style"]?.ToString() is { } style && Styles.Valid(style)) s.Style = style;
                 if (p["effort"] is JsonNode ef) s.Effort = ef.ToString();
-                if (p["cwd"] is JsonNode c)
+                if (p["cwd"] is JsonNode c && !s.Private)
                 {
                     s.Cwd = c.ToString();
                     if (s.Cwd != "")
