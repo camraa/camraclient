@@ -11,6 +11,8 @@ public interface IAgentHost
     void SyncSoon();
     Task<IBrowserPage> BrowserPage() => throw new PlatformNotSupportedException();
     void BrowserDone(string sessionId) { }
+    Task<IPcScreen> PcScreen() => throw new PlatformNotSupportedException();
+    void PcDone(string sessionId) { }
 }
 
 public sealed class Agent(IAgentHost bridge)
@@ -26,6 +28,19 @@ public sealed class Agent(IAgentHost bridge)
 
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
     public bool IsRemote(string id) => _remote.ContainsKey(id);
+
+    readonly ConcurrentDictionary<string, string> _workFiles = new(); // Work mode: the folder whose files may be changed without asking, until the app closes
+
+    /// <summary>"Camra can create and change the files of this folder", ticked when the work was started. False = too wide, each file will be asked.</summary>
+    public bool AllowWorkFiles(Session s)
+    {
+        if (Work.TooWide(s.Cwd)) return false;
+        _workFiles[s.Id] = s.Cwd;
+        return true;
+    }
+
+    Pc? _pc;
+    Pc Desktop => _pc ??= new(bridge.PcScreen, IsRunning);
 
     Browser? _browser;
     Browser Web => _browser ??= new(bridge.BrowserPage, IsRunning);
@@ -241,8 +256,10 @@ public sealed class Agent(IAgentHost bridge)
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
         sb.Append(Ask.Prompt(s));
         sb.Append(Plan.Prompt(s, IsRemote(s.Id)));
-        if (!_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
+        sb.Append(Work.Prompt(s));
+        if (!s.Work && !_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
         sb.Append(Browser.Prompt(s));
+        sb.Append(Pc.Prompt(s, IsRemote(s.Id)));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -257,7 +274,7 @@ public sealed class Agent(IAgentHost bridge)
         if (s.Private) sb.Append("Conversation privée : elle n'est pas enregistrée, et tu n'as pas accès à la mémoire.\n");
         sb.Append(AccountAi.Prompt(memory: !s.Private && !Spaces.Foreign(s)));
         sb.Append(Spaces.Prompt(s));
-        if (s.Mode is "agent" or "plan") sb.Append(ProjectMap.Prompt(s.Cwd, Jail(s)));
+        if (s.Mode is "agent" or "plan" && !s.Work) sb.Append(ProjectMap.Prompt(s.Cwd, Jail(s)));
         sb.Append(Styles.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
@@ -310,6 +327,8 @@ public sealed class Agent(IAgentHost bridge)
             Plan.AddTools(defs, s, IsRemote(s.Id));
             Schedule.AddTools(defs, s, IsRemote(s.Id));
             Browser.AddTools(defs, s);
+            Pc.AddTools(defs, s, IsRemote(s.Id));
+            Work.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -330,7 +349,7 @@ public sealed class Agent(IAgentHost bridge)
             await StartMcp(s);
             await Task.WhenAll(AccountAi.Refresh(cts.Token), Styles.Refresh(s, cts.Token), s.Private ? Task.CompletedTask : Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
-            if (s.Mode != "chat") await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
+            if (s.Mode != "chat" && !s.Work) await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
             var noTools = false; // the model refused them
             var tests = new AutoTest.Turn();
             void Partial(StringBuilder to, string ev, string t)
@@ -364,7 +383,7 @@ public sealed class Agent(IAgentHost bridge)
 
                 // done after changing code: the app adds the test run to the answer, and it goes through the same path as any command
                 string? autoTest = null;
-                if (r.ToolCalls.Count == 0 && tests.Due && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
+                if (r.ToolCalls.Count == 0 && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
                 {
                     autoTest = "tests_" + Guid.NewGuid().ToString("N")[..12];
                     r.ToolCalls.Add(new ToolCall { Id = autoTest, Name = "run_command", Args = new StringBuilder(new JsonObject { ["command"] = testCommand, ["timeout_seconds"] = AutoTest.Timeout }.ToJsonString()) });
@@ -401,6 +420,7 @@ public sealed class Agent(IAgentHost bridge)
                     JsonArray? asked = null;
                     JsonObject? plan = null;
                     JsonObject? tested = null;
+                    JsonArray? files = null;
                     var readSite = ""; // public site whose content is in the result (Browser.Tainted)
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
@@ -413,6 +433,8 @@ public sealed class Agent(IAgentHost bridge)
                         (result, asked) = await AskUser(s, tc.Id, args, cts.Token);
                     else if (tc.Name == Ask.TasksTool && Ask.CanList(s))
                         result = Ask.TasksResult(args);
+                    else if (tc.Name == Work.Deliver && Work.CanUse(s))
+                        (result, files) = Work.DeliverFiles(s, args);
                     else if (tc.Name == Plan.Tool && Plan.CanSubmit(s, remoteTurn))
                     {
                         (result, plan) = await SubmitPlan(s, tc.Id, args, cts.Token);
@@ -422,17 +444,19 @@ public sealed class Agent(IAgentHost bridge)
                         result = "Refusé : pas de tâche programmée depuis cette conversation.";
                     else if (tc.Name == Schedule.Tool && Schedule.Read(args, s, DateTime.Now) is { Task: null } bad)
                         result = bad.Error;
-                    else if (Browser.Handles(tc.Name))
+                    else if (Browser.Handles(tc.Name) || Pc.Handles(tc.Name))
                     {
                         var busy = () => bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
                         busy();
-                        (result, readSite) = await Web.Run(s, tc.Name, args, async a =>
+                        async Task<string> May(BrowserAsk a)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, a.Summary, args, null, null, a.ToJson(), cts.Token);
                             cts.Token.ThrowIfCancellationRequested();
                             busy();
                             return d;
-                        }, remoteTurn || Spaces.Foreign(s), cts.Token);
+                        }
+                        (result, readSite) = Pc.Handles(tc.Name) ? await Desktop.Run(s, tc.Name, args, May, remoteTurn, Spaces.Foreign(s), cts.Token)
+                            : await Web.Run(s, tc.Name, args, May, remoteTurn || Spaces.Foreign(s), cts.Token);
                     }
                     else
                     {
@@ -447,7 +471,7 @@ public sealed class Agent(IAgentHost bridge)
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
-                                : _alwaysAllow.ContainsKey(alwaysKey), service) || tc.Name == Schedule.Tool)
+                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
                                 remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false });
@@ -485,6 +509,7 @@ public sealed class Agent(IAgentHost bridge)
                     };
                     if (plan != null) tm["plan"] = plan;   // idem
                     if (tested != null) tm["tests"] = tested; // idem
+                    if (files != null) tm["files"] = files;  // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
                     if (readSite != "") tm["site"] = readSite; // not sent to the model either
                     if (sub != null && sub.Prompt + sub.Completion > 0)
@@ -509,6 +534,7 @@ public sealed class Agent(IAgentHost bridge)
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
             bridge.BrowserDone(s.Id);
+            bridge.PcDone(s.Id);
             s.Unread = true;
             if (error != null && CutAnswer(text.ToString(), think.ToString(), s.Model) is { } cut)
             {

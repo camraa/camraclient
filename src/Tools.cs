@@ -9,7 +9,7 @@ public static class Tools
 {
     public const int MaxOutput = 30000;
 
-    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create };
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize };
 
     static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
     {
@@ -168,6 +168,11 @@ public static class Tools
         "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
         Schedule.Tool => Arg(args, "name"),
+        Work.Organize => Work.DescribeMoves(args),
+        "pc_open" or "pc_read" => Arg(args, "app"),
+        "pc_click" => $"[{Arg(args, "ref")}]",
+        "pc_type" => $"[{Arg(args, "ref")}] {Arg(args, "text")}",
+        "pc_key" => Arg(args, "keys"),
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -196,6 +201,7 @@ public static class Tools
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
             if (name == ProjectMap.Tool)
                 return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
+            if (name == Work.Organize) return jail == null ? await Task.Run(() => Work.OrganizeFiles(s, args)) : "Refusé : indisponible depuis camra.fr.";
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))

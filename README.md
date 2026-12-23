@@ -64,6 +64,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 ### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
+- **Mode Travail** (onglet Travail de l'accueil, `/travail`), pour ceux qui ne codent pas : un but, un dossier, et l'agent rend les fichiers finis. Il montre d'abord ses étapes (à valider ou corriger), range sans rien supprimer ni écraser (`organize_files`, annulable) et termine par une carte « Tes fichiers sont prêts » (`deliver_files`). On peut l'autoriser au départ à créer et modifier les fichiers de ce dossier ; une commande demande toujours l'accord.
+- **Utiliser les logiciels du PC** (`pc_apps`, `pc_open`, `pc_read`, `pc_click`, `pc_type`, `pc_key` ; Windows, modes Agent et Travail, désactivé par défaut : Réglages → Préférences) : l'agent lit les fenêtres par l'accessibilité de Windows (du texte, pas de capture d'écran), clique et écrit. Accord par logiciel et par conversation ; envoyer, payer, supprimer ou installer est redemandé à chaque fois. Navigateurs, terminaux et gestionnaires de mots de passe exclus, champs de mot de passe jamais lus ni remplis. Un bandeau reste affiché : **Arrêter** ou `Ctrl+Alt+Échap` stoppe tout. Un logiciel qui n'expose rien à l'accessibilité (jeux, dessin) ne peut pas être piloté.
   - Chaque nouveau site demande ton accord, pour la conversation en cours. Un clic ou une saisie aussi, sauf si tu fais confiance au site ; payer, envoyer ou supprimer est redemandé à chaque fois (reconnu aux mots du bouton : une aide, pas une garantie). « Accepter automatiquement » ne compte que pour un site local (`localhost`).
   - L'agent ne lit ni n'écrit les mots de passe, cartes bancaires et codes, n'envoie pas de fichier, ne télécharge rien, et ne suit pas un lien vers un autre site sans ton accord.
   - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes, les fichiers, les outils MCP ni `web_fetch` dans cette conversation.
@@ -262,6 +264,8 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
 | `src/Browser.cs` | Navigateur de l'agent : outils, autorisations, règles de sécurité (`wwwroot/browser-page.js` : lecture de la page, `wwwroot/browser.js` : demandes et réglage) |
 | `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
+| `src/Work.cs` | Mode Travail : consignes, rangement et remise des fichiers |
+| `src/Pc.cs`, `src/PcWindows.cs` | Logiciels du PC : règles et accords, puis lecture et actions par l'accessibilité de Windows |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
 | `src/Rewind.cs` | « Revenir ici » et branches d'une conversation |
 | `src/Research.cs` | Recherche approfondie : plan, recherches, lecture des pages, rapport (interface : `wwwroot/research.js`) |

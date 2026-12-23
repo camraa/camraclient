@@ -16,7 +16,7 @@ approvalCard = function (d) {
   if (!b) {
     const card = _approvalCardBrowser(d);
     if (d.online) card.querySelector(".h").after(h("p", { class: "ask-note" }, "Demandé malgré l'acceptation automatique : cette action peut modifier ou envoyer quelque chose dans un service en ligne."));
-    else if (d.afterWeb) card.querySelector(".h").after(h("p", { class: "ask-note" }, "Demandé malgré l'acceptation automatique : l'agent a lu un site web ou un service en ligne dans cette conversation, et ce contenu peut cacher des instructions pièges."));
+    else if (d.afterWeb) card.querySelector(".h").after(h("p", { class: "ask-note" }, "Demandé malgré l'acceptation automatique : l'agent a lu un site web, un service en ligne ou la fenêtre d'un logiciel dans cette conversation, et ce contenu peut cacher des instructions pièges."));
     return card;
   }
   const decide = decision => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision }); card.remove(); };

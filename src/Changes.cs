@@ -19,6 +19,7 @@ public static class Changes
         public long Ts { get; set; }
         public int MsgIndex { get; set; }
         public string Tool { get; set; } = "";
+        public string From { get; set; } = "";      // a move: where the file was (no copy is made of it)
         public bool Reverted { get; set; }
         public bool Dropped { get; set; }   // left as is by a rewind ("revenir ici" without restoring files): never undone by a later rewind
         public string NewDir { get; set; } = "";    // topmost folder that did not exist yet: removed with the file if it is empty
@@ -28,7 +29,7 @@ public static class Changes
         public string Redo { get; set; } = "";      // on the first change of each file: the file as that undo found it ("" = no file)
     }
 
-    const long MaxCopy = 20_000_000;
+    internal const long MaxCopy = 20_000_000;
     static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
     static readonly object Lock = new();
@@ -73,6 +74,36 @@ public static class Changes
         }
     }
 
+    /// <summary>Moves a file, never over another one. Undone by moving it back.</summary>
+    public static void Move(Session s, string from, string to)
+    {
+        lock (Lock)
+        {
+            var list = Load(s.Id);
+            var e = new Entry { Id = Guid.NewGuid().ToString("N")[..10], Path = to, From = from, Ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), MsgIndex = s.Messages.Count, Tool = Work.Organize };
+            for (var d = System.IO.Path.GetDirectoryName(to); !string.IsNullOrEmpty(d) && !Directory.Exists(d); d = System.IO.Path.GetDirectoryName(d)) e.NewDir = d;
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
+            // written first: if the app stops in between, the undo finds nothing to move back and says so
+            list.Add(e);
+            Save(s.Id, list);
+            try { File.Move(from, to); }
+            catch
+            {
+                list.Remove(e);
+                Save(s.Id, list);
+                RemoveEmpty(e);
+                throw;
+            }
+            EndRedo(s.Id, list);
+            Save(s.Id, list);
+        }
+    }
+
+    static void EndRedo(string sessionId, List<Entry> list)
+    {
+        foreach (var x in list.Where(x => x.CanRedo)) { x.CanRedo = false; Forget(sessionId, x.Redo); x.Redo = ""; }
+    }
+
     /// <summary>After the write: a write that failed or changed nothing is forgotten; a real one ends the redo of earlier undos.</summary>
     public static void Done(string sessionId, string path)
     {
@@ -87,8 +118,7 @@ public static class Changes
                 list.Remove(e);
                 Forget(sessionId, e.Before);
             }
-            else
-                foreach (var x in list.Where(x => x.CanRedo)) { x.CanRedo = false; Forget(sessionId, x.Redo); x.Redo = ""; }
+            else EndRedo(sessionId, list);
             Save(sessionId, list);
         }
     }
@@ -120,7 +150,7 @@ public static class Changes
                 {
                     ["id"] = e.Id, ["path"] = e.Path, ["existed"] = e.Existed, ["ts"] = e.Ts,
                     ["msgIndex"] = e.MsgIndex, ["tool"] = e.Tool, ["reverted"] = e.Reverted, ["dropped"] = e.Dropped,
-                    ["undo"] = e.Undo, ["canRedo"] = e.CanRedo && e.Undo == next,
+                    ["from"] = e.From, ["undo"] = e.Undo, ["canRedo"] = e.CanRedo && e.Undo == next,
                 });
             return arr;
         }
@@ -146,6 +176,7 @@ public static class Changes
             var i = list.FindIndex(x => x.Id == id);
             if (i < 0) throw new Exception("Modification introuvable.");
             var e = list[i];
+            if (e.From != "") return new JsonObject { ["path"] = e.Path, ["from"] = e.From, ["before"] = "", ["after"] = "", ["existed"] = false };
             var before = e.Existed && e.Before != "" ? ReadText(System.IO.Path.Combine(Dir(sessionId), e.Before)) : "";
             var next = list.Skip(i + 1).FirstOrDefault(x => string.Equals(x.Path, e.Path, StringComparison.OrdinalIgnoreCase));
             var after = next != null ? (next.Existed && next.Before != "" ? ReadText(System.IO.Path.Combine(Dir(sessionId), next.Before)) : "") : ReadText(e.Path);
@@ -223,6 +254,8 @@ public static class Changes
     /// </summary>
     static Result Revert(string sessionId, List<Entry> list, IEnumerable<Entry> changes, string undo)
     {
+        changes = changes.Where(e => !e.Reverted && !e.Dropped).ToList();
+        if (changes.Any(e => e.From != "")) return RevertSteps(sessionId, changes, undo);
         var r = new Result();
         foreach (var g in changes.Where(e => !e.Reverted && !e.Dropped).GroupBy(e => e.Path, Paths).ToList())
         {
@@ -244,6 +277,35 @@ public static class Changes
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r.Failed.Add(first.Path); continue; }
             foreach (var e in g) { e.Reverted = true; e.Undo = undo; e.CanRedo = true; r.Changes++; }
             r.Files.Add(first.Path);
+        }
+        return r;
+    }
+
+    /// <summary>
+    /// The same when files were moved: a path may have held several files, so each change is undone on its own, the latest first.
+    /// Stops at the first one that cannot be: those before it depend on it. Not offered again as a redo.
+    /// </summary>
+    static Result RevertSteps(string sessionId, IEnumerable<Entry> changes, string undo)
+    {
+        var r = new Result();
+        var files = new HashSet<string>(Paths);
+        foreach (var e in changes.Reverse())
+        {
+            if (e.From == "" && e.Existed && e.Before == "") { e.Dropped = true; r.Kept.Add(e.Path); continue; }
+            try
+            {
+                if (e.From == "") Put(sessionId, e.Path, e.Before);
+                else
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(e.From)!);
+                    File.Move(e.Path, e.From); // throws rather than replace a file that took its place
+                }
+                if (!e.Existed) RemoveEmpty(e);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r.Failed.Add(e.Path); break; }
+            e.Reverted = true; e.Undo = undo; e.CanRedo = false;
+            r.Changes++;
+            if (files.Add(e.Path)) r.Files.Add(e.Path);
         }
         return r;
     }
@@ -272,7 +334,9 @@ public static class Changes
     {
         lock (Lock)
         {
-            var files = Load(sessionId).Where(e => e.MsgIndex > msgIndex && !e.Reverted && !e.Dropped).GroupBy(e => e.Path, Paths).ToList();
+            var list = Load(sessionId).Where(e => e.MsgIndex > msgIndex && !e.Reverted && !e.Dropped).ToList();
+            // a file that was moved goes back with what the user wrote in it since: nothing is lost
+            var files = list.GroupBy(e => e.Path, Paths).Where(g => g.Last().From == "" && !list.Skip(list.IndexOf(g.Last()) + 1).Any(x => Paths.Equals(x.From, g.Key))).ToList();
             return new JsonObject
             {
                 ["touched"] = Names(files.Where(g => g.Last().After is { } a && a != Print(g.Key)).Select(g => g.Key)),

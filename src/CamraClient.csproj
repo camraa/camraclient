@@ -49,6 +49,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- UIAutomationClient, to read and use the windows of other programs (PcWindows.cs): part of the runtime already in the exe -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="CamraClient.Tests" />
   </ItemGroup>
 </Project>

@@ -123,13 +123,7 @@ public sealed class AutoTestTests : IDisposable
     /// <summary>Plays the model: each answer is a list of (tool, args), empty = "Fini.".</summary>
     async Task<(Session S, List<string> Approvals, int Calls)> Play(Queue<(string, JsonObject)[]> answers, Func<string, string>? approve = null, string message = "Corrige add")
     {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        using var http = new HttpListener();
-        http.Prefixes.Add($"http://127.0.0.1:{port}/");
-        http.Start();
+        using var http = FreePort.Listen(out var port);
         var calls = 0;
         _ = Task.Run(async () =>
         {

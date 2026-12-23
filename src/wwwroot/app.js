@@ -820,7 +820,7 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
@@ -922,7 +922,7 @@ on("turn.end", d => {
 on("session.updated", sum => {
   S.sessions.set(sum.id, sum);
   if (S.cur && S.cur.id === sum.id) {
-    S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
+    S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.work = sum.work; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
     rpc("window.title", { title: `${sum.title} — CAMRA` }).catch(() => {});
   }
   // the sync can announce hundreds of them at once: draw once
@@ -1369,7 +1369,7 @@ const MockStyles = {
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {}, items: [],
-  settings: { baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {
@@ -1394,6 +1394,7 @@ const Mock = {
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
       case "session.create": { const s = { id: "s" + now, title: p.private ? "Conversation privée" : "New conversation", private: !!p.private, style: p.style || "", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];
+      case "work.start": { const s = await this.call("session.create", { model: p.model, mode: p.plan ? "plan" : "agent", cwd: p.cwd }); s.work = true; return { session: s, tooWide: false }; }
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
       case "library.call": return MockLibrary.call(p.path, p.body);
       case "items.list": return { items: [...this.items, ...(p.extra || [])].filter(x => (!p.kind || x.k === p.kind) && (!p.q || (x.name + " " + x.title).toLowerCase().includes(p.q.toLowerCase()))), more: false };
