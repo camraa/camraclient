@@ -652,6 +652,11 @@ public sealed class Bridge : IAgentHost
                 store.Settings.AutoStart = Installer.AutoStartEnabled;
                 store.SaveSettings();
                 return Installer.AutoStartEnabled;
+#if WINDOWS
+            case "install.office":
+                if (p["on"]?.GetValue<bool>() == true) await OfficeAddin.Install(); else OfficeAddin.Remove();
+                return OfficeAddin.Installed;
+#endif
 
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
