@@ -9,6 +9,7 @@ public sealed class Agent(Bridge bridge)
     readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
     readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _approvals = new();
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonArray?>> _questions = new(); // sessionId:callId -> answers (Ask.cs)
+    readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject?>> _plans = new();     // sessionId:callId -> decision (Plan.cs)
     readonly ConcurrentDictionary<string, bool> _alwaysAllow = new(); // sessionId:tool (commands have their own rules: Permissions.cs)
     readonly ConcurrentDictionary<string, string> _rules = new();     // sessionId:callId -> rule chosen with "always"
     readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
@@ -54,6 +55,43 @@ public sealed class Agent(Bridge bridge)
             return (text, asked);
         }
         finally { _questions.TryRemove(s.Id + ":" + callId, out _); }
+    }
+
+    /// <param name="answer">{decision: approve | approve_edits | revise, plan, note}</param>
+    public void AnswerPlan(string sessionId, string callId, JsonObject? answer)
+    {
+        if (_plans.TryRemove(sessionId + ":" + callId, out var tcs)) tcs.TrySetResult(answer);
+    }
+
+    /// <summary>Shows the plan and waits. Approved: the rest of the turn runs in Agent mode.</summary>
+    async Task<(string Text, JsonObject? Shown)> SubmitPlan(Session s, string callId, JsonNode args, CancellationToken ct)
+    {
+        var plan = Plan.Text(args);
+        if (plan == "") return ("Erreur : le plan est vide.", null);
+        var tcs = new TaskCompletionSource<JsonObject?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plans[s.Id + ":" + callId] = tcs;
+        JsonObject? answer;
+        try
+        {
+            bridge.Emit("tool.plan", new JsonObject { ["sessionId"] = s.Id, ["callId"] = callId, ["plan"] = plan });
+            answer = await tcs.Task.WaitAsync(ct);
+        }
+        finally { _plans.TryRemove(s.Id + ":" + callId, out _); }
+        if (Plan.IsApproval(answer))
+        {
+            s.Mode = "agent";
+            if (answer!["decision"]!.ToString() == "approve_edits") // files only: commands still ask
+                foreach (var tool in new[] { "write_file", "edit_file" }) _alwaysAllow[s.Id + ":" + tool] = true;
+            bridge.Emit("session.updated", Store.Summary(s));
+            await StartMcp(s);
+        }
+        return Plan.Result(plan, answer);
+    }
+
+    static async Task StartMcp(Session s)
+    {
+        if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
+            try { await Mcp.Instance.EnsureStarted(); } catch { }
     }
 
     static void AddMsg(Session s, JsonObject m) { lock (s) s.Messages.Add(m); }
@@ -135,8 +173,7 @@ public sealed class Agent(Bridge bridge)
         {
             sb.Append($"Mode PLAN. Dossier du projet : {(string.IsNullOrEmpty(s.Cwd) ? "(aucun)" : s.Cwd)}.\n");
             sb.Append("Tu peux seulement lire, lister et chercher (aucune modification, aucune commande). Explore ce qu'il faut, ");
-            sb.Append("puis rédige un plan d'action numéroté, concret et vérifiable : fichiers à modifier, changements prévus, commandes de vérification, risques. ");
-            sb.Append("N'exécute rien : l'utilisateur validera le plan, puis le fera exécuter en mode Agent.\n");
+            sb.Append("puis rédige un plan d'action numéroté, concret et vérifiable : fichiers à modifier, changements prévus, commandes de vérification, risques.\n");
         }
         else sb.Append("Mode CHAT : conversation simple, sans accès aux fichiers.\n");
         if (s.Mode is "agent" or "plan" && st.WebTools)
@@ -144,13 +181,14 @@ public sealed class Agent(Bridge bridge)
         if (s.Mode is "agent" or "plan")
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
         sb.Append(Ask.Prompt(s));
+        sb.Append(Plan.Prompt(s, IsRemote(s.Id)));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
         if (s.Mode is "agent" or "plan" && Features.Rules(s.Cwd) is var (rulesPath, rules))
             sb.Append($"\nRègles du projet ({Path.GetFileName(rulesPath)}) — à respecter :\n").Append(rules.Trim()).Append('\n');
         if (s.Worktree != "")
-            sb.Append($"\nTu travailles dans une copie de travail git isolée (branche {s.WorktreeBranch}). D'autres agents travaillent en parallèle sur la même tâche ; l'utilisateur gardera la meilleure version.\n");
+            sb.Append($"\nTu travailles dans une copie de travail git isolée (branche {s.WorktreeBranch}). {(s.ParallelSplit ? "D'autres agents font en ce moment d'autres tâches du même projet, chacun dans sa copie : tiens-toi à la tienne." : "D'autres agents travaillent en parallèle sur la même tâche ; l'utilisateur gardera la meilleure version.")}\n");
         if (!string.IsNullOrWhiteSpace(st.CustomInstructions))
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         sb.Append('\n').Append(ArtifactPrompt);
@@ -200,6 +238,8 @@ public sealed class Agent(Bridge bridge)
             var defs = Tools.Definitions(s.Mode);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
+            Plan.AddTools(defs, s, IsRemote(s.Id));
+            Schedule.AddTools(defs, s, IsRemote(s.Id));
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -216,8 +256,7 @@ public sealed class Agent(Bridge bridge)
         StringBuilder text = new(), think = new(); // the answer being received, kept if it is cut
         try
         {
-            if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
-                try { await Mcp.Instance.EnsureStarted(); } catch { }
+            await StartMcp(s);
             await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             var noTools = false; // the model refused them
@@ -278,6 +317,7 @@ public sealed class Agent(Bridge bridge)
                     string result;
                     SubResult? sub = null;
                     JsonArray? asked = null;
+                    JsonObject? plan = null;
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
                     else if (subs.TryGetValue(tc.Id, out var running))
@@ -289,6 +329,15 @@ public sealed class Agent(Bridge bridge)
                         (result, asked) = await AskUser(s, tc.Id, args, cts.Token);
                     else if (tc.Name == Ask.TasksTool && Ask.CanList(s))
                         result = Ask.TasksResult(args);
+                    else if (tc.Name == Plan.Tool && Plan.CanSubmit(s, remoteTurn))
+                    {
+                        (result, plan) = await SubmitPlan(s, tc.Id, args, cts.Token);
+                        if (s.Mode == "agent") step = -1; // the work starts here: a long exploration does not count
+                    }
+                    else if (tc.Name == Schedule.Tool && !Schedule.Can(s, remoteTurn))
+                        result = "Refusé : pas de tâche programmée depuis cette conversation.";
+                    else if (tc.Name == Schedule.Tool && Schedule.Read(args, s, DateTime.Now) is { Task: null } bad)
+                        result = bad.Error;
                     else
                     {
                         var allowed = true;
@@ -298,7 +347,7 @@ public sealed class Agent(Bridge bridge)
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")
-                                : _alwaysAllow.ContainsKey(alwaysKey)))
+                                : _alwaysAllow.ContainsKey(alwaysKey)) || tc.Name == Schedule.Tool)
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                             _approvals[s.Id + ":" + tc.Id] = tcs;
@@ -323,8 +372,8 @@ public sealed class Agent(Bridge bridge)
                         }
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
-                        result = allowed
-                            ? await Tools.Execute(tc.Name, args, s, cts.Token, remote ? Store.Instance.Settings.RemoteFolder ?? "" : null)
+                        result = allowed && tc.Name == Schedule.Tool ? AddTask(s, args)
+                            : allowed ? await Tools.Execute(tc.Name, args, s, cts.Token, remote ? Store.Instance.Settings.RemoteFolder ?? "" : null)
                             : "L'utilisateur a refusé cette action. Demande-lui comment continuer ou propose une alternative.";
                     }
                     var tm = new JsonObject
@@ -335,6 +384,7 @@ public sealed class Agent(Bridge bridge)
                         ["content"] = result,
                         ["ts"] = Now,
                     };
+                    if (plan != null) tm["plan"] = plan;   // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
@@ -381,6 +431,15 @@ public sealed class Agent(Bridge bridge)
             bridge.SyncSoon();
             _ = Task.Run(() => Prepare(s));
         }
+    }
+
+    string AddTask(Session s, JsonNode args)
+    {
+        var (t, error) = Schedule.Read(args, s, DateTime.Now); // again: the card may have waited for hours
+        if (t == null) return error;
+        var r = Schedule.Add(t);
+        bridge.Emit("tasks.updated", Bridge.TasksJson());
+        return r;
     }
 
     /// <summary>Whether a tool waits for the user. <paramref name="always"/>: they already allowed this command, tool or site for good.</summary>

@@ -9,6 +9,7 @@ public sealed class Bridge
 {
     readonly MainForm _form;
     readonly CoreWebView2 _core;
+    CoreWebView2? _quick;            // the small question window, once opened (QuickWindow.cs)
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
@@ -26,22 +27,39 @@ public sealed class Bridge
         _core = core;
         _agent = new Agent(this);
         _compare = new Compare(this);
-        _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; });
+        _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; }, _agent.IsRunning);
         _sync = new SyncService(Emit, id => _agent.IsRunning(id));
         _remote = new RemoteService(this, _agent, _scheduler, _sync);
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
             try { msg = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
-            _ = Task.Run(() => Handle(msg));
+            _ = Task.Run(() => Handle(msg, core));
         };
     }
 
-    void Post(JsonNode n)
+    /// <summary>A second page: it gets every event too, and the answers to its own calls.</summary>
+    public void Attach(CoreWebView2 core)
+    {
+        core.WebMessageReceived += (_, e) =>
+        {
+            JsonNode? msg;
+            try { msg = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+            _ = Task.Run(() => Handle(msg, core));
+        };
+        _quick = core;
+    }
+
+    /// <param name="to">null = an event, for every page.</param>
+    void Post(JsonNode n, CoreWebView2? to = null)
     {
         var json = n.ToJsonString();
         if (_form.IsDisposed) return;
-        try { _form.BeginInvoke(() => { try { _core.PostWebMessageAsJson(json); } catch { } }); } catch { }
+        try { _form.BeginInvoke(() =>
+        {
+            try { (to ?? _core).PostWebMessageAsJson(json); } catch { }
+            if (to == null) try { _quick?.PostWebMessageAsJson(json); } catch { }
+        }); } catch { }
     }
 
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
@@ -53,7 +71,7 @@ public sealed class Bridge
         Post(new JsonObject { ["event"] = ev, ["data"] = data });
     }
 
-    async Task Handle(JsonNode? msg)
+    async Task Handle(JsonNode? msg, CoreWebView2 from)
     {
         var id = msg?["id"]?.DeepClone();
         var method = msg?["method"]?.GetValue<string>() ?? "";
@@ -62,12 +80,12 @@ public sealed class Bridge
         {
             var result = await Dispatch(method, p);
             if (result?.Parent != null) result = result.DeepClone(); // a node already used elsewhere (e.g. also emitted)
-            Post(new JsonObject { ["id"] = id?.DeepClone(), ["result"] = result });
+            Post(new JsonObject { ["id"] = id?.DeepClone(), ["result"] = result }, from);
         }
         catch (Exception ex)
         {
             // fresh id node: the one above may already be attached to the failed reply
-            Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message });
+            Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message }, from);
         }
     }
 
@@ -334,6 +352,23 @@ public sealed class Bridge
                 return true;
             case "window.hotkey":
                 return await OnUi(() => _form.ApplyHotkey());
+            case "quick.show":
+                await OnUi(() => { _ = _form.ShowQuick(); return true; });
+                return true;
+            case "quick.hide":
+                return await OnUi(() => { _form.Quick?.Hide(); return true; });
+            case "quick.fit":
+                return await OnUi(() => { _form.Quick?.Fit(p["height"]?.GetValue<int>() ?? 0); return true; });
+            case "quick.clipboard":
+                return await OnUi(QuickWindow.ReadClipboard);
+            case "quick.open": // go on in the main window
+                return await OnUi(() =>
+                {
+                    _form.Quick?.Hide();
+                    _form.ShowFromTray();
+                    Emit("app.open", new JsonObject { ["id"] = S(p, "id") });
+                    return true;
+                });
             case "app.quit":
                 await OnUi(() => { _form.Quit(); return true; });
                 return true;
@@ -342,7 +377,7 @@ public sealed class Bridge
                 var title = S(p, "title"); var text = S(p, "text");
                 await OnUi(() =>
                 {
-                    if (Form.ActiveForm != _form || !_form.Visible)
+                    if (Form.ActiveForm == null) // not while one of our windows is in use
                     {
                         _form.Balloon(title, text);
                         FlashWindow.Flash(_form);
@@ -379,38 +414,24 @@ public sealed class Bridge
                 return c2 == 0 ? "Dépôt créé." : o2.Trim();
             }
 
+            case "git.publishInfo": return await GitPublish.Info(S(p, "cwd"));
+            case "git.draft": return await GitPublish.Draft(S(p, "cwd"), S(p, "model") is { Length: > 0 } gm ? gm : store.Settings.DefaultModel, S(p, "base"));
+            case "git.publish": return await GitPublish.Run(S(p, "cwd"), p, x => Emit("git.step", new JsonObject { ["cwd"] = S(p, "cwd"), ["step"] = x }));
+
             case "parallel.start":
             {
-                // creates one git worktree + one conversation per model, and sends the same prompt to each
-                var cwd = S(p, "cwd");
-                var text = S(p, "text");
-                if (text.Trim() == "") throw new Exception("Écris la tâche à confier aux agents.");
-                var models = (p["models"] as JsonArray ?? new JsonArray()).Select(m => m!.ToString()).Where(m => m != "").Take(4).ToList();
-                if (models.Count < 2) throw new Exception("Choisis au moins deux agents.");
-                var created = new JsonArray();
-                int i = 0;
-                foreach (var model in models)
-                {
-                    i++;
-                    var wt = await Features.WorktreeCreate(cwd, $"agent{i}-{model}");
-                    var sess = store.CreateSession(wt["path"]!.ToString());
-                    sess.Model = model;
-                    sess.Mode = "agent";
-                    sess.Worktree = wt["path"]!.ToString();
-                    sess.WorktreeBranch = wt["branch"]!.ToString();
-                    sess.WorktreeRoot = wt["root"]!.ToString();
-                    var shortTitle = text.Trim().Replace('\n', ' ');
-                    sess.Title = $"[{i}] " + (shortTitle.Length > 40 ? shortTitle[..40] + "…" : shortTitle);
-                    store.SaveSession(sess);
-                    created.Add(Store.Summary(sess));
-                }
-                foreach (var c in created)
-                {
-                    var sess = store.GetSession(c!["id"]!.ToString())!;
-                    _agent.Send(sess, text, null);
-                }
+                // the same text for every model, or agents: [{model, text}] with a task each (ParallelAgents.cs)
+                var split = p["agents"] is JsonArray;
+                var list = split
+                    ? ((JsonArray)p["agents"]!).Select(a => (Store.Sold(a?["model"]?.ToString()), a?["text"]?.ToString() ?? "")).ToList()
+                    : (p["models"] as JsonArray ?? new JsonArray()).Select(m => (Store.Sold(m?.ToString()), S(p, "text"))).ToList();
+                var made = await ParallelAgents.Create(S(p, "cwd"), list, split);
+                var created = new JsonArray(made.Select(x => (JsonNode)Store.Summary(x.Session)).ToArray());
+                foreach (var (sess, text) in made) _agent.Send(sess, text, null);
                 return created;
             }
+            case "parallel.status": return await ParallelAgents.Status(S(p, "group"), _agent.IsRunning);
+            case "parallel.diff": return await ParallelAgents.Diff(Sess(p));
             case "worktree.keep":
             {
                 var s = Sess(p);
@@ -687,6 +708,10 @@ public sealed class Bridge
 
             case "tool.approve":
                 _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"), S(p, "rule"));
+                return true;
+
+            case "tool.plan":
+                _agent.AnswerPlan(S(p, "id"), S(p, "callId"), p["answer"]?.DeepClone() as JsonObject);
                 return true;
 
             case "tool.answer":

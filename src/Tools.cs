@@ -145,6 +145,7 @@ public static class Tools
         "remember" => Arg(args, "content"),
         "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
+        Schedule.Tool => Arg(args, "name"),
         _ => args?.ToJsonString() ?? ""
     };
 

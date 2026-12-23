@@ -60,6 +60,7 @@ public sealed class Settings
     public bool CloseToTray { get; set; }
     public bool HotkeyEnabled { get; set; } = true;
     public string Hotkey { get; set; } = "Ctrl+Alt+Space";
+    public string HotkeyAction { get; set; } = "quick";  // quick (small window over the other apps) | window
     public long LowBalanceAlert { get; set; } = 100000;
     public bool AutoUpdate { get; set; } = true;
     public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)
@@ -95,8 +96,10 @@ public sealed class ScheduledTask
     public string Cwd { get; set; } = "";
     public string Model { get; set; } = "";
     public string Mode { get; set; } = "agent";
-    public string Kind { get; set; } = "daily";   // daily | weekdays | interval
+    public string Kind { get; set; } = "daily";   // daily | weekdays | weekly (Days) | once (Date) | interval
     public string Time { get; set; } = "08:00";
+    public List<int> Days { get; set; } = new();   // 0 = Sunday … 6 = Saturday
+    public string Date { get; set; } = "";         // yyyy-MM-dd
     public int EveryHours { get; set; } = 4;
     public bool Enabled { get; set; } = true;
     public bool AutoApprove { get; set; }
@@ -156,6 +159,9 @@ public sealed class Session
     public string Worktree { get; set; } = "";         // parallel agents: worktree path
     public string WorktreeBranch { get; set; } = "";
     public string WorktreeRoot { get; set; } = "";     // original repository
+    public string WorktreeBase { get; set; } = "";     // commit it started from
+    public string ParallelId { get; set; } = "";       // agents started together (ParallelAgents.cs)
+    public bool ParallelSplit { get; set; }            // each has its own task: keeping one never removes the others
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
@@ -376,6 +382,8 @@ public sealed class Store
         ["worktree"] = s.Worktree,
         ["worktreeBranch"] = s.WorktreeBranch,
         ["worktreeRoot"] = s.WorktreeRoot,
+        ["parallelId"] = s.ParallelId,
+        ["parallelSplit"] = s.ParallelSplit,
         ["taskId"] = s.TaskId,
     };
 }

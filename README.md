@@ -46,7 +46,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Raccourcis modifiables** (Réglages → Raccourcis).
 - **8 langues** : français, anglais, espagnol, allemand, portugais, italien, chinois, russe.
 - **Export Markdown** d'une conversation (Ctrl+Shift+E).
-- **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut) pour poser une question depuis n'importe où.
+- **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut, modifiable).
 - **Mises à jour automatiques** depuis camra.fr (`https://camra.fr/download/version.json`, vérification SHA-256), GitHub en secours.
 - **Dictée vocale hors ligne** avec Whisper (whisper.cpp) : le modèle (60 à 575 Mo) est téléchargé une fois dans `%LOCALAPPDATA%\CamraClient\whisper`, la reconnaissance Windows sert de secours.
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
@@ -92,13 +92,16 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
-- **Agents en parallèle** (`/parallel`) : plusieurs agents sur la même tâche, chacun dans sa copie du projet (git worktree + branche) ; **« Garder cette version »** fusionne le meilleur résultat et supprime les autres copies.
 - **Panneau Git** : statut, diff par fichier, message de commit généré par l'IA, commit, branches, initialisation du dépôt.
 - **Aperçu web** : navigateur intégré pour un site local (détection des serveurs de dev sur les ports courants).
 - **Outils web pour l'agent** : `web_search` et `web_fetch` (désactivables, autorisation optionnelle).
 - **Consommation** : graphique sur 30 jours, détail par modèle et par conversation, estimation des jours restants avec le solde actuel.
 - **Recharge depuis l'app** : après « Acheter des tokens », l'app surveille le solde et confirme dès que le paiement est arrivé.
-- **Tâches programmées** : prompts lancés tous les jours, en semaine ou toutes les N heures (CAMRA doit être ouvert ; option « Lancer au démarrage de Windows »).
+- **Plan à valider** : en mode Plan, l'agent explore sans rien modifier puis présente son plan (`submit_plan`, `src/Plan.cs`). Tu le valides, tu le corriges à la main ou tu demandes des changements ; une fois validé, il l'exécute dans la foulée.
+- **Tâches programmées** : prompts lancés tous les jours, en semaine, certains jours, à une date précise ou toutes les N heures (CAMRA doit être ouvert ; un bouton active le lancement avec Windows et la fermeture dans la zone de notification). L'agent peut en créer une à ta demande (`schedule_task`, `src/Schedule.cs`) : il demande toujours l'autorisation, et la tâche n'agit jamais sans demander tant que tu ne l'as pas permis dans les Réglages.
+- **Agents en parallèle** (`/parallel`) : jusqu'à 4 agents, chacun dans sa copie du projet (git worktree), avec une tâche chacun ou la même pour tous. Une barre montre où en est chacun et ce qu'il a changé (`src/ParallelAgents.cs`).
+- **Commit et pull request** : panneau Git, `/commit` et `/pr` (`src/GitPublish.cs`). Branche, messages et description sont écrits par CAMRA. La pull request est créée avec `gh` s'il est installé et connecté, sinon la page GitHub, GitLab ou Bitbucket s'ouvre déjà remplie. Jamais d'envoi forcé ; les nouveaux fichiers qui ressemblent à des secrets (`.env`, clés…) sont laissés de côté.
+- **Question rapide** : le raccourci global (Ctrl+Alt+Espace) ouvre une petite fenêtre par-dessus les autres applications (`src/QuickWindow.cs`, `wwwroot/quick.html`). Le presse-papiers n'est envoyé que si tu cliques sur son bouton. Réglages → Préférences pour rouvrir plutôt CAMRA en entier.
 - **Partager une conversation** : lien public sur camra.fr, ou export en page web autonome / Markdown.
 - **Modèles de demandes** sur l'écran d'accueil.
 - **Installation** : bandeau « Installer CAMRA » (dans `%LOCALAPPDATA%\Programs\CAMRA`, sans droits admin), raccourci menu Démarrer (+ Bureau en option), désinstallation depuis Paramètres Windows → Applications, une seule instance à la fois.
