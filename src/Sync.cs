@@ -159,7 +159,7 @@ public sealed class SyncService
             catch (ApiException ex) when (ex.Status == 404) { return null; }
             var s = full?["data"]?.Deserialize<Session>(Store.Json) ?? throw new InvalidDataException();
             s.Id = id;
-            s.SyncAccount = _st.Account;
+            s.SyncAccount = ""; // set by the next pass, which knows the account of the current key
             s.UpdatedAt = full!["updated_at"]?.GetValue<long>() ?? s.UpdatedAt;
             Localize(s, null);
             Store.Instance.ImportSession(s);
