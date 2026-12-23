@@ -483,18 +483,25 @@ public static class Plugins
     static async Task<string> Download(string url, string folder, CancellationToken ct)
     {
         var (repo, gitRef, sub) = GitHubLink(url);
-        async Task<HttpResponseMessage> Get(string address, string? accept = null)
+        async Task<HttpResponseMessage> Get(string address, string? accept = null, bool missing = false)
         {
             var q = new HttpRequestMessage(HttpMethod.Get, address);
             q.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
             if (accept != null) q.Headers.Accept.ParseAdd(accept);
             var r = await Http.SendAsync(q, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (r.IsSuccessStatusCode) return r;
+            if (r.IsSuccessStatusCode || (missing && (int)r.StatusCode is (404 or 422))) return r;
             r.Dispose();
             throw new Exception((int)r.StatusCode is 403 or 429 ? "GitHub limite les demandes : réessaie dans une heure." : "Dépôt introuvable : le lien doit mener à un dépôt GitHub public.");
         }
         string sha;
-        using (var r = await Get($"https://api.github.com/repos/{repo}/commits/{(gitRef == "" ? "HEAD" : gitRef)}", "application/vnd.github.sha")) sha = (await r.Content.ReadAsStringAsync(ct)).Trim();
+        while (true) // a branch name can contain "/": the link does not say where it ends
+        {
+            var cut = sub.IndexOf('/');
+            var last = gitRef == "" || sub == "" || gitRef.Count(c => c == '/') == 4;
+            using var r = await Get($"https://api.github.com/repos/{repo}/commits/{(gitRef == "" ? "HEAD" : string.Join('/', gitRef.Split('/').Select(Uri.EscapeDataString)))}", "application/vnd.github.sha", !last);
+            if (r.IsSuccessStatusCode) { sha = (await r.Content.ReadAsStringAsync(ct)).Trim(); break; }
+            (gitRef, sub) = cut < 0 ? (gitRef + "/" + sub, "") : (gitRef + "/" + sub[..cut], sub[(cut + 1)..]);
+        }
         if (!Regex.IsMatch(sha, "^[0-9a-f]{40,64}$")) throw new Exception("Réponse de GitHub illisible.");
         using var zip = new MemoryStream();
         using (var r = await Get($"https://codeload.github.com/{repo}/zip/{sha}"))
