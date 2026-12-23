@@ -34,7 +34,7 @@ jobs:
 
   build-test:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +52,8 @@ jobs:
 
       - name: Build (Release)
         run: dotnet build src/CamraClient.csproj -c Release
+
+      - uses: ./.github/actions/dictation-model
 
       - name: Unit tests (+ real Whisper transcription)
         env:
@@ -152,7 +154,7 @@ jobs:
           - { os: macos-15-intel, rid: osx-x64 }
           - { os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -163,6 +165,8 @@ jobs:
       - name: What the window needs (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libnotify4 xvfb dbus-x11 espeak-ng ffmpeg imagemagick
+
+      - uses: ./.github/actions/dictation-model
 
       - name: Unit tests (+ real Whisper transcription)
         env:

@@ -1,0 +1,37 @@
+# The dictation model (60 MB) that the Whisper tests use, kept in the GitHub cache: its host sometimes answers 504 for minutes,
+# and a run must not fail for that. Same file, revision and SHA-256 as src/LocalWhisper.cs ("base"), put where the app looks for it.
+name: Dictation model
+runs:
+  using: composite
+  steps:
+    - id: where
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Windows) d="$(cygpath -m "$LOCALAPPDATA")" ;;
+          macOS) d="$HOME/Library/Application Support" ;;
+          *) d="$HOME/.local/share" ;;
+        esac
+        echo "file=$d/CamraClient/whisper/models/ggml-base-q5_1.bin" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.where.outputs.file }}
+        key: dictation-base-q5_1-422f1ae4-${{ runner.os }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FILE: ${{ steps.where.outputs.file }}
+      run: |
+        mkdir -p "$(dirname "$FILE")"
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          curl -fsSL --connect-timeout 20 --max-time 300 -o "$FILE" https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin && break
+          echo "try $i failed"; rm -f "$FILE"; sleep 20
+        done
+        sum="$(openssl dgst -sha256 -r < "$FILE" | cut -d' ' -f1)"
+        [ "$sum" = 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898 ] || { echo "::error::Wrong SHA-256: $sum"; rm -f "$FILE"; exit 1; }
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.where.outputs.file }}
+        key: dictation-base-q5_1-422f1ae4-${{ runner.os }}
