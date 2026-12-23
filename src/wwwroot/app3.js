@@ -179,7 +179,7 @@ on("cmp.delta", d => {
   if (!cmpMine(d)) return;
   const c = CMP.cols.get(d.model); if (!c) return;
   c.text += d.text;
-  if (!c.raf) c.raf = requestAnimationFrame(() => { c.raf = 0; c.body.innerHTML = MD.render(c.text); });
+  if (!c.raf) c.raf = requestAnimationFrame(() => { c.raf = 0; chartsBody(c.body, c.text); });
   c.foot.textContent = "Réponse en cours…";
 });
 on("cmp.done", d => {
@@ -189,7 +189,7 @@ on("cmp.done", d => {
   if (d.error) { c.body.innerHTML = ""; c.body.append(h("div", { class: "notice", style: "color:var(--err)" }, "⚠ " + d.error)); c.foot.textContent = fmtDur(d.ms); }
   else {
     c.text = d.content || c.text;
-    c.body.innerHTML = MD.render(c.text);
+    chartsBody(c.body, c.text);
     const tok = (d.prompt || 0) + (d.completion || 0);
     c.foot.innerHTML = "";
     c.foot.append(h("span", {}, `${fmtDur(d.ms)}${d.firstMs >= 0 ? " · 1er mot " + fmtDur(d.firstMs) : ""}`),
@@ -934,10 +934,11 @@ function openShare(art) {
   if (!art?.code) art = null;   // the menus and the header button call this without an artifact (or with their click event)
   if (!S.cur) return toast("Ouvre une conversation à partager.");
   const s = S.cur, box = h("div", { style: "margin-top:12px" });
-  const messages = () => (s.messages || []).filter(m => m && (m.role === "user" || m.role === "assistant")).map(m => ({
+  const messages = c => (c.messages || []).filter(m => m && (m.role === "user" || m.role === "assistant")).map(m => ({
     role: m.role, model: m.model, error: m.error, shell: m.shell,
     content: Array.isArray(m.content) ? m.content.map(p => p?.type === "image_url" ? { type: "image_url" } : p) : m.content }));
-  const publish = () => rpc("share.create", { id: s.id, ...(art ? { title: art.title, artifact: { id: art.id, type: art.type, code: art.code } } : { messages: messages() }) });
+  // the charts leave with their numbers: the file they come from stays here
+  const publish = async () => rpc("share.create", { id: s.id, ...(art ? { title: art.title, artifact: { id: art.id, type: art.type, code: await CAMRA_DOCS.freeze(art.code) } } : { messages: messages(await withCharts(s, "freeze")) }) });
   const btn = (label, cls, run) => {
     const b = h("button", { class: cls }, label);
     b.onclick = async () => { b.disabled = true; try { await run(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
@@ -964,11 +965,11 @@ function openShare(art) {
     h("p", {}, "Vérifie qu'il n'y a ni mot de passe, ni clé API, ni donnée personnelle."),
     box,
     art ? null : h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:16px" },
-      h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(s), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
+      h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(await withCharts(s, "plain")), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
       window.CAMRA_OS ? null : h("button", { class: "btn", onclick: () => exportAs(s.id, "pdf") }, "Exporter en PDF"),
       h("button", { class: "btn", onclick: () => exportAs(s.id, "docx") }, "Exporter en Word"),
       h("button", { class: "btn", onclick: exportCurrent }, "Exporter en Markdown"),
-      h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: toMarkdown(s) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
+      h("button", { class: "btn", onclick: async () => { rpc("clipboard.set", { text: toMarkdown(await withCharts(s, "plain")) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
     h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Fermer")));
   const close = modal(dlg);
   draw();

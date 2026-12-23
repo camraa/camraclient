@@ -447,6 +447,7 @@ function readImageFile(f) {
 }
 const DOC_FILE = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm)$/i;
 function readTextFile(f) {
+  if (CAMRA_TABLES.RE_FILE.test(f.name) && f.size <= 30e6) return f.arrayBuffer().then(b => attachTable(f.name, b)).then(renderAttachments);
   if (DOC_FILE.test(f.name)) {
     if (f.size > 30e6) return toast("Fichier trop gros (30 Mo max).", "err");
     const d = new FileReader();
@@ -470,6 +471,7 @@ async function pickFiles(images) {
     const files = await rpc("dialog.files", { images, initial: S.cur?.cwd || S.draft.cwd });
     for (const f of files) {
       if (f.error) toast(`${f.name} : ${I18N.t(f.error)}`, "err");
+      else if (f.data) await attachTable(f.name, fromB64(f.data), f.path);
       else S.attachments.push(f);
     }
     renderAttachments();
@@ -483,6 +485,7 @@ function renderAttachments() {
     box.append(h("div", { class: "att", title: a.path || a.name },
       a.image ? h("img", { src: a.image }) : h("span", {}, "📄"),
       h("span", {}, a.name),
+      a.rows ? h("span", { class: "muted" }, I18N.f("{X} lignes", fmtNum(a.rows)) + " ·") : null,
       a.text != null ? h("span", { class: "muted" }, `≈ ${fmtNum(Math.round(a.text.length / 4))} tokens`) : null,
       a.truncated ? h("span", { style: "color:var(--amber)", title: "Seul le début du fichier est envoyé" }, "coupé") : null,
       h("button", { html: "×", onclick: () => { S.attachments.splice(i, 1); renderAttachments(); } })));
@@ -736,12 +739,13 @@ function msgText(c) {
 }
 
 /* the text of an answer; an artifact in it becomes a card that opens it in the right panel (artifacts.js) */
-function mdBody(body, text, writing) {
-  if (!CAMRA_ARTIFACTS.has(text)) { body.innerHTML = MD.render(text); return body; }
+// said: what the user wrote before it, where its charts find their files (docs.js)
+function mdBody(body, text, writing, said) {
+  if (!CAMRA_ARTIFACTS.has(text) && !/(```|~~~)[ \t]*chart/.test(text)) { body.innerHTML = MD.render(text); return body; }
   body.innerHTML = "";
   for (const p of CAMRA_ARTIFACTS.parse(text)) {
     if (p.art) body.append(CAMRA_ARTIFACTS.card(p.art, writing));
-    else body.insertAdjacentHTML("beforeend", MD.render(p.text));
+    else body.append(...CAMRA_DOCS.rich(p.text, mdNode, said));
   }
   return body;
 }
@@ -774,7 +778,7 @@ function appendMessage(m, index, animate = true) {
     } else {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
-      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
+      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content, false, saidIn(S.cur?.messages.slice(0, index))));
       if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
@@ -812,7 +816,7 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
+const toolLabel = n => ({ create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
   run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
@@ -833,6 +837,8 @@ function toolSummary(n, a) {
 }
 function toolDetail(n, a) {
   if (n === "write_file") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
+  if (n === "create_document") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
+  if (n === "analyze_data") return a.queries ? JSON.stringify(a.queries, null, 2) : "";
   if (n === "run_subagent") return a.task || "";
   if (n === "schedule_task") return toolTaskText(a);
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
@@ -955,10 +961,10 @@ function approvalCard(d) {
   const always = d.once ? [] : d.name === "schedule_task" ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
     : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
-  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" || d.name === "create_document" ? `${d.args.path}\n\n${d.args.content || ""}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "create_document" ? "L'agent veut créer ce document :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     d.once ? h("p", { class: "muted" }, "Cette conversation suit un assistant ou un skill écrit par une autre personne : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
