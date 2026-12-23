@@ -79,8 +79,7 @@ renderSidebar = function () {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
-    .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
+  const items = sideItems(q, arch);
   const groups = [["ask", "Attend ta réponse"], ["run", "En cours"], ["unread", "Non lues"], ["", "Boîte de réception"]];
   for (const [state, label] of groups) {
     const g = items.filter(s => sessionState(s.id) === state);
@@ -92,7 +91,7 @@ renderSidebar = function () {
         h("div", { class: "m" }, `${Models.pretty(s.model)}${s.cwd ? " · " + baseName(s.cwd) : ""} · ${timeAgo(s.updatedAt)}`));
       el.onclick = () => activate(s.id);
       el.oncontextmenu = e => { e.preventDefault(); sessionMenu(s.id, e.clientX, e.clientY); };
-      list.append(el);
+      list.append(el, ...sideExtras(el, s));
     }
   }
   if (!items.length) list.append(h("div", { class: "empty" }, arch ? "Aucune conversation archivée" : "Aucune conversation"));
@@ -659,6 +658,8 @@ function appMenu() {
       { label: "Joindre des fichiers…", key: K("attach"), run: () => pickFiles(false) },
       "-",
       { label: "Exporter en Markdown…", key: K("export"), disabled: !S.cur, run: exportCurrent },
+      { label: "Exporter en Word…", disabled: !S.cur, run: () => exportAs(S.cur.id, "docx") },
+      { label: "Exporter en PDF…", disabled: !S.cur, run: () => exportAs(S.cur.id, "pdf") },
       { label: "Ouvrir le dossier des données", run: () => rpc("open.folder", {}) },
       "-",
       { label: "Réglages", key: K("settings"), run: () => openSettings() },

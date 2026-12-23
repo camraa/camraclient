@@ -57,6 +57,20 @@ public sealed class Compare(Bridge bridge)
         return runId;
     }
 
+    /// <summary>The question and the answer chosen become a conversation: nothing is asked (or paid) again.</summary>
+    public static Session Keep(string model, string text, string answer, long prompt, long completion, string? cwd)
+    {
+        if (text.Trim() == "" || answer.Trim() == "") throw new Exception("Aucune réponse à garder.");
+        var s = Store.Instance.CreateSession(cwd);
+        s.Model = Store.Sold(model);
+        s.Title = Agent.TitleOf(text);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        s.Messages.Add(new JsonObject { ["role"] = "user", ["content"] = text, ["ts"] = now });
+        s.Messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = answer, ["model"] = s.Model, ["ts"] = now, ["usage"] = new JsonObject { ["prompt"] = prompt, ["completion"] = completion } });
+        Store.Instance.SaveSession(s);
+        return s;
+    }
+
     public void Stop(string runId) { if (_runs.TryGetValue(runId, out var c)) c.Cancel(); }
 }
 

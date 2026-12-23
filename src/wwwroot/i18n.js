@@ -18,7 +18,6 @@ const I18N = (() => {
     "Compte": ["Account", "Cuenta", "Konto", "Conta", "Account", "账户", "Аккаунт"],
     "Réglages (Ctrl+,)": ["Settings (Ctrl+,)", "Ajustes (Ctrl+,)", "Einstellungen (Strg+,)", "Configurações (Ctrl+,)", "Impostazioni (Ctrl+,)", "设置 (Ctrl+,)", "Настройки (Ctrl+,)"],
     "Réglages": ["Settings", "Ajustes", "Einstellungen", "Configurações", "Impostazioni", "设置", "Настройки"],
-    "Filtrer les conversations": ["Filter conversations", "Filtrar conversaciones", "Unterhaltungen filtern", "Filtrar conversas", "Filtra conversazioni", "筛选对话", "Фильтр диалогов"],
     "Archivées": ["Archived", "Archivadas", "Archiviert", "Arquivadas", "Archiviate", "已归档", "Архив"],
     "Les modèles Camra, taillés pour le reverse engineering.": ["Camra models, built for reverse engineering.", "Los modelos Camra, hechos para la ingeniería inversa.", "Die Camra-Modelle, gebaut für Reverse Engineering.", "Os modelos Camra, feitos para engenharia reversa.", "I modelli Camra, pensati per il reverse engineering.", "Camra 模型，专为逆向工程打造。", "Модели Camra, созданные для реверс-инжиниринга."],
     "Choisir un dossier": ["Choose a folder", "Elegir una carpeta", "Ordner wählen", "Escolher uma pasta", "Scegli una cartella", "选择文件夹", "Выбрать папку"],

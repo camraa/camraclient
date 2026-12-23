@@ -194,19 +194,19 @@ on("cmp.done", d => {
     c.foot.innerHTML = "";
     c.foot.append(h("span", {}, `${fmtDur(d.ms)}${d.firstMs >= 0 ? " · 1er mot " + fmtDur(d.firstMs) : ""}`),
       h("span", {}, tok ? `${fmtTok(tok)} tokens · ≈ ${fmtTok(tok * rateOf(d.model))} de solde` : "usage non communiqué"),
-      h("button", { class: "btn sm", onclick: () => continueWith(d.model) }, "Continuer avec ce modèle"));
+      h("button", { class: "btn sm", onclick: () => continueWith(d) }, "Continuer avec ce modèle"));
   }
   if ([...CMP.cols.values()].every(x => x.done)) { $("#cmp-run").disabled = false; $("#cmp-stop").disabled = true; refreshAccount(); }
 });
-async function continueWith(model) {
+// the question and this answer become a conversation: nothing is asked again
+async function continueWith(d) {
+  let sum;
+  try { sum = await rpc("compare.keep", { model: d.model, text: CMP.text, answer: CMP.cols.get(d.model).text, prompt: d.prompt || 0, completion: d.completion || 0, cwd: S.draft.cwd }); }
+  catch (e) { return toast(e.message, "err"); }
+  S.sessions.set(sum.id, sum);
   closeSettings(true);
-  S.draft.model = model;
-  await activate("new");
-  const ta = $("#input");
-  ta.value = CMP.text;
-  ta.dispatchEvent(new Event("input"));
-  ta.focus();
-  toast(`Nouvelle conversation avec ${Models.pretty(model)} — envoie quand tu es prêt.`);
+  await joinSpace(sum.id);
+  await activate(sum.id);
 }
 
 /* ------------------------------------------------------------------ 5. parallel agents */
@@ -977,12 +977,14 @@ async function renderTasksPage(page) {
 }
 
 /* ------------------------------------------------------------------ 13. share a conversation */
-function toHtml(s) {
-  const css = "body{font:15px/1.6 -apple-system,Segoe UI,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1d1b26;background:#fff}h1{font-size:22px}.meta{color:#777;font-size:13px;margin-bottom:28px}.m{margin:18px 0;padding:14px 18px;border-radius:12px}.u{background:#f1eefc}.a{background:#fafafa;border:1px solid #eee}.who{font-size:12px;font-weight:600;color:#7c5cdb;margin-bottom:6px}pre{background:#16141d;color:#eee;padding:12px;border-radius:8px;overflow:auto}code{font-family:Consolas,monospace;font-size:13px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}.codeblock .bar,.codeblock button{display:none}footer{margin:40px 0;color:#999;font-size:12px;text-align:center}";
-  const parts = [`<!doctype html><html lang="${I18N.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)}</title><style>${css}</style></head><body>`,
+// paper: for a PDF, on white sheets, with only the names of the attached files
+function toHtml(s, paper) {
+  const css = "body{font:15px/1.6 -apple-system,Segoe UI,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1d1b26;background:#fff}h1{font-size:22px}.meta{color:#777;font-size:13px;margin-bottom:28px}.m{margin:18px 0;padding:14px 18px;border-radius:12px}.u{background:#f1eefc}.a{background:#fafafa;border:1px solid #eee}.who{font-size:12px;font-weight:600;color:#7c5cdb;margin-bottom:6px}pre{background:#16141d;color:#eee;padding:12px;border-radius:8px;overflow:auto}code{font-family:Consolas,monospace;font-size:13px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}.codeblock .bar,.codeblock button{display:none}footer{margin:40px 0;color:#999;font-size:12px;text-align:center}"
+    + (paper ? "@page{size:A4}body{max-width:none;margin:0;padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f3f7;color:#1d1b26}.a{border:0;background:none;padding:0}.who{break-after:avoid}tr,li{break-inside:avoid}.cb-head{display:none}" : "");
+  const parts = [`<!doctype html><html lang="${I18N.lang}"><head><meta charset="utf-8">${paper ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` : ""}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)}</title><style>${css}</style></head><body>`,
     `<h1>${esc(s.title)}</h1><div class="meta">${esc(Models.pretty(s.model))} · ${new Date().toLocaleDateString(I18N.locale)}</div>`];
   for (const m of s.messages || []) {
-    if (m.role === "user" && !m.shell) parts.push(`<div class="m u"><div class="who">Question</div>${MD.render(msgText(m.content).replace(/\n\n\[Skill «[\s\S]*$/, ""))}</div>`);
+    if (m.role === "user" && !m.shell) parts.push(`<div class="m u"><div class="who">Question</div>${paper ? questionHtml(m) : MD.render(msgText(m.content).replace(/\n\n\[Skill «[\s\S]*$/, ""))}</div>`);
     else if (m.role === "assistant" && m.content) parts.push(`<div class="m a"><div class="who">${esc(Models.pretty(m.model || s.model))}</div>${MD.render(msgText(m.content))}</div>`);
   }
   parts.push(`<footer>Conversation créée avec CAMRA — camra.fr</footer></body></html>`);
@@ -1025,6 +1027,8 @@ function openShare(art) {
     box,
     art ? null : h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:16px" },
       h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(s), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
+      h("button", { class: "btn", onclick: () => exportAs(s.id, "pdf") }, "Exporter en PDF"),
+      h("button", { class: "btn", onclick: () => exportAs(s.id, "docx") }, "Exporter en Word"),
       h("button", { class: "btn", onclick: exportCurrent }, "Exporter en Markdown"),
       h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: toMarkdown(s) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
     h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Fermer")));

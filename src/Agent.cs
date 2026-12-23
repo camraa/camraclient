@@ -61,6 +61,15 @@ public sealed class Agent(Bridge bridge)
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     /// <param name="remote">Asked from camra.fr: every write/command waits for "allow", web downloads too, and files are limited to the remote-control folder.</param>
+    /// <summary>First words of a question, without the skills and files added to it.</summary>
+    public static string TitleOf(string text)
+    {
+        foreach (var cut in new[] { "\n\n[Skill «", "\n\nFichier joint :" })
+            if (text.IndexOf(cut, StringComparison.Ordinal) is var ci and > 0) text = text[..ci];
+        text = text.Trim().Replace('\n', ' ');
+        return text.Length > 48 ? text[..48].TrimEnd() + "…" : text;
+    }
+
     public void Send(Session s, string text, JsonArray? images, bool remote = false)
     {
         if (IsRunning(s.Id)) throw new InvalidOperationException("Une réponse est déjà en cours dans cette session.");
@@ -79,13 +88,7 @@ public sealed class Agent(Bridge bridge)
         var msg = new JsonObject { ["role"] = "user", ["content"] = content, ["ts"] = Now };
         AddMsg(s, msg);
         if (s.Title == "New conversation" && text.Trim() != "")
-        {
-            var t = text;
-            foreach (var cut in new[] { "\n\n[Skill «", "\n\nFichier joint :" })
-                if (t.IndexOf(cut, StringComparison.Ordinal) is var ci and > 0) t = t[..ci];
-            t = t.Trim().Replace('\n', ' ');
-            s.Title = t.Length > 48 ? t[..48].TrimEnd() + "…" : t;
-        }
+            s.Title = TitleOf(text);
         Store.Instance.SaveSession(s);
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
         bridge.Emit("session.updated", Store.Summary(s));

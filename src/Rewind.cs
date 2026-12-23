@@ -56,4 +56,25 @@ public static class Rewind
         }
         return new JsonObject { ["content"] = content, ["restored"] = restored };
     }
+
+    /// <summary>A new conversation with the messages before <paramref name="index"/>. The original does not change, nor do the files.</summary>
+    /// <param name="edit">The message at index is going to be rewritten: it must be one of the user's.</param>
+    public static Session Branch(Session s, int index, bool edit)
+    {
+        if (edit) UserMessage(s, index);
+        var messages = new JsonArray();
+        lock (s)
+        {
+            if (index < 0 || index > s.Messages.Count) throw new Exception("Message introuvable : recharge la conversation.");
+            // never between a tool call and its result: the API refuses such a conversation
+            if (index > 0 && index < s.Messages.Count && s.Messages[index]?["role"]?.ToString() == "tool") throw new Exception("On ne peut pas repartir du milieu d'une étape de l'agent.");
+            for (int i = 0; i < index; i++) messages.Add(s.Messages[i]?.DeepClone());
+        }
+        var b = Store.Instance.CreateSession(s.Worktree != "" ? s.WorktreeRoot : s.Cwd);
+        (b.Model, b.Mode, b.Effort, b.BranchOf, b.Messages) = (s.Model, s.Mode, s.Effort, s.Id, messages);
+        if (index > 0) b.Title = "⑂ " + (s.Title.StartsWith("⑂ ", StringComparison.Ordinal) ? s.Title[2..] : s.Title);
+        if (s.Summary != "" && s.SummaryUpTo <= index) (b.Summary, b.SummaryUpTo) = (s.Summary, s.SummaryUpTo);
+        Store.Instance.SaveSession(b);
+        return b;
+    }
 }

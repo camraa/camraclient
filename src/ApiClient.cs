@@ -263,6 +263,17 @@ public static class SiteClient
     public static Task<JsonNode?> SpaceContext(string sessionId, CancellationToken ct) => Account("/api/spaces/context?conversation=" + Uri.EscapeDataString(sessionId), null, ct, Store.Instance.ApiKey);
     public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
 
+    // Folders, pins and favourites, shared with CAMRA Web. See camra-api library.js. (The search stays on the PC: Search.cs)
+    static readonly System.Text.RegularExpressions.Regex LibraryPath = new("^/api/library(/folder|/folder/delete|/mark)?$");
+
+    public static async Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!LibraryPath.IsMatch(path)) throw new ArgumentException("Chemin de dossier invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les dossiers et les favoris.");
+        return await Account(path, body, ct, key);
+    }
+
     /// <summary>A request to camra.fr with the account's key: POST with a body, GET (or `method`) without.</summary>
     static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key, HttpMethod? method = null)
     {

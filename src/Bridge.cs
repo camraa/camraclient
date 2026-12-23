@@ -291,16 +291,19 @@ public sealed class Bridge
             case "session.export":
             {
                 var s = Sess(p);
-                var md = S(p, "markdown");
+                var md = S(p, "markdown");                              // the page itself for html and pdf
+                var ext = S(p, "ext") is "html" or "pdf" or "docx" ? S(p, "ext") : "md";
                 var name = string.Concat(s.Title.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
                 var path = await OnUi(() =>
                 {
-                    var html = S(p, "ext") == "html";
-                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? L.T("Page web") + "|*.html" : "Markdown|*.md|" + L.T("Texte") + "|*.txt", Title = L.T("Exporter la conversation") };
+                    using var d = new SaveFileDialog { FileName = name + "." + ext, Title = L.T("Exporter la conversation"), Filter = ext switch
+                        { "html" => L.T("Page web") + "|*.html", "pdf" => "PDF|*.pdf", "docx" => "Word|*.docx", _ => "Markdown|*.md|" + L.T("Texte") + "|*.txt" } };
                     return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
                 });
                 if (path == null) return false;
-                await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
+                if (ext == "pdf") await await OnUi(() => _form.SavePdf(md, path));
+                else if (ext == "docx") await File.WriteAllBytesAsync(path, Convert.FromBase64String(S(p, "data")));
+                else await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
                 return path;
             }
 
@@ -356,6 +359,8 @@ public sealed class Bridge
             case "stats.usage": return await Task.Run(Features.Stats);
 
             case "compare.start": return _compare.Start(p["models"] as JsonArray ?? new JsonArray(), S(p, "text"), p["images"] as JsonArray);
+            case "compare.keep":
+                return Store.Summary(Compare.Keep(S(p, "model"), S(p, "text"), S(p, "answer"), p["prompt"]?.GetValue<long>() ?? 0, p["completion"]?.GetValue<long>() ?? 0, p["cwd"]?.ToString()));
             case "compare.stop": _compare.Stop(S(p, "runId")); return true;
 
             case "git.status": return await Features.GitStatus(S(p, "cwd"));
@@ -488,6 +493,10 @@ public sealed class Bridge
             }
             case "spaces.call":
                 return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
+            case "library.call":
+                return await SiteClient.Library(S(p, "path"), p["body"] as JsonObject is { } lb ? (JsonObject)lb.DeepClone() : null, CancellationToken.None);
+            case "search.sessions":
+                return await Task.Run(() => Search.Run(S(p, "q")));
             case "skills.builtin": // the app's own skills live in the page (translated): the agent needs them to pick one by itself
                 AccountAi.SetBuiltin((p["items"] as JsonArray ?? new JsonArray()).Deserialize<List<Skill>>(Store.Json) ?? new());
                 return true;
@@ -659,6 +668,9 @@ public sealed class Bridge
                 Emit("session.updated", Store.Summary(s));
                 return r;
             }
+
+            case "session.branch":
+                return Store.Summary(Rewind.Branch(Sess(p), p["index"]?.GetValue<int>() ?? -1, p["edit"]?.GetValue<bool>() == true));
 
             case "crash.pending": return Crash.Pending();
             case "crash.send": return await Crash.Send(CancellationToken.None);
