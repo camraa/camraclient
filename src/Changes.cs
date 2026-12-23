@@ -93,6 +93,20 @@ public static class Changes
         }
     }
 
+    /// <summary>After a hook of the user (a formatter…): its changes count as part of the agent's, so an undo does not take them for somebody else's. True if the file changed.</summary>
+    public static bool Rewritten(string sessionId, string path)
+    {
+        lock (Lock)
+        {
+            var list = Load(sessionId);
+            var e = list.FindLast(x => Paths.Equals(x.Path, path));
+            if (e?.After == null || e.Reverted || Print(path) is not { } now || now == e.After) return false;
+            e.After = now;
+            Save(sessionId, list);
+            return true;
+        }
+    }
+
     static string Copy(string sessionId, string name) => System.IO.Path.Combine(Dir(sessionId), name);
     static void Forget(string sessionId, string name) { if (name != "") try { File.Delete(Copy(sessionId, name)); } catch { } }
 

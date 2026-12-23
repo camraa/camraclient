@@ -40,6 +40,7 @@
     <EmbeddedResource Include="../src/wwwroot/**/*" Exclude="../src/wwwroot/artifact.html" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../src/wwwroot/artifact.html" LogicalName="wwwroot/artifact-inner.html" />
     <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../plugins/**/*" LogicalName="camra-plugins/%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="../src/wwwroot/icon.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 

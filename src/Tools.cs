@@ -119,10 +119,10 @@ public static class Tools
             new JsonObject { ["id"] = P("string", "Id returned by run_command"), ["wait_seconds"] = P("integer", "Wait for its end, at most this long (default 0, max 300)") }, "id"),
         Fn("stop_command", "Stop a background command.", new JsonObject { ["id"] = P("string", "Id returned by run_command") }, "id"),
         Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web search; it cannot open web pages) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
-            new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }, "task")
+            Plugins.AddAgentChoice(new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }), "task")
     );
 
-    static string Resolve(string cwd, string? path)
+    internal static string Resolve(string cwd, string? path)
     {
         var baseDir = string.IsNullOrEmpty(cwd) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : cwd;
         if (string.IsNullOrWhiteSpace(path)) return baseDir;
@@ -184,6 +184,7 @@ public static class Tools
             if (name is "write_file" or "edit_file")
             {
                 var path = P(Arg(args, "path"));
+                if (Plugins.Protected(path)) return "Refusé : les réglages et les plugins de CAMRA se modifient dans l'application, pas par l'agent.";
                 Changes.Record(s, path, name);
                 try { return name == "write_file" ? WriteFile(path, Arg(args, "content")) : EditFile(path, Arg(args, "old_string"), Arg(args, "new_string")); }
                 finally { Changes.Done(s.Id, path); }
@@ -466,9 +467,10 @@ public static class Tools
 
     /// <param name="tests">A test run: its end matters more than its start, and it must neither watch files nor draw colors.</param>
     /// <returns>The output, and the exit code (null = stopped after the time limit).</returns>
-    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false)
+    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false, Dictionary<string, string>? env = null)
     {
         var psi = ShellInfo(command, ref cwd);
+        if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
         if (tests) { psi.Environment["CI"] = "true"; psi.Environment["NO_COLOR"] = "1"; }
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();

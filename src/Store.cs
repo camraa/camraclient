@@ -90,6 +90,10 @@ public sealed class Settings
     public List<CommandRule> CommandRules { get; set; } = new();
     public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
     public List<ProjectTests> ProjectTests { get; set; } = new();
+
+    // ---- v0.19 ----
+    public List<Hook> Hooks { get; set; } = new();       // written by the user (Hooks.cs)
+    public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
 }
 
 public sealed class ScheduledTask

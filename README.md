@@ -31,6 +31,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Skills** (bouton en haut à droite, Ctrl+Shift+K) : blocs d'instructions réutilisables, insérés avec `$nom` (autocomplétion). 5 skills intégrés (`$review`, `$tests`, `$explain`, `$commit`, `$fix`), modifiables.
 - **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
 - **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
+- **Hooks** (Extensions > Hooks, `/hooks`) : une commande à toi, lancée avant une action de l'agent (elle peut la refuser), après, ou quand il a fini. Elle lit `CAMRA_TOOL`, `CAMRA_FILE`, `CAMRA_DETAIL` et `CAMRA_PROJECT` dans son environnement. Les hooks sont dans les réglages de l'app seulement : ouvrir un projet n'en ajoute jamais.
+- **Plugins** (Extensions > Plugins, `/plugins`) : skills, agents en lecture seule, serveurs MCP et hooks installés ensemble depuis GitHub ou un dossier, après un écran qui montre chaque commande. Le plugin d'une autre personne demande l'accord à chaque action. Format : [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Analyse REA** (v0.10, Extensions > MCP) : moteur local de rétro-ingénierie [REA](https://github.com/morluto/rea) branché comme serveur MCP `rea`. « Installer REA » télécharge `rea-agents` 7.1.0 dans `%LOCALAPPDATA%\CamraClient\rea` (avec un Node 24 privé, vérifié par SHA-256, si celui du PC manque ou a moins de 22.23.4 / 24.22.1) et écrit l'entrée `rea` dans mcp.json avec des chemins absolus (pas de npx). Modes : Off, Auto (catalogue réduit `REA_MCP_TOOL_CATALOG_PROFILE=hot-cold`, le modèle charge les outils avec `discover_tools`) et Manuel (catégories cochées, `REA_MCP_TOOL_FAMILIES`). Le client relit la liste d'outils quand un serveur envoie `notifications/tools/list_changed`.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
@@ -256,6 +258,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
+| `src/Hooks.cs`, `src/Plugins.cs` | Hooks et plugins ; ceux de Camra sont dans `plugins/` |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |

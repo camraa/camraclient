@@ -10,6 +10,7 @@ namespace CamraClient;
 /// The same answer carries the assistant of the conversation (a role with its files, camra-api assistants.js). When somebody
 /// else wrote it (<see cref="Foreign"/>), its instructions are not the user's: Agent.cs asks before each action and gives no memory.
 /// The same goes for a conversation where a skill of the shop was called: the site starts its text with a mark (camra-api shop.js).
+/// And for one where a skill or an agent of somebody else's plugin was loaded (Plugins.cs).
 /// </summary>
 public static class Spaces
 {
@@ -43,10 +44,13 @@ public static class Spaces
     public static bool Foreign(Session s) => (Known.TryGetValue(s.Id, out var c) && c.Foreign) || FromShop(s);
 
     static readonly System.Text.RegularExpressions.Regex ShopSkill = new(@"\[Skill « [^»\n]+ »\]\n\[Boutique Camra : ");
+    static readonly System.Text.RegularExpressions.Regex PluginText = new(@"\A\[(Skill|Agent) « [^»\n]+ »\]\n\[Boutique Camra : ");
 
     // read from the messages: it still holds after a restart, in a copy of the conversation or on another PC
     static bool FromShop(Session s) => s.Messages.Any(m => m?["role"]?.ToString() == "user" && (m["content"] is JsonArray parts
-        ? parts.Any(p => ShopSkill.IsMatch(p?["text"]?.ToString() ?? "")) : ShopSkill.IsMatch(m["content"]?.ToString() ?? "")));
+        ? parts.Any(p => ShopSkill.IsMatch(p?["text"]?.ToString() ?? "")) : ShopSkill.IsMatch(m["content"]?.ToString() ?? ""))
+        // the same in what the model loads by itself: a skill or an agent of somebody else's plugin (Plugins.cs)
+        || m?["role"]?.ToString() == "tool" && m["name"]?.ToString() is "use_skill" or "run_subagent" && PluginText.IsMatch(m["content"]?.ToString() ?? ""));
 
     public static void AddTools(JsonArray defs, Session s)
     {

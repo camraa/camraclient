@@ -31,7 +31,7 @@ public sealed class Mcp
     readonly ConcurrentDictionary<string, Conn> _conns = new();
     readonly SemaphoreSlim _startLock = new(1, 1);
 
-    static string San(string s)
+    internal static string San(string s)
     {
         var t = new string(s.Select(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_').ToArray());
         return t.Length > 0 ? t : "x";

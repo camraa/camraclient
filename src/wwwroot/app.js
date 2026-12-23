@@ -88,6 +88,7 @@ async function init() {
   // only Camra's models are sold since 15/12/2026: an older default (gpt-…, claude-…) moves to camra-gpt
   if (!Models.sold(S.settings.defaultModel)) saveSettings({ defaultModel: Models.DEFAULT });
   S.home = r.home;
+  S.windows = r.windows;
   r.sessions.forEach(s => S.sessions.set(s.id, s));
   S.draft = { model: S.settings.defaultModel, mode: S.settings.defaultMode, effort: S.settings.effort, cwd: S.settings.lastCwd || "" };
   S.tabs = (S.settings.openTabs || []).filter(id => S.sessions.has(id));
@@ -797,7 +798,7 @@ function appendMessage(m, index, animate = true) {
     }
   } else if (m.role === "tool") {
     const d = S.toolEls.get(m.tool_call_id);
-    const fail = /^(Erreur|L'utilisateur a refusé)/.test(m.content || "") || /\[code de sortie [1-9]/.test(m.content || "");
+    const fail = /^(Erreur|L'utilisateur a refusé)/.test(m.content || "") || /\[code de sortie [1-9]/.test((m.content || "").split("\n\n[Hook « ")[0]);
     if (d) {
       d.classList.remove("run");
       d.classList.add(fail ? "fail" : "done");
@@ -960,7 +961,7 @@ function approvalCard(d) {
   const card = h("div", { class: "approval" },
     h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
-    d.once ? h("p", { class: "muted" }, "Cette conversation suit un assistant ou un skill écrit par une autre personne : chaque action demande ton accord.") : null,
+    d.once ? h("p", { class: "muted" }, "Un assistant, un skill ou un plugin écrit par une autre personne sert ici : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
@@ -1337,7 +1338,7 @@ const Mock = {
   async call(m, p) {
     const now = Date.now();
     switch (m) {
-      case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo" };
+      case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo", windows: true };
       case "settings.get": return this.settings;
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };

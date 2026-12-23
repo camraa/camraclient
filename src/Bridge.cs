@@ -23,6 +23,7 @@ public sealed class Bridge : IAgentHost
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
+        Plugins.CleanUp();
         _agent = new Agent(this);
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; }, _agent.IsRunning);
@@ -122,6 +123,7 @@ public sealed class Bridge : IAgentHost
                     ["settings"] = SettingsJson(),
                     ["sessions"] = new JsonArray(store.ListSessions().Select(x => (JsonNode)x).ToArray()),
                     ["dataDir"] = store.DataDir,
+                    ["windows"] = OperatingSystem.IsWindows(),
                     ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 };
 
@@ -131,9 +133,10 @@ public sealed class Bridge : IAgentHost
             {
                 var cur = JsonSerializer.SerializeToNode(store.Settings, Store.Json)!.AsObject();
                 foreach (var kv in p)
-                    if (kv.Key != "apiKeyProtected" && cur.ContainsKey(kv.Key)) cur[kv.Key] = kv.Value?.DeepClone();
+                    if (kv.Key is not ("apiKeyProtected" or "plugins") && cur.ContainsKey(kv.Key)) cur[kv.Key] = kv.Value?.DeepClone();
                 var next = cur.Deserialize<Settings>(Store.Json)!;
                 next.ApiKeyProtected = store.Settings.ApiKeyProtected;
+                if (p.ContainsKey("hooks")) Hooks.Clean(next.Hooks);
                 store.Settings = next;
                 // the MCP switch of "rea" and REA's activation are the same thing
                 if (p.ContainsKey("mcpServers") && next.McpServers.FirstOrDefault(m => m.Name == Rea.Name) is { } rea)
@@ -281,6 +284,21 @@ public sealed class Bridge : IAgentHost
                 else Platform.EditFile(file);
                 return file;
             }
+
+            case "hooks.try":
+                return await Hooks.Try(Hooks.Clean([p["hook"].Deserialize<Hook>(Store.Json)!])[0], S(p, "cwd"), S(p, "file"));
+            case "plugins.catalog": return Plugins.Catalog();
+            case "plugins.read": return await Plugins.Read(S(p, "from"), CancellationToken.None);
+            case "plugins.choose": return Plugins.Describe(S(p, "token"), S(p, "folder"));
+            case "plugins.cancel": Plugins.Cancel(S(p, "token")); return true;
+            case "plugins.install":
+                Plugins.Install(S(p, "token"), (p["hooks"] as JsonArray ?? new()).Select(x => x!.GetValue<int>()).ToHashSet(),
+                    (p["servers"] as JsonArray ?? new()).Select(x => x!.ToString()).ToHashSet(),
+                    (p["values"] as JsonObject ?? new()).ToDictionary(x => x.Key, x => x.Value?.ToString().Trim() ?? ""));
+                return SettingsJson();
+            case "plugins.enable": Plugins.Enable(S(p, "id"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
+            case "plugins.hook": Plugins.EnableHook(S(p, "id"), S(p, "hook"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
+            case "plugins.remove": Plugins.Remove(S(p, "id")); return SettingsJson();
 
             case "integrations.status": return Integrations.Status();
             case "integrations.preview": return Integrations.Preview(S(p, "target"));
