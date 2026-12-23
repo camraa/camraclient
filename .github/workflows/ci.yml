@@ -19,6 +19,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  github-agent:
+    runs-on: ubuntu-latest   # the action only runs on Linux, with Docker
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: GitHub agent action (tests, with real containers)
+        run: node --test agent/test/agent.test.js
+
   build-test:
     runs-on: windows-latest
     timeout-minutes: 30
