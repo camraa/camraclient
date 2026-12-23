@@ -337,15 +337,23 @@ function updateComposer() {
 }
 const effortLabel = e => ({ low: "Rapide", medium: "Équilibré", high: "Approfondi", default: "Par défaut" }[e] || e);
 
+// same estimate as Agent.Estimate: an image counts 1,500 tokens, whatever its size
+function msgTokens(m) {
+  if (!Array.isArray(m.content)) return JSON.stringify(m).length / 4;
+  const text = m.content.filter(p => p.type !== "image_url");
+  return JSON.stringify({ ...m, content: text }).length / 4 + (m.content.length - text.length) * 1500;
+}
+function ctxInfo() {
+  if (!S.cur) return null;
+  const n = (S.cur.messages || []).slice(S.cur.summaryUpTo || 0).reduce((t, m) => t + msgTokens(m), (S.cur.summary || "").length / 4);
+  const tok = Math.round(n), lim = S.settings.contextLimit || 200000;
+  return { tok, lim, pct: Math.min(100, Math.round(tok / lim * 100)) };
+}
 function updateCtxMeter() {
   const el = $("#ctx-meter");
   if (!el) return;
   if (!S.cur) { el.textContent = ""; return; }
-  let chars = (S.cur.summary || "").length;
-  const msgs = S.cur.messages || [];
-  for (let i = S.cur.summaryUpTo || 0; i < msgs.length; i++) chars += JSON.stringify(msgs[i]).length;
-  const tok = Math.round(chars / 4), lim = S.settings.contextLimit || 200000;
-  const pct = Math.min(100, Math.round(tok / lim * 100));
+  const { tok, lim, pct } = ctxInfo();
   el.textContent = tok > 0 ? `${fmtNum(tok)} · ${pct}%` : "";
   el.title = `Contexte estimé : ${tok} / ${lim} tokens`;
 }

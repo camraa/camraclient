@@ -23,17 +23,21 @@ public sealed class RemoteService
     readonly Bridge _bridge;
     readonly Agent _agent;
     readonly RemoteCalls _calls;
-    readonly ConcurrentQueue<JsonObject> _out = new();
+    readonly SyncService _sync;
+    readonly RemoteOutbox _out = new();
+    readonly ConcurrentDictionary<string, bool> _fetching = new(); // conversations being fetched from the account
     readonly object _gate = new();
     CancellationTokenSource? _cts;
     string _state = "off";   // off | connecting | online | error
     string _error = "";
+    string _boot = "";       // the site process that last answered; another one = it restarted and lost the live view
     long _lastCommand;
     readonly System.Threading.Timer _watch;
 
-    public RemoteService(Bridge bridge, Agent agent, Scheduler scheduler)
+    public RemoteService(Bridge bridge, Agent agent, Scheduler scheduler, SyncService sync)
     {
         _bridge = bridge;
+        _sync = sync;
         _agent = agent;
         _calls = new RemoteCalls(agent, scheduler, bridge);
         Apply();
@@ -91,7 +95,7 @@ public sealed class RemoteService
             {
                 _cts.Cancel();
                 _cts = null;
-                while (_out.TryDequeue(out _)) { }
+                _out.Clear();
                 SetState("off");
             }
         }
@@ -100,12 +104,11 @@ public sealed class RemoteService
     /// <summary>Every event the UI gets; the interesting ones also go to the web while connected.</summary>
     public void OnEmit(string ev, JsonNode? data)
     {
-        if (_cts == null || _state != "online" || !Forward.Contains(ev)) return;
+        if (_cts == null || !Forward.Contains(ev)) return;
         JsonNode? d;
         try { d = data?.DeepClone(); } catch { return; }
         if (d is JsonObject o) Trim(o);
-        _out.Enqueue(new JsonObject { ["ev"] = ev, ["data"] = d });
-        if (_out.Count > 5000) _out.TryDequeue(out _);
+        _out.Add(ev, d, _state == "online");
     }
 
     /// <summary>Keeps the web view light: long tool results and file contents are cut.</summary>
@@ -141,6 +144,7 @@ public sealed class RemoteService
     async Task PollLoop(CancellationToken ct)
     {
         var delay = 2000;
+        var first = true; // first poll, or first one after an error: the site answers it at once
         while (!ct.IsCancellationRequested)
         {
             try
@@ -151,7 +155,10 @@ public sealed class RemoteService
                     ["name"] = Environment.MachineName,
                     ["version"] = Bridge.Version,
                     ["folder"] = St.RemoteFolder,
+                    ["running"] = _out.Running(),
+                    ["boot"] = first ? "" : _boot,
                 };
+                first = true;
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(40));
                 using var res = await Http.SendAsync(Req("/api/app/remote/poll", body), cts.Token);
@@ -176,6 +183,8 @@ public sealed class RemoteService
                 }
                 delay = 2000;
                 SetState("online");
+                first = false;
+                if (json?["boot"]?.ToString() is { } boot && boot != _boot) { _boot = boot; _out.Resend(); }
                 foreach (var c in json?["commands"]?.AsArray() ?? new JsonArray())
                     if (c is JsonObject cmd) Handle(cmd);
             }
@@ -191,20 +200,29 @@ public sealed class RemoteService
 
     async Task PushLoop(CancellationToken ct)
     {
+        int wait = 400, max = 400;
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(400, ct); } catch { return; }
-            if (_out.IsEmpty || _state != "online") continue;
-            var batch = new JsonArray();
-            while (batch.Count < 400 && _out.TryDequeue(out var e)) batch.Add(e);
+            try { await Task.Delay(wait, ct); } catch { return; }
+            if (_state != "online" || _out.Take(max) is not { } batch) continue;
             Merge(batch);
+            var status = 0; // 0 = no answer
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(20));
-                using var res = await Http.SendAsync(Req("/api/app/remote/events", new JsonObject { ["device"] = DeviceId, ["events"] = batch }), cts.Token);
+                using var res = await Http.SendAsync(Req("/api/app/remote/events", new JsonObject { ["device"] = DeviceId, ["events"] = batch.DeepClone() }), cts.Token);
+                status = (int)res.StatusCode;
             }
-            catch { /* the web view misses these; the conversation itself is saved here and synced */ }
+            catch { }
+            if (status is >= 200 and < 300) { _out.Sent(); wait = 400; max = 400; }
+            else if (status == 400 || (status == 413 && batch.Count == 1)) _out.Sent(); // will never be accepted
+            else
+            {
+                _out.Retry(); // an approval lost here would leave the agent waiting for ever
+                if (status == 413) max = Math.Max(1, batch.Count / 2);
+                else wait = Math.Min(wait * 2, 5000);
+            }
         }
     }
 
@@ -262,7 +280,7 @@ public sealed class RemoteService
     }
 
     void Ack(string id, string session, bool ok, string error = "") =>
-        _out.Enqueue(new JsonObject { ["ev"] = "notice", ["data"] = new JsonObject { ["sessionId"] = session, ["command"] = id, ["ok"] = ok, ["text"] = error } });
+        _out.Add("notice", new JsonObject { ["sessionId"] = session, ["command"] = id, ["ok"] = ok, ["text"] = error });
 
     /// <summary>The answer to a call goes back on its own (it can be big, and a page is waiting for it).</summary>
     async Task Reply(string id, JsonObject result)
@@ -301,6 +319,44 @@ public sealed class RemoteService
         return (JsonArray)a.DeepClone();
     }
 
+    void Send(string id, Session s, string text, JsonArray? images)
+    {
+        if (s.Mode != "chat" && !Inside(St.RemoteFolder, s.Cwd))
+        {
+            // conversations of this PC (or synced from elsewhere) that work in another folder stay on this PC
+            Ack(id, s.Id, false, "Cette conversation travaille hors du dossier de pilotage : continue-la sur le PC, ou commence une nouvelle conversation.");
+            return;
+        }
+        _agent.Send(s, text, images, remote: true);
+        _bridge.Emit("remote.command", new JsonObject { ["sessionId"] = s.Id, ["type"] = "send", ["title"] = s.Title, ["text"] = text.Length > 120 ? text[..120] + "…" : text });
+    }
+
+    /// <summary>
+    /// A conversation this PC does not have: started on the web a moment ago (fetched first: answering without its messages
+    /// would also replace them on the account at the next sync), or really new.
+    /// </summary>
+    async Task SendUnknown(string id, string session, JsonObject c, string text, JsonArray? images)
+    {
+        if (!_fetching.TryAdd(session, true)) { Ack(id, session, false, "Une réponse est déjà en cours dans cette session."); return; }
+        try
+        {
+            Session? s;
+            try { s = await _sync.Fetch(session); }
+            catch { Ack(id, session, false, "Impossible de récupérer cette conversation sur camra.fr : réessaie dans un instant."); return; }
+            if (s == null)
+            {
+                s = new Session { Id = session, Model = St.DefaultModel, Mode = "agent", Effort = St.Effort, Cwd = St.RemoteFolder };
+                if ((string?)c["model"] is { Length: > 0 } m) s.Model = Store.Sold(m);
+                if ((string?)c["mode"] is "agent" or "plan" or "chat") s.Mode = (string)c["mode"]!;
+                if ((string?)c["effort"] is "default" or "low" or "medium" or "high") s.Effort = (string)c["effort"]!;
+                Store.Instance.ImportSession(s);
+            }
+            Send(id, s, text, images);
+        }
+        catch (Exception ex) { Ack(id, session, false, ex.Message); }
+        finally { _fetching.TryRemove(session, out _); }
+    }
+
     void Handle(JsonObject c)
     {
         var type = (string?)c["type"] ?? "";
@@ -321,23 +377,8 @@ public sealed class RemoteService
                     if (text == "") return;
                     if (FolderProblem(St.RemoteFolder) is { } problem) { Ack(id, session, false, problem); return; }
                     var images = Images(c["images"]);
-                    var s = Store.Instance.GetSession(session);
-                    if (s == null)
-                    {
-                        s = new Session { Id = session, Model = St.DefaultModel, Mode = "agent", Effort = St.Effort, Cwd = St.RemoteFolder };
-                        if ((string?)c["model"] is { Length: > 0 } m) s.Model = Store.Sold(m);
-                        if ((string?)c["mode"] is "agent" or "plan" or "chat") s.Mode = (string)c["mode"]!;
-                        if ((string?)c["effort"] is "default" or "low" or "medium" or "high") s.Effort = (string)c["effort"]!;
-                        Store.Instance.ImportSession(s);
-                    }
-                    else if (s.Mode != "chat" && !Inside(St.RemoteFolder, s.Cwd))
-                    {
-                        // conversations of this PC (or synced from elsewhere) that work in another folder stay on this PC
-                        Ack(id, session, false, "Cette conversation travaille hors du dossier de pilotage : continue-la sur le PC, ou commence une nouvelle conversation.");
-                        return;
-                    }
-                    _agent.Send(s, text, images, remote: true);
-                    _bridge.Emit("remote.command", new JsonObject { ["sessionId"] = s.Id, ["type"] = "send", ["title"] = s.Title, ["text"] = text.Length > 120 ? text[..120] + "…" : text });
+                    if (Store.Instance.GetSession(session) is { } s) Send(id, s, text, images);
+                    else _ = Task.Run(() => SendUnknown(id, session, c, text, images));
                     break;
                 }
                 case "stop":

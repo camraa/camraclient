@@ -144,6 +144,34 @@ public sealed class SyncService
 
     sealed class SyncUnavailable : Exception { }
 
+    /// <summary>
+    /// One conversation, now: camra.fr asks this PC to continue it and the regular passes have not brought it here yet.
+    /// null = the account has no such conversation (it is a new one).
+    /// </summary>
+    public async Task<Session?> Fetch(string id)
+    {
+        if (!await _gate.WaitAsync(30000)) throw new TimeoutException();
+        try
+        {
+            if (Store.Instance.GetSession(id) is { } here) return here; // the pass that just ended brought it
+            JsonNode? full;
+            try { full = await Send(HttpMethod.Get, "/api/app/sync/sessions/" + Uri.EscapeDataString(id), null, CancellationToken.None); }
+            catch (ApiException ex) when (ex.Status == 404) { return null; }
+            var s = full?["data"]?.Deserialize<Session>(Store.Json) ?? throw new InvalidDataException();
+            s.Id = id;
+            s.SyncAccount = _st.Account;
+            s.UpdatedAt = full!["updated_at"]?.GetValue<long>() ?? s.UpdatedAt;
+            Localize(s, null);
+            Store.Instance.ImportSession(s);
+            _st.Synced[id] = s.UpdatedAt;
+            Seen(id);
+            SaveState();
+            _emit("session.updated", Store.Summary(s));
+            return s;
+        }
+        finally { _gate.Release(); }
+    }
+
     // ------------------------------------------------------------------ run
     public async Task<JsonObject> Run(bool manual)
     {
@@ -290,6 +318,7 @@ public sealed class SyncService
                     // the server has a newer version made elsewhere: the next pull fetches it and keeps this one as a copy
                     continue;
                 }
+                if (Store.Instance.Peek(id) == null) { _st.PendingDeletes.Add(id); continue; } // deleted here during the upload
                 _st.Synced[s.Id] = s.UpdatedAt;
                 Seen(id);
                 if (r?["rev"] is JsonNode rv && rv.GetValue<long>() == _st.Rev + 1) _st.Rev = rv.GetValue<long>(); // our own write: skip it on next pull
