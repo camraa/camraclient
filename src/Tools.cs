@@ -34,14 +34,14 @@ public static class Tools
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization.</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
 
-    /// <param name="remote">Turn asked from camra.fr: a page download could send files out, and nobody is asked inside a sub-agent.</param>
-    public static JsonArray SubAgentDefinitions(bool remote)
+    /// <param name="strict">Turn asked from camra.fr, or that follows somebody else's assistant: a page download could send files out, and nobody is asked inside a sub-agent.</param>
+    public static JsonArray SubAgentDefinitions(bool strict)
     {
         var res = new JsonArray();
         foreach (var d in Definitions("agent"))
         {
             var n = d!["function"]!["name"]!.ToString();
-            if (SubAgent.Contains(n) && !RequiresApproval(n) && !(remote && n == "web_fetch")) res.Add(d.DeepClone());
+            if (SubAgent.Contains(n) && !RequiresApproval(n) && !(strict && n == "web_fetch")) res.Add(d.DeepClone());
         }
         return res;
     }
@@ -163,6 +163,7 @@ public static class Tools
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
+            if (name is "remember" or "forget" && Spaces.Foreign(s)) return "Refusé : un assistant créé par une autre personne n'a pas accès à la mémoire.";
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
             if (name == "stop_command") return await Background.Stop(Arg(args, "id"), s.Id);

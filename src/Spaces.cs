@@ -7,10 +7,12 @@ namespace CamraClient;
 /// Projects of the camra.fr account, the same as in CAMRA Web: instructions, files and conversations (camra-api, spaces.js).
 /// The site knows which conversation is in which project and prepares what the model gets: a text for the system prompt and,
 /// when the files are too big to be sent whole, two tools that run on the site. Not the folders the agent works in.
+/// The same answer carries the assistant of the conversation (a role with its files, camra-api assistants.js). When somebody
+/// else wrote it (<see cref="Foreign"/>), its instructions are not the user's: Agent.cs asks before each action and gives no memory.
 /// </summary>
 public static class Spaces
 {
-    sealed record Context(string Prompt, JsonArray Tools);
+    sealed record Context(string Prompt, JsonArray Tools, bool Foreign);
 
     static readonly ConcurrentDictionary<string, Context> Known = new();   // session id -> what its project adds
     static string _key = "";
@@ -30,11 +32,14 @@ public static class Spaces
     internal static void Load(string sessionId, JsonNode? answer)
     {
         if (answer is not JsonObject o || !o.ContainsKey("space")) return;
-        if (o["space"] is JsonObject x) Known[sessionId] = new(x["prompt"]?.ToString() ?? "", x["tools"] as JsonArray ?? new());
+        if (o["space"] is JsonObject x) Known[sessionId] = new(x["prompt"]?.ToString() ?? "", x["tools"] as JsonArray ?? new(), x["foreign"]?.ToString() == "true");
         else Known.TryRemove(sessionId, out _);
     }
 
     public static string Prompt(Session s) => Known.TryGetValue(s.Id, out var c) ? c.Prompt : "";
+
+    /// <summary>The conversation follows an assistant written by somebody else.</summary>
+    public static bool Foreign(Session s) => Known.TryGetValue(s.Id, out var c) && c.Foreign;
 
     public static void AddTools(JsonArray defs, Session s)
     {

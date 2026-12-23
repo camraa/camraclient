@@ -76,12 +76,12 @@ public static class AccountAi
         }
     }
 
-    public static string Prompt(bool tools = true)
+    public static string Prompt(bool tools = true, bool memory = true)
     {
         var sb = new StringBuilder();
         lock (Lock)
         {
-            if (_memoryOn)
+            if (_memoryOn && memory)
             {
                 if (tools)
                     sb.Append("\nTu as une mémoire entre les conversations. Utilise remember quand l'utilisateur te le demande, ou quand il donne lui-même une information durable et utile plus tard (préférences, matériel, projets, façon de travailler). ")

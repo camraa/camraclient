@@ -417,6 +417,7 @@ function bindComposer(c) {
     const r = e.currentTarget.getBoundingClientRect();
     showMenu(r.left, r.top, [
       { label: "Images et fichiers", key: "Ctrl+U", run: () => pickFiles(false) },
+      { label: "Bibliothèque de prompts", run: () => openPrompts() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
@@ -523,7 +524,7 @@ async function ensureSession() {
   if (S.cur) return S.cur.id;
   const sum = await rpc("session.create", { cwd: S.draft.cwd, model: S.draft.model, mode: S.draft.mode });
   S.sessions.set(sum.id, sum);
-  await joinSpace(sum.id);   // before the first message: the agent asks for the project when its turn starts
+  await Promise.all([joinSpace(sum.id), joinAssistant(sum.id)]);   // before the first message: the agent asks for them when its turn starts
   if (S.draft.effort !== "default") await rpc("session.update", { id: sum.id, effort: S.draft.effort });
   S.tabs.push(sum.id);
   await activate(sum.id);
@@ -929,14 +930,15 @@ on("tool.progress", d => {
 function approvalCard(d) {
   const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
-  const always = d.name === "run_command"
+  const always = d.once ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
     : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
   const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") || d.name.startsWith("web_") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
+    d.once ? h("p", { class: "muted" }, "L'assistant de cette conversation vient d'une autre personne : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
@@ -1257,6 +1259,31 @@ const MockSpaces = {
   },
 };
 
+const MockAccount = {
+  assistants: [
+    { id: "as1", mine: true, name: "Prof de C++", icon: "🎓", description: "Explique le C++ pas à pas, avec des exercices", instructions: "Tu es un professeur de C++ patient.\nPose des questions pour guider, ne donne la solution que si on la demande deux fois.", starters: ["Interroge-moi sur les pointeurs", "Relis mon exercice"], files: [{ id: 1, name: "cours.md", size: 5200 }], conversations: [], share: null },
+    { id: "as2", mine: false, name: "Relecteur de README", icon: "📖", description: "Rend un README clair", instructions: "Relis le README et propose une version plus claire.", starters: ["Relis ce README"], files: [], conversations: [], share: null },
+  ],
+  mine: [{ id: 1, title: "Point du jour", text: "Résume ma journée : «ce que j'ai fait»" }],
+  library: [{ id: "explain", cat: "code", icon: "💻", title: "Expliquer du code", text: "Explique ce que fait ce code : d'abord en deux phrases, puis bloc par bloc.\n\n«colle ton code»" },
+    { id: "mail", cat: "write", icon: "✉️", title: "Écrire un e-mail", text: "Écris un e-mail à «destinataire» pour «objet»." }],
+  call(path, b) {
+    const a = this.assistants.find(x => x.id === (b && (b.space || b.id || b.assistant)));
+    const id = b?.id || "n" + Date.now();
+    if (path.startsWith("/api/prompts?")) return JSON.parse(JSON.stringify({ library: this.library, mine: this.mine }));
+    if (path === "/api/prompts/mine") this.mine = [{ id, title: b.title, text: b.text }, ...this.mine.filter(x => x.id !== id)];
+    if (path === "/api/prompts/mine/delete") this.mine = this.mine.filter(x => x.id !== b.id);
+    if (path.startsWith("/api/app/share/")) return { kind: "assistant", title: "Coach sportif", assistant: { icon: "🏃", description: "Prépare un trail", instructions: "Tu es un coach de trail.", starters: ["Prépare mes 100 km"], files: 0 } };
+    if (path === "/api/assistants" && !b) return JSON.parse(JSON.stringify({ items: this.assistants, limits: {} }));
+    if (path === "/api/assistants") { const v = { ...b, starters: b.starters.filter(Boolean) }; if (a) Object.assign(a, v); else this.assistants.unshift({ files: [], conversations: [], share: null, mine: true, ...v, id }); }
+    if (path === "/api/assistants/add") this.assistants.unshift({ id, mine: false, name: "Coach sportif", icon: "🏃", description: "Prépare un trail", instructions: "Tu es un coach de trail.", starters: ["Prépare mes 100 km"], files: [], conversations: [], share: null });
+    if (path === "/api/assistants/delete") this.assistants = this.assistants.filter(x => x !== a);
+    if (path === "/api/assistants/share") return { share: a.share = b.on ? { id: "abcdefghijklmnop", url: "https://camra.fr/s/?id=abcdefghijklmnop", views: 0 } : null };
+    if (path === "/api/assistants/use" && a) a.conversations.push(b.conversation);
+    return { success: true, id };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1269,7 +1296,7 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
-      case "spaces.call": return MockSpaces.call(p.path, p.body);
+      case "spaces.call": return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});

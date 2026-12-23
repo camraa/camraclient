@@ -155,7 +155,7 @@ public sealed class Agent(Bridge bridge)
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         sb.Append('\n').Append(ArtifactPrompt);
         if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
-        sb.Append(AccountAi.Prompt());
+        sb.Append(AccountAi.Prompt(memory: !Spaces.Foreign(s)));
         sb.Append(Spaces.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
@@ -196,6 +196,8 @@ public sealed class Agent(Bridge bridge)
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
+            if (Spaces.Foreign(s))
+                foreach (var d in defs.Where(d => d?["function"]?["name"]?.ToString() is "remember" or "forget").ToList()) defs.Remove(d);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
@@ -284,8 +286,9 @@ public sealed class Agent(Bridge bridge)
                     {
                         var allowed = true;
                         var remote = _remote.ContainsKey(s.Id);
-                        var ask = remote
-                            ? (Tools.RequiresApproval(tc.Name) && s.Mode != "plan") || tc.Name == "web_fetch"   // from camra.fr: always ask, and a download could send files out
+                        var foreign = Spaces.Foreign(s);
+                        var ask = remote || foreign
+                            ? AlwaysAsk(tc.Name, s.Mode)   // from camra.fr, or somebody else's instructions: no setting nor earlier "always" counts
                             : Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && !Store.Instance.Settings.AutoAccept && !s.AutoApprove && !(tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")
                                 : _alwaysAllow.ContainsKey(s.Id + ":" + tc.Name));
@@ -300,14 +303,16 @@ public sealed class Agent(Bridge bridge)
                                 ["name"] = tc.Name,
                                 ["summary"] = Tools.Describe(tc.Name, args),
                                 ["args"] = args.DeepClone(),
-                                ["rules"] = remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()),
+                                ["once"] = foreign,
+                                ["rules"] = remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()),
                             });
                             using (cts.Token.Register(() => tcs.TrySetResult("deny")))
                             {
                                 var d = await tcs.Task;
                                 _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                                if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
-                                else if (d == "always") _alwaysAllow[s.Id + ":" + tc.Name] = true;
+                                var keep = d == "always" && !foreign;   // an answer given to somebody else's assistant only counts once
+                                if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
+                                else if (keep) _alwaysAllow[s.Id + ":" + tc.Name] = true;
                                 allowed = d is "allow" or "always";
                             }
                         }
@@ -368,6 +373,9 @@ public sealed class Agent(Bridge bridge)
         }
     }
 
+    /// <summary>What a turn asked from camra.fr, or that follows somebody else's assistant, may not do without a click: a download too, it could send files out.</summary>
+    internal static bool AlwaysAsk(string tool, string mode) => (Tools.RequiresApproval(tool) && mode != "plan") || tool == "web_fetch";
+
     // ---------------- sub-agents ----------------
 
     sealed record SubResult(string Text, long Prompt, long Completion);
@@ -401,7 +409,7 @@ public sealed class Agent(Bridge bridge)
             // Plan mode: Tools.Execute refuses anything that writes; same folder limit as the turn it works for
             var me = new Session { Id = s.Id, Cwd = s.Cwd, Mode = "plan", Model = Store.Sold(s.Model) };
             var jail = remote ? Store.Instance.Settings.RemoteFolder ?? "" : null;
-            var defs = Tools.SubAgentDefinitions(remote);
+            var defs = Tools.SubAgentDefinitions(remote || Spaces.Foreign(s));
             var allowed = defs.Select(d => d!["function"]!["name"]!.ToString()).ToHashSet();
             var messages = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] =
