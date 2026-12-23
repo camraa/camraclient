@@ -5,6 +5,7 @@ import com.intellij.ide.ui.LafManagerListener
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.colors.EditorColorsListener
 import com.intellij.openapi.editor.colors.EditorColorsManager
@@ -25,12 +26,18 @@ import com.intellij.ui.jcef.JBCefJSQuery
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
 import com.intellij.util.ui.UIUtil
+import java.awt.BorderLayout
 import java.awt.Color
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.HexFormat
 import javax.swing.JComponent
+import javax.swing.JPanel
 import javax.swing.SwingConstants
+import javax.swing.Timer
+
+private const val PATIENCE = 8   // seconds, twice as long at each new browser
+private const val RESTARTS = 3
 
 class ChatToolWindow : ToolWindowFactory, DumbAware {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
@@ -47,30 +54,57 @@ class ChatToolWindow : ToolWindowFactory, DumbAware {
 private const val NO_JCEF = "This IDE has no embedded browser (JCEF), CAMRA needs it. Use the JetBrains runtime with JCEF: Help, Find Action, \"Choose Boot Java Runtime\"."
 
 /** The page of the VS Code extension in the browser of the IDE: page.js stands for the VS Code API, theme() for its colours. */
-class Page(private val chat: Chat, parent: Disposable) {
-    private val browser = JBCefBrowser()
+class Page(private val chat: Chat, parent: Disposable) : Disposable {
+    val component = JPanel(BorderLayout())
+    @Volatile private lateinit var browser: JBCefBrowser
     /** Nothing is run in the browser before the page is there: it asks for everything itself when it is ready. */
     @Volatile private var ready = false
-    val component: JComponent get() = browser.component
+    private var waited = 0
+    private var restarts = 0
 
     init {
-        Disposer.register(parent, browser)
-        Disposer.register(browser) { if (chat.page === this) chat.page = null }
-        browser.setOpenLinksInExternalBrowser(true)
-        browser.setProperty(JBCefBrowserBase.Properties.NO_CONTEXT_MENU, true)
-        val query = JBCefJSQuery.create(browser as JBCefBrowserBase)
-        Disposer.register(browser, query)
-        query.addHandler { s ->
-            parseObject(s)?.let { m -> if (m["type"].text() == "ready") ready = true; chat.receive(m) }
-            null
-        }
+        Disposer.register(parent, this)
         chat.page = this
-        browser.loadHTML(html(query.inject("s")))
+        open()
+        // The first browser of an IDE sometimes hangs before it has read anything of the page (seen on Linux, 2025.3): another one then works.
+        val watch = Timer(1000, null)
+        watch.addActionListener {
+            if (ready || restarts == RESTARTS) watch.stop()
+            else if (component.isShowing && ++waited >= PATIENCE shl restarts) {
+                restarts++
+                waited = 0
+                logger<Page>().warn("The page did not answer: new browser ($restarts)")
+                component.removeAll()
+                Disposer.dispose(browser)
+                open()
+                component.revalidate()
+            }
+        }
+        watch.start()
+        Disposer.register(this) { watch.stop() }
 
-        val bus = ApplicationManager.getApplication().messageBus.connect(browser)
+        val bus = ApplicationManager.getApplication().messageBus.connect(this)
         bus.subscribe(LafManagerListener.TOPIC, LafManagerListener { restyle() })
         bus.subscribe(EditorColorsManager.TOPIC, EditorColorsListener { restyle() })
     }
+
+    private fun open() {
+        val b = JBCefBrowser()
+        browser = b
+        Disposer.register(this, b)
+        b.setOpenLinksInExternalBrowser(true)
+        b.setProperty(JBCefBrowserBase.Properties.NO_CONTEXT_MENU, true)
+        val query = JBCefJSQuery.create(b as JBCefBrowserBase)
+        Disposer.register(b, query)
+        query.addHandler { s ->
+            if (b === browser) parseObject(s)?.let { m -> if (m["type"].text() == "ready") ready = true; chat.receive(m) }
+            null
+        }
+        component.add(b.component)
+        b.loadHTML(html(query.inject("s")))
+    }
+
+    override fun dispose() { if (chat.page === this) chat.page = null }
 
     /** The JSON of [GSON] escapes what could end the script. */
     fun post(message: JsonObject) = run("window.dispatchEvent(new MessageEvent('message', { data: $message }))")

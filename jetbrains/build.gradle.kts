@@ -1,4 +1,5 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -37,6 +38,7 @@ kotlin {
         jvmTarget = JvmTarget.JVM_21
         apiVersion = KotlinVersion.KOTLIN_2_0   // Kotlin library of the oldest supported IDE
         languageVersion = KotlinVersion.KOTLIN_2_0
+        jvmDefault = JvmDefaultMode.NO_COMPATIBILITY   // else each class repeats the methods of its interfaces, internal ones too
     }
 }
 

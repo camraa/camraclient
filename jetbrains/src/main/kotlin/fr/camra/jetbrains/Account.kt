@@ -5,7 +5,7 @@ import com.intellij.credentialStore.Credentials
 import com.intellij.credentialStore.generateServiceName
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.passwordSafe.PasswordSafe
-import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.ide.plugins.PluginManager
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
@@ -14,7 +14,6 @@ import com.intellij.openapi.application.ApplicationInfo
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.util.net.ssl.CertificateManager
@@ -31,7 +30,6 @@ import java.net.http.HttpClient
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 
-const val PLUGIN_ID = "fr.camra"
 val LOG = logger<Account>()
 
 fun notify(project: Project?, text: String, type: NotificationType = NotificationType.INFORMATION, vararg actions: Pair<String, () -> Unit>): Notification {
@@ -116,7 +114,7 @@ class Account(private val scope: CoroutineScope) {
 
     fun signOut() { scope.launch { save("") } }
 
-    private fun version() = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.version ?: "dev"
+    private fun version() = PluginManager.getPluginByClass(Account::class.java)?.version ?: "dev"
     private fun host() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("PC")
 
     companion object { fun get(): Account = service() }
