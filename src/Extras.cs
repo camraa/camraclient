@@ -60,20 +60,33 @@ public sealed class Compare(Bridge bridge)
     public void Stop(string runId) { if (_runs.TryGetValue(runId, out var c)) c.Cancel(); }
 }
 
-/// <summary>Runs scheduled tasks (daily / weekdays / every N hours) while the app is open (or in the tray).</summary>
+/// <summary>Runs scheduled tasks (daily / weekdays / chosen days / one date / every N hours) while the app is open (or in the tray).</summary>
 public sealed class Scheduler
 {
     readonly Bridge _bridge;
     readonly Func<Session, string, bool, bool> _send;
+    readonly Func<string, bool> _running;
     readonly System.Threading.Timer _timer;
     int _busy;
 
-    public Scheduler(Bridge bridge, Func<Session, string, bool, bool> send)
+    public Scheduler(Bridge bridge, Func<Session, string, bool, bool> send, Func<string, bool> running)
     {
         _bridge = bridge;
         _send = send;
+        _running = running;
         _timer = new System.Threading.Timer(_ => Tick(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30));
     }
+
+    /// <summary>Does a task with a time of day run on that day?</summary>
+    static bool RunsOn(ScheduledTask t, DateTime day) => t.Kind switch
+    {
+        "weekdays" => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
+        "weekly" => t.Days.Contains((int)day.DayOfWeek),
+        _ => true,
+    };
+
+    static DateTime? Slot(ScheduledTask t) =>
+        DateTime.TryParseExact(t.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) && TimeSpan.TryParse(t.Time, out var at) ? d + at : null;
 
     public static DateTime? Due(ScheduledTask t, DateTime now)
     {
@@ -85,13 +98,14 @@ public sealed class Scheduler
             var next = start.AddHours(Math.Clamp(t.EveryHours, 1, 24 * 7));
             return next <= now ? next : null;
         }
+        if (t.Kind == "once") // missed because CAMRA was closed: runs at the next start
+            return Slot(t) is { } slot && now >= slot && last < slot && DateTimeOffset.FromUnixTimeMilliseconds(t.CreatedAt).LocalDateTime < slot ? slot : null;
         if (!TimeSpan.TryParse(t.Time, out var at)) at = new TimeSpan(8, 0, 0);
         var today = now.Date + at;
         // a task created after today's slot waits for tomorrow (no immediate catch-up run)
         var created = t.CreatedAt > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(t.CreatedAt).LocalDateTime : DateTime.MinValue;
         if (now < today || last >= today || created >= today) return null;
-        if (t.Kind == "weekdays" && today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return null;
-        return today;
+        return RunsOn(t, today) ? today : null;
     }
 
     public static DateTime? Next(ScheduledTask t, DateTime now)
@@ -103,11 +117,12 @@ public sealed class Scheduler
             var n = last.AddHours(Math.Clamp(t.EveryHours, 1, 24 * 7));
             return n < now ? now : n;
         }
+        if (t.Kind == "once") return Slot(t) is { } slot && (slot > now || Due(t, now) != null) ? slot : null;
         if (!TimeSpan.TryParse(t.Time, out var at)) at = new TimeSpan(8, 0, 0);
         for (int d = 0; d < 8; d++)
         {
             var c = now.Date.AddDays(d) + at;
-            if (t.Kind == "weekdays" && c.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            if (!RunsOn(t, c)) continue;
             var lastRun = t.LastRun > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(t.LastRun).LocalDateTime : DateTime.MinValue;
             if (c > lastRun && (c >= now || Due(t, now) != null)) return c;
         }
@@ -121,7 +136,12 @@ public sealed class Scheduler
         {
             var now = DateTime.Now;
             foreach (var t in Store.Instance.Settings.Tasks.ToList())
-                if (Due(t, now) != null) Run(t.Id);
+            {
+                // the previous run is still working or waiting for an answer: no second one on top of it
+                if (Due(t, now) == null || (t.LastSession != "" && _running(t.LastSession))) continue;
+                if (t.Kind == "once") t.Enabled = false; // saved by Run
+                try { Run(t.Id); } catch { }
+            }
         }
         catch { }
         finally { Interlocked.Exchange(ref _busy, 0); }

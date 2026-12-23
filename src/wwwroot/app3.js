@@ -210,67 +210,7 @@ async function continueWith(model) {
 }
 
 /* ------------------------------------------------------------------ 5. parallel agents */
-function openParallel(prefill) {
-  const cwd = curCwd();
-  const ms = allModels();
-  const cur = ctxModel();
-  const picks = [cur, ...ms.filter(m => m.id !== cur).slice(0, 1).map(m => m.id)];
-  const task = h("textarea", { placeholder: "La tâche à confier à chaque agent (ex. : ajoute un mode sombre à la page d'accueil)" });
-  task.value = prefill || "";
-  const folder = h("div", { class: "muted", style: "font:12px var(--mono)" }, cwd || "Aucun dossier choisi");
-  let folderPath = cwd;
-  const rows = h("div", {});
-  const render = () => {
-    rows.innerHTML = "";
-    picks.forEach((id, i) => rows.append(h("div", { class: "par-row" }, h("span", { class: "n" }, `Agent ${i + 1}`),
-      sel(id, ms.map(m => [m.id, `${m.name} (${m.family}) ×${m.rate ?? "?"}`]), v => { picks[i] = v; }),
-      picks.length > 2 ? h("button", { class: "btn sm", onclick: () => { picks.splice(i, 1); render(); } }, "Retirer") : null)));
-    if (picks.length < 4) rows.append(h("button", { class: "btn sm", onclick: () => { picks.push(cur); render(); } }, "+ Ajouter un agent"));
-  };
-  render();
-  const go = h("button", { class: "btn primary" }, "Lancer les agents");
-  const dlg = h("div", { class: "dialog", style: "width:min(680px,94vw)" },
-    h("h3", {}, "Agents en parallèle"),
-    h("p", {}, "Chaque agent travaille sur la même tâche dans sa propre copie du projet (git worktree, branche séparée). Compare les résultats, garde le meilleur : il est fusionné dans ton projet, les autres copies sont supprimées."),
-    h("div", { class: "field" }, h("label", {}, "Projet (dépôt git)"), h("div", { style: "display:flex;gap:8px;align-items:center" }, folder,
-      h("button", { class: "btn sm", onclick: async () => { const p = await rpc("dialog.folder", { initial: folderPath || S.home }); if (p) { folderPath = p; folder.textContent = p; } } }, "Changer"))),
-    h("div", { class: "field" }, h("label", {}, "Tâche"), task),
-    h("div", { class: "field" }, h("label", {}, "Agents"), rows),
-    h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Annuler"), go));
-  const close = modal(dlg);
-  go.onclick = async () => {
-    if (!folderPath) return toast("Choisis le dossier du projet.", "err");
-    if (!task.value.trim()) return toast("Écris la tâche.", "err");
-    if (!S.settings.hasKey) return showWelcome();
-    go.disabled = true; go.textContent = "Création des copies…";
-    try {
-      const created = await rpc("parallel.start", { cwd: folderPath, text: task.value.trim(), models: picks });
-      close();
-      for (const sum of created) { S.sessions.set(sum.id, sum); if (!S.tabs.includes(sum.id)) S.tabs.push(sum.id); S.running.add(sum.id); }
-      await activate(created[0].id);
-      toast(`${created.length} agents lancés en parallèle`, "ok");
-    } catch (e) {
-      toast(e.message, "err");
-      go.disabled = false; go.textContent = "Lancer les agents";
-      if (/pas un dépôt git|aucun commit/i.test(e.message) && await confirmDialog("Initialiser git ?", "Créer un dépôt git dans ce dossier avec un premier commit de l'état actuel ?", "Initialiser")) {
-        try { toast(await rpc("git.init", { cwd: folderPath }), "ok"); } catch (e2) { toast(e2.message, "err"); }
-      }
-    }
-  };
-  setTimeout(() => task.focus(), 20);
-}
-async function keepWorktree(s) {
-  const siblings = [...S.sessions.values()].filter(x => x.id !== s.id && x.worktree && x.worktreeRoot === s.worktreeRoot && !x.archived);
-  if (!(await confirmDialog("Garder cette version ?", `Les modifications de « ${s.title} » (branche ${s.worktreeBranch}) seront committées puis fusionnées dans ${s.worktreeRoot}.` + (siblings.length ? ` Les ${siblings.length} autre(s) copie(s) seront supprimées.` : ""), "Fusionner"))) return;
-  try {
-    await rpc("worktree.keep", { id: s.id });
-    for (const o of siblings) await rpc("worktree.discard", { id: o.id }).catch(() => {});
-    await rpc("worktree.discard", { id: s.id, deleteBranch: true }); // already merged
-    for (const o of siblings) if (S.tabs.includes(o.id)) closeTab(o.id);
-    closeTab(s.id);
-    toast("Version fusionnée dans ton projet ✓", "ok");
-  } catch (e) { toast(e.message, "err"); }
-}
+/* openParallel, keepWorktree and the bar of agents: autonomy.js */
 async function discardWorktree(s) {
   if (!(await confirmDialog("Abandonner cette version ?", `La copie de travail et la branche ${s.worktreeBranch} seront supprimées. La conversation est archivée.`, "Abandonner"))) return;
   try { await rpc("worktree.discard", { id: s.id }); closeTab(s.id); toast("Copie supprimée", "ok"); } catch (e) { toast(e.message, "err"); }
@@ -286,8 +226,9 @@ renderHead = function () {
   const extra = [];
   if (sum.worktree) {
     extra.push(h("span", { class: "wt-badge", title: sum.worktree }, "⑂ " + sum.worktreeBranch),
-      h("button", { class: "btn sm primary", onclick: () => keepWorktree(sum) }, "Garder cette version"),
-      h("button", { class: "btn sm", onclick: () => { toggleRightPanel(true); setRpTab("git"); } }, "Voir le diff"),
+      h("button", { class: "btn sm primary", onclick: () => keepWorktree(sum) }, sum.parallelSplit ? "Fusionner dans le projet" : "Garder cette version"),
+      h("button", { class: "btn sm", onclick: () => agentDiff(sum.id) }, "Voir le diff"),
+      h("button", { class: "btn sm", onclick: () => openPullRequest(sum.worktree) }, "Pull request…"),
       h("button", { class: "btn sm", onclick: () => discardWorktree(sum) }, "Abandonner"));
   }
   if (sum.taskId) extra.push(h("span", { class: "wt-badge" }, "⏰ tâche programmée"));
@@ -320,18 +261,24 @@ function addPlanBar() {
   $$(".plan-bar").forEach(x => x.remove());
   if (!S.cur || S.cur.mode !== "plan" || S.running.has(S.cur.id)) return;
   const last = (S.cur.messages || []).filter(m => m.role !== "tool").pop();
-  if (!last || last.role !== "assistant" || last.error || !last.content) return;
+  if (!last || last.role !== "assistant" || last.error || !(last.content || stoppedPlan())) return;
   $("#timeline").append(h("div", { class: "plan-bar" },
     h("span", {}, "Le plan te convient ?"),
     h("button", { class: "btn primary", onclick: executePlan }, "Exécuter ce plan (mode Agent)"),
     h("button", { class: "btn", onclick: () => { const ta = $("#input"); ta.value = "Modifie le plan : "; ta.focus(); } }, "Demander des changements")));
   scrollBottom();
 }
+/* a plan submitted (autonomy.js) in a turn that was stopped before the answer */
+function stoppedPlan() {
+  const m = (S.cur.messages || []).at(-1), c = (m?.tool_calls || []).find(x => x.function?.name === "submit_plan");
+  try { return c ? String(JSON.parse(c.function.arguments).plan || "") : ""; } catch { return ""; }
+}
 async function executePlan() {
   $$(".plan-bar").forEach(x => x.remove());
+  const plan = stoppedPlan();
   await setMode("agent");
   const ta = $("#input");
-  ta.value = I18N.t("Le plan est validé. Exécute-le étape par étape, puis vérifie ton travail (build, tests) et résume ce qui a été fait.");
+  ta.value = I18N.t("Le plan est validé. Exécute-le étape par étape, puis vérifie ton travail (build, tests) et résume ce qui a été fait.") + (plan ? "\n\n" + plan : "");   // an unanswered call is not sent to the model: say the plan again
   submit();
 }
 const _renderTimeline = renderTimeline;
@@ -413,6 +360,7 @@ async function renderGit() {
   if (!cwd) { body.append(h("div", { class: "empty" }, "Choisis un dossier de projet pour voir son état git.")); return; }
   let st;
   try { st = await rpc("git.status", { cwd }); } catch (e) { body.append(h("div", { class: "empty" }, e.message)); return; }
+  const info = st.repo ? await rpc("git.publishInfo", { cwd }).catch(() => null) : null;
   if (rpTab !== "git") return;
   body.innerHTML = "";
   if (!st.repo) {
@@ -450,23 +398,8 @@ async function renderGit() {
     list.append(row);
   }
   body.append(h("div", { class: "mh", style: "padding:10px 4px 6px;color:var(--muted);font-size:12px" }, `${files.length} fichier(s) modifié(s)`), list);
-  if (files.length) {
-    const msg = h("textarea", { class: "git-msg", placeholder: "Message de commit" });
-    const gen = h("button", { class: "btn sm" }, "✨ Générer");
-    gen.onclick = async () => {
-      gen.disabled = true; gen.textContent = "Rédaction…";
-      try { msg.value = await rpc("git.message", { cwd, model: ctxModel() }); } catch (e) { toast(e.message, "err"); }
-      gen.disabled = false; gen.textContent = "✨ Générer";
-    };
-    const commit = h("button", { class: "btn sm primary" }, "Committer tout");
-    commit.onclick = async () => {
-      if (!msg.value.trim()) return toast("Écris ou génère un message de commit.", "err");
-      commit.disabled = true;
-      try { await rpc("git.commit", { cwd, message: msg.value }); toast("Commit créé ✓", "ok"); renderGit(); } catch (e) { toast(e.message, "err"); commit.disabled = false; }
-    };
-    body.append(h("div", { class: "git-commit" }, msg, h("div", { style: "display:flex;gap:6px" }, gen, h("span", { class: "spacer" }),
-      h("button", { class: "btn sm", onclick: async () => { const d = await rpc("git.diff", { cwd }); modal(h("div", { class: "dialog", style: "width:min(900px,95vw)" }, h("h3", {}, "Diff complet"), h("div", { style: "max-height:65vh;overflow:auto" }, renderUnified(d)))); } }, "Tout le diff"), commit)));
-  }
+  const actions = gitActions(cwd, st, info);   // autonomy.js
+  if (actions) body.append(actions);
   if ((st.commits || []).length) {
     const c = h("div", { class: "git-log" });
     for (const k of st.commits) c.append(h("div", {}, h("code", {}, k.hash), " ", k.subject, h("span", { class: "muted" }, " · " + k.when)));
@@ -906,8 +839,7 @@ async function renderDictationPage(page) {
 /* ------------------------------------------------------------------ 12. scheduled tasks */
 let tasksCache = null;
 on("tasks.updated", d => { tasksCache = d.tasks; if (S.view === "settings" && setPage === "tasks") renderSettings(); });
-const KIND_LABEL = { daily: "Tous les jours", weekdays: "Du lundi au vendredi", interval: "Toutes les N heures" };
-function taskWhen(t) { return t.kind === "interval" ? `Toutes les ${t.everyHours} h` : `${KIND_LABEL[t.kind] || t.kind} à ${t.time}`; }
+const KIND_LABEL = { daily: "Tous les jours", weekdays: "Du lundi au vendredi", weekly: "Certains jours", once: "Une seule fois", interval: "Toutes les N heures" };
 function taskDialog(t) {
   return new Promise(res => {
     const ms = allModels();
@@ -918,8 +850,11 @@ function taskDialog(t) {
     const time = h("input", { type: "time", value: v.time, style: "width:120px" });
     const hours = h("input", { type: "number", min: "1", max: "168", value: v.everyHours, style: "width:90px" });
     const timeRow = h("div", { class: "field" }, h("label", {}, "Heure"), time);
+    const date = h("input", { type: "date", value: v.date || new Date(Date.now() - new Date().getTimezoneOffset() * 6e4 + 864e5).toISOString().slice(0, 10) });
+    const dateRow = h("div", { class: "field" }, h("label", {}, "Date"), date);
+    const daysRow = h("div", { class: "field" }, h("label", {}, "Jours"), dayPicker(v.days || [], d => { v.days = d; }));
     const hoursRow = h("div", { class: "field" }, h("label", {}, "Intervalle (heures)"), hours);
-    const sync = () => { timeRow.style.display = v.kind === "interval" ? "none" : ""; hoursRow.style.display = v.kind === "interval" ? "" : "none"; };
+    const sync = () => { timeRow.style.display = v.kind === "interval" ? "none" : ""; hoursRow.style.display = v.kind === "interval" ? "" : "none"; dateRow.style.display = v.kind === "once" ? "" : "none"; daysRow.style.display = v.kind === "weekly" ? "" : "none"; };
     const auto = h("input", { type: "checkbox" }); auto.checked = !!v.autoApprove;
     let done = false;
     const finish = r => { if (done) return; done = true; close(); res(r); };
@@ -934,11 +869,15 @@ function taskDialog(t) {
         h("div", { class: "field" }, h("label", {}, "Mode"), sel(v.mode, [["agent", "Agent"], ["plan", "Plan"], ["chat", "Chat"]], x => v.mode = x))),
       h("div", { class: "field-row" },
         h("div", { class: "field" }, h("label", {}, "Fréquence"), sel(v.kind, Object.entries(KIND_LABEL), x => { v.kind = x; sync(); })),
-        timeRow, hoursRow),
+        dateRow, timeRow, hoursRow),
+      daysRow,
       h("label", { class: "chk", style: "margin:6px 0 4px" }, auto, " Autoriser l'agent à écrire et lancer des commandes sans demander (sinon il attendra ton autorisation)"),
       h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => finish(null) }, "Annuler"), h("button", { class: "btn primary", onclick: () => {
         if (!prompt.value.trim()) return toast("Écris les instructions de la tâche.", "err");
-        finish({ ...v, name: name.value.trim() || prompt.value.trim().slice(0, 40), prompt: prompt.value.trim(), time: time.value || "08:00", everyHours: Math.max(1, parseInt(hours.value) || 4), autoApprove: auto.checked });
+        if (v.kind === "weekly" && !(v.days || []).length) return toast("Choisis au moins un jour.", "err");
+        if (v.kind === "once" && !(new Date(`${date.value}T${time.value || "08:00"}`) > new Date())) return toast("Choisis une date à venir.", "err");
+        if (v.kind === "once" && t) v.enabled = true;   // it switched itself off after its run
+        finish({ ...v, date: v.kind === "once" ? date.value : "", name: name.value.trim() || prompt.value.trim().slice(0, 40), prompt: prompt.value.trim(), time: time.value || "08:00", everyHours: Math.max(1, parseInt(hours.value) || 4), autoApprove: auto.checked });
       } }, "Enregistrer")));
     sync();
     const close = modal(dlg, () => finish(null));
@@ -953,9 +892,8 @@ async function renderTasksPage(page) {
   if (!tasksCache) { try { tasksCache = (await rpc("tasks.list")).tasks; } catch { tasksCache = []; } }
   const list = tasksCache.map(t => ({ ...t }));
   const strip = t => { const { next, ...rest } = t; return rest; };
-  page.append(h("h2", {}, "Tâches programmées"), h("p", { class: "sub" }, "Fais travailler l'agent tout seul : un résumé chaque matin, une vérification toutes les 4 heures…"));
-  if (!S.settings.closeToTray || !S.settings.autoStart) page.append(h("div", { class: "card", style: "padding:12px 16px;margin-bottom:12px;font-size:12.5px;color:var(--amber)" },
-    "Les tâches ne tournent que si CAMRA est ouvert. Conseil : active « Fermer dans la zone de notification » (Préférences) et « Lancer au démarrage de Windows » (À propos)."));
+  page.append(h("h2", {}, "Tâches programmées"), h("p", { class: "sub" }, "Fais travailler l'agent tout seul : un résumé chaque matin, une vérification toutes les 4 heures… Tu peux aussi le demander à l'agent : « chaque lundi à 9 h, … »"));
+  if (!S.settings.closeToTray || !S.settings.autoStart) page.append(backgroundCard());
   const card = h("div", { class: "card" });
   if (!list.length) card.append(h("div", { class: "row" }, h("div", { class: "lbl muted" }, "Aucune tâche.")));
   list.forEach((t, i) => {
@@ -963,7 +901,7 @@ async function renderTasksPage(page) {
     const last = t.lastRun ? timeAgo(t.lastRun) : "jamais";
     card.append(row(t.name, `${taskWhen(t)} · ${Models.pretty(t.model || S.settings.defaultModel)} · ${t.mode}${t.cwd ? " · " + baseName(t.cwd) : ""} — prochaine : ${t.enabled ? next : "désactivée"} · dernière : ${last}`,
       h("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end" },
-        t.lastSession && S.sessions.has(t.lastSession) ? h("button", { class: "btn sm", onclick: () => { closeSettings(true); activate(t.lastSession); } }, "Dernier résultat") : null,
+        [...S.sessions.values()].some(x => x.taskId === t.id) ? h("button", { class: "btn sm", onclick: e => taskRuns(t, e) }, "Exécutions ▾") : null,
         h("button", { class: "btn sm", onclick: async () => { try { const id = await rpc("tasks.run", { id: t.id }); toast("Tâche lancée", "ok"); closeSettings(true); if (!S.tabs.includes(id)) S.tabs.push(id); activate(id); } catch (e) { toast(e.message, "err"); } } }, "Lancer"),
         h("button", { class: "btn sm", onclick: async () => { const v = await taskDialog(t); if (v) { list[i] = v; saveTasks(list.map(strip)); } } }, "Modifier"),
         h("button", { class: "btn sm danger", onclick: async () => { if (await confirmDialog("Supprimer la tâche ?", t.name, "Supprimer")) { list.splice(i, 1); saveTasks(list.map(strip)); } } }, "Supprimer"),

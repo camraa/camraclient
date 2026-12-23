@@ -6,7 +6,7 @@
 
 /* ------------------------------------------------------------------ what each conversation waits for */
 const Pending = new Map();   // session id -> { ev, d }
-const isAnswerTo = d => { const p = Pending.get(d.sessionId); return p && p.ev === "tool.question" && d.message && d.message.role === "tool" && d.message.tool_call_id === p.d.callId; };
+const isAnswerTo = d => { const p = Pending.get(d.sessionId); return p && p.ev !== "tool.approval" && d.message && d.message.role === "tool" && d.message.tool_call_id === p.d.callId; };
 function clearPending(sid) { Pending.delete(sid); S.waiting.delete(sid); renderSidebar(); updateStatus(); }
 
 on("tool.approval", d => Pending.set(d.sessionId, { ev: "tool.approval", d }));
@@ -147,5 +147,5 @@ renderTimeline = function () {
   tasksOpen = null;
   renderTasks();
   const p = S.cur && Pending.get(S.cur.id);
-  if (p) addCard(p.ev === "tool.question" ? questionCard(p.d) : approvalCard(p.d));
+  if (p) addCard(p.ev === "tool.question" ? questionCard(p.d) : p.ev === "tool.plan" ? planCard(p.d) : approvalCard(p.d));
 };

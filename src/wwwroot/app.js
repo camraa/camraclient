@@ -764,6 +764,7 @@ function appendMessage(m, index, animate = true) {
       if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
+        if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
         const d = h("details", { class: "tool run" },
@@ -798,12 +799,13 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
   if (n === "remember") return a.content || "";
   if (n === "use_skill") return "$" + (a.name || "");
+  if (n === "schedule_task") return a.name || "";
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
   if (n === "web_search" || n === "search_project_files") return a.query || "";
   if (n === "read_project_file") return a.name || "";
@@ -814,6 +816,7 @@ function toolSummary(n, a) {
 function toolDetail(n, a) {
   if (n === "write_file") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
   if (n === "run_subagent") return a.task || "";
+  if (n === "schedule_task") return toolTaskText(a);
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
   return "";
 }
@@ -929,13 +932,13 @@ on("tool.progress", d => {
 function approvalCard(d) {
   const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
-  const always = d.name === "run_command"
+  const always = d.name === "schedule_task" ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
     : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
-  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
+  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),

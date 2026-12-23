@@ -408,6 +408,7 @@ async function renderChanges() {
   if (!S.cur) { body.append(h("div", { class: "empty" }, "Ouvre une conversation pour voir les fichiers modifiés par l'agent.")); return; }
   let list = [];
   try { list = await rpc("changes.list", { id: S.cur.id }) || []; } catch (e) { body.append(h("div", { class: "empty" }, e.message)); return; }
+  if (rpTab !== "changes") return;   // another tab was opened meanwhile
   body.innerHTML = "";
   if (!list.length) { body.append(h("div", { class: "empty" }, "L'agent n'a encore modifié aucun fichier dans cette conversation.")); return; }
   const active = list.filter(c => !c.reverted);
@@ -883,6 +884,7 @@ function renderExtensions() {
     const tools = [
       ["list_dir", "Lister un dossier", "Lecture seule", "ls"], ["read_file", "Lire un fichier", "Lecture seule", "rd"], ["search", "Chercher dans le projet", "Lecture seule", "/"],
       ["ask_user", "Te poser une question", "Attend ta réponse", "?"], ["update_tasks", "Tenir la liste des tâches", "Affichée au-dessus du champ de saisie", "✓"],
+      ["submit_plan", "Présenter son plan", "En mode Plan · attend ton accord", "▤"], ["schedule_task", "Créer une tâche programmée", "Demande toujours l'autorisation", "⏰"],
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
@@ -948,12 +950,12 @@ window.renderSettings = function () {
       h("h4", {}, "Fenêtre et système"),
       h("div", { class: "card" },
         row("Fermer dans la zone de notification", "La croix cache la fenêtre au lieu de quitter. Les réponses continuent en arrière-plan.", sw(st.closeToTray, v => saveSettings({ closeToTray: v }))),
-        row("Raccourci global", "Ouvre CAMRA sur une nouvelle question depuis n'importe quelle application", h("div", { style: "display:flex;gap:8px;align-items:center" }, sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
+        row("Raccourci global", "Pose une question depuis n'importe quelle application : une petite fenêtre s'ouvre par-dessus, Échap la ferme", h("div", { style: "display:flex;gap:8px;align-items:center" }, sel(st.hotkeyAction || "quick", [["quick", "Petite fenêtre"], ["window", "CAMRA en entier"]], v => saveSettings({ hotkeyAction: v })), sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
         row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
       h("h4", {}, "Nouvelles conversations"),
       h("div", { class: "card" },
         row("Modèle", "Utilisé pour toute nouvelle conversation", sel(st.defaultModel, modelOpts, v => { S.draft.model = v; saveSettings({ defaultModel: v }); updateComposer(); })),
-        row("Mode", "Agent : accès aux fichiers et au shell. Chat : discussion simple.", sel(st.defaultMode, [["agent", "Agent"], ["chat", "Chat"]], v => { S.draft.mode = v; saveSettings({ defaultMode: v }); })),
+        row("Mode", "Agent : accès aux fichiers et au shell. Plan : l'agent te soumet son plan avant d'agir. Chat : discussion simple.", sel(st.defaultMode, [["agent", "Agent"], ["plan", "Plan"], ["chat", "Chat"]], v => { S.draft.mode = v; saveSettings({ defaultMode: v }); })),
         row("Effort de raisonnement", "Pour les modèles qui le prennent en charge", sel(st.effort || "default", [["default", "Par défaut"], ["low", "Rapide"], ["medium", "Équilibré"], ["high", "Approfondi"]], v => { S.draft.effort = v; saveSettings({ effort: v }); })),
         h("div", { class: "row col" }, h("div", { class: "lbl" }, h("b", {}, "Instructions personnalisées"), h("span", {}, "Ajoutées au prompt système de chaque conversation.")),
           (() => { const t = h("textarea", { placeholder: "Ex. : Réponds en français, sois concis, utilise TypeScript…" }); t.value = st.customInstructions || ""; t.onchange = () => saveSettings({ customInstructions: t.value }); return t; })())),
