@@ -76,7 +76,7 @@ async function attachTable(name, buf, path) {
   const room = 200000 - S.attachments.reduce((n, a) => n + (a.text || "").length, 0);
   try {
     const d = await CAMRA_TABLES.attach(name, buf, Math.max(0, room));
-    CAMRA_TABLES.keep(d.id, name, buf, d.tables, !S.cur?.private);         // private conversation: nothing is kept
+    CAMRA_TABLES.keep(d.id, name, buf, d.tables, !(S.cur || S.draft)?.private);         // private conversation: nothing is kept
     S.attachments.push({ name, path, text: d.text, rows: d.tables.reduce((n, x) => n + x.n, 0) });
   } catch {                                                   // not a table after all: read as any file
     try { const r = await rpc("doc.extract", { name, data: toB64(new Uint8Array(buf)) }); S.attachments.push({ name, path, text: r.text, truncated: r.truncated }); }
@@ -93,6 +93,6 @@ on("docs.job", async d => {
       const { bytes, errors } = await CAMRA_DOCS.make(d.type, d.title, d.content, name => projectTable(name, d.id));
       r = { data: toB64(bytes), errors: errors.map(e => CAMRA_DOCS.why(e)) };
     }
-  } catch (e) { r = { error: e.code ? CAMRA_DOCS.why(e) : "document impossible à créer (" + e.message + ")" }; }
+  } catch (e) { r = { error: e.code === "empty" && d.kind === "make" ? I18N.t(DOC_TEXT.errEmptyFile) : e.code ? CAMRA_DOCS.why(e) : "document impossible à créer (" + e.message + ")" }; }
   await rpc("docs.done", { ...r, id: d.id }).catch(() => {});
 });
