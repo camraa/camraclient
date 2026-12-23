@@ -63,6 +63,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 - **Dossiers, épingles et favoris** (clic droit sur une conversation) : ceux du compte, les mêmes que dans CAMRA Web. Sans compte, seule l'épingle marche.
 - **Recherche dans les messages** (historique et Ctrl+K) : sur le PC, sans tenir compte des accents ni des majuscules. Un clic ouvre la conversation au bon message.
+- **Importer de ChatGPT ou Claude** (menu Fichier, ou `/importer`) : à partir du fichier d'export de ces services, lu sur le PC. Dates gardées, rien en double, sans les images.
 - **Branches** : « Modifier dans une branche » sur un message, « Repartir d'ici » sur une réponse. La conversation d'origine ne change pas, les fichiers du projet non plus.
 - **Export PDF et Word**, en plus de Markdown et de la page web. Le PDF est fait par WebView2, le Word par `docx.js`, le même fichier que dans camra-web : modifier les deux.
 - **Comparer des modèles** : « Continuer avec ce modèle » garde la question et la réponse, sans la redemander ni la payer à nouveau.
@@ -194,6 +195,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
+| `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
