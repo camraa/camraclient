@@ -140,6 +140,7 @@
         balance.hidden = S.balance === null;
         balance.title = s.buy;
         if (S.balance !== null) balance.textContent = s.balance.replace('{0}', S.balance.toLocaleString(S.locale));
+        size();   // hidden until the sign-in, the box had no height
         if (empty) welcome();
         if (!S.running) for (const x of tools.values()) x.row.classList.remove('busy');
     }
