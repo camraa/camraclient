@@ -57,6 +57,9 @@ intellijPlatform {
 tasks {
     // The page and the translations are those of the VS Code extension: one copy, in ../vscode.
     processResources {
+        val version = mapOf("version" to project.version)
+        inputs.properties(version)
+        filesMatching("fr/camra/version.txt") { expand(version) }
         from("../vscode/media") { include("chat.js", "chat.css", "md.js", "icon.png"); into("page") }
         from("../vscode/l10n") { into("l10n") }
         from("../vscode") { include("package.nls*.json"); into("l10n") }

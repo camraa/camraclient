@@ -5,7 +5,6 @@ import com.intellij.credentialStore.Credentials
 import com.intellij.credentialStore.generateServiceName
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.passwordSafe.PasswordSafe
-import com.intellij.ide.plugins.PluginManager
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
@@ -114,7 +113,7 @@ class Account(private val scope: CoroutineScope) {
 
     fun signOut() { scope.launch { save("") } }
 
-    private fun version() = PluginManager.getPluginByClass(Account::class.java)?.version ?: "dev"
+    private fun version() = Account::class.java.getResource("/fr/camra/version.txt")!!.readText()   // written by the build: asking the IDE is internal API
     private fun host() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("PC")
 
     companion object { fun get(): Account = service() }
