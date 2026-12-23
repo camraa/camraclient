@@ -1,0 +1,32 @@
+# One-off for 0.18.0: no macos-latest machine was free for the run of main, so the Mac and Linux files come from the run of
+# PR #60, made and tested from the very same tree. Removed once the release is complete.
+name: Desktop files of v0.18.0
+on:
+  push:
+    branches: [claude/project-thread-yz0qhd]
+    paths: [.github/workflows/release-desktop.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED: 984036fd1d0cbee04e0854ffb19e9514960a9757
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          released=$(gh release view v0.18.0 --json targetCommitish --jq .targetCommitish)
+          git fetch -q origin "$TESTED" "$released"
+          [ "$(git rev-parse "$TESTED^{tree}")" = "$(git rev-parse "$released^{tree}")" ] || { echo "::error::not the same tree"; exit 1; }
+          [ "$(gh api "repos/$GH_REPO/actions/runs/51333894786" --jq '.head_sha+" "+.conclusion')" = "$TESTED success" ] || { echo "::error::unexpected run"; exit 1; }
+          for n in camra-osx-arm64 camra-osx-x64 camra-linux-x64; do gh run download 51333894786 -n "$n" -D "files/$n"; done
+          find files -type f -name 'CAMRA-0.18.0-*' > list; cat list
+          [ "$(wc -l < list)" = 6 ] || { echo "::error::6 files expected"; exit 1; }
+          xargs sha256sum < list
+          xargs gh release upload v0.18.0 < list
