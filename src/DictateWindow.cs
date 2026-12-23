@@ -183,6 +183,7 @@ static class Typing
         [FieldOffset(0)] public ushort Vk;
         [FieldOffset(2)] public ushort Scan;
         [FieldOffset(4)] public uint Flags;
+        [FieldOffset(16)] public IntPtr Extra; // never set, but it aligns the union on 8 bytes: INPUT is 40 bytes, or SendInput refuses it
     }
 
     const uint KeyUp = 2, Unicode = 4;
