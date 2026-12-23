@@ -108,6 +108,11 @@ jobs:
             !chrome/README.md
           retention-days: 14
 
+      - name: camra command (cli/)
+        shell: bash
+        working-directory: cli
+        run: npm pack && mv camra-*.tgz camra-cli.tgz
+
       - name: Publish the single-file exe
         run: dotnet publish src/CamraClient.csproj -c Release -o dist
 
@@ -123,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe vscode/camra-vscode.vsix --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe vscode/camra-vscode.vsix cli/camra-cli.tgz --verify-tag \
             --title "CAMRA Client ${GITHUB_REF_NAME#v}" --generate-notes
 
       - name: GitHub release when main has a new <Version> (no tag needed)
@@ -134,7 +139,7 @@ jobs:
         run: |
           ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
           if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
-          gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix --target "$GITHUB_SHA" \
+          gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix cli/camra-cli.tgz --target "$GITHUB_SHA" \
             --title "CAMRA Client $ver" --generate-notes
 
   # CAMRA for macOS and Linux (desktop/). On its own: a failure here never holds back the Windows release above.
