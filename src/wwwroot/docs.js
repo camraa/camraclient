@@ -76,7 +76,7 @@ async function attachTable(name, buf, path) {
   const room = 200000 - S.attachments.reduce((n, a) => n + (a.text || "").length, 0);
   try {
     const d = await CAMRA_TABLES.attach(name, buf, Math.max(0, room));
-    CAMRA_TABLES.keep(d.id, name, buf, d.tables, !S.cur?.private);         // private conversation: nothing is kept
+    CAMRA_TABLES.keep(d.id, name, buf, d.tables, !(S.cur || S.draft)?.private);         // private conversation: nothing is kept
     S.attachments.push({ name, path, text: d.text, rows: d.tables.reduce((n, x) => n + x.n, 0) });
   } catch {                                                   // not a table after all: read as any file
     try { const r = await rpc("doc.extract", { name, data: toB64(new Uint8Array(buf)) }); S.attachments.push({ name, path, text: r.text, truncated: r.truncated }); }
