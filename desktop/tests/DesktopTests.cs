@@ -8,6 +8,7 @@ using CamraClient;
 namespace CamraClient.Tests;
 
 /// <summary>What only exists on macOS and Linux (desktop/).</summary>
+[Collection("whisper")]
 public class DesktopTests
 {
     static string Temp() => Directory.CreateTempSubdirectory("camra-desktop-").FullName;

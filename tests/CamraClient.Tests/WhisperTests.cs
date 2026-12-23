@@ -1,5 +1,6 @@
 namespace CamraClient.Tests;
 
+[Collection("whisper")] // CAMRA_WHISPER_URL is shared
 public class WhisperTests
 {
     [Theory]
@@ -55,5 +56,37 @@ public class UpdaterTests
             """)!;
         Assert.Equal(new[] { "https://camra.fr/download/CamraClient-0.6.0.exe", "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe" },
             Updater.DownloadUrls(info));
+    }
+
+    [Fact]
+    public async Task A_passing_server_error_does_not_stop_the_download()
+    {
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/";
+        probe.Stop();
+        using var http = new System.Net.HttpListener();
+        http.Prefixes.Add(url);
+        http.Start();
+        var calls = 0;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                System.Net.HttpListenerContext c;
+                try { c = await http.GetContextAsync(); } catch { return; }
+                c.Response.StatusCode = ++calls == 1 ? 504 : 404;
+                c.Response.Close();
+            }
+        });
+        var old = Environment.GetEnvironmentVariable("CAMRA_WHISPER_URL");
+        Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", url);
+        try
+        {
+            var ex = await Assert.ThrowsAsync<Exception>(() => LocalWhisper.EnsureModel("turbo", null, CancellationToken.None));
+            Assert.Contains("404", ex.Message);
+            Assert.Equal(2, calls);
+        }
+        finally { Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", old); http.Stop(); }
     }
 }
