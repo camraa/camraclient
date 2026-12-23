@@ -8,7 +8,7 @@
 #   CamraClient.exe            (stable link for the site)
 #   camra-vscode.vsix          (VS Code extension of the same release; skipped with a warning when there is none)
 #   CAMRA-<version>-*          (macOS and Linux, from the GitHub release only; skipped with a warning when they are not there),
-#                              also as CAMRA-mac-apple-silicon.dmg, CAMRA-mac-intel.dmg, CAMRA-linux-x64.deb and .tar.gz for the site
+#                              also as CAMRA-mac-apple-silicon.dmg, CAMRA-mac-intel.dmg, CAMRA-linux-x64.deb and .tgz for the site
 #   camra-jetbrains.zip        (plugin for the JetBrains IDEs, same rule)
 #   camra-cli.tgz              (camra command for the terminal, installed with npm, same rule)
 #   version.json               (manifest, written last so clients never see a manifest without its exe)
@@ -56,7 +56,8 @@ foreach ($e in @(@{ name = "camra-vscode.vsix"; local = "vscode/camra-vscode.vsi
   if (Test-Path $file) { $extensions += $e.name } else { Write-Warning "Pas de $($e.name) avec cette version : celui du site n'est pas changé." }
 }
 
-# macOS and Linux (desktop/): all of them or none. The .tar.gz are what the app downloads to update itself.
+# macOS and Linux (desktop/): all of them or none. The .tar.gz are what the app downloads to update itself,
+# named .tgz on camra.fr: nginx answers 404 to any .gz there (backups must never be served).
 $desk = [ordered]@{ "osx-arm64" = "mac-apple-silicon"; "osx-x64" = "mac-intel"; "linux-x64" = "linux-x64" }
 $deskFiles = @()
 $platforms = [ordered]@{}
@@ -70,7 +71,7 @@ if (-not $Local) {
       }
       $f = "CAMRA-$Version-$($desk[$rid]).tar.gz"
       $platforms[$rid] = [ordered]@{
-        url     = "https://camra.fr/download/$f"
+        url     = "https://camra.fr/download/$($f -replace '\.tar\.gz$', '.tgz')"
         mirrors = @($github -replace 'CamraClient\.exe$', $f)
         sha256  = (Get-FileHash (Join-Path $tmp $f) -Algorithm SHA256).Hash.ToLowerInvariant()
       }
@@ -114,7 +115,7 @@ $remote = @(
   "install -m 664 CamraClient-$Version.exe $dest/.CamraClient.exe.tmp && mv -f $dest/.CamraClient.exe.tmp $dest/CamraClient.exe"
 )
 foreach ($e in $extensions) { $remote += "install -m 664 $e $dest/.$e.tmp && mv -f $dest/.$e.tmp $dest/$e" }
-foreach ($f in $deskFiles) { $n = $f.Replace("-$Version-", "-"); $remote += "install -m 664 $f $dest/$f && install -m 664 $f $dest/.$n.tmp && mv -f $dest/.$n.tmp $dest/$n" }
+foreach ($f in $deskFiles) { $v = $f -replace '\.tar\.gz$', '.tgz'; $n = $v.Replace("-$Version-", "-"); $remote += "install -m 664 $f $dest/$v && install -m 664 $f $dest/.$n.tmp && mv -f $dest/.$n.tmp $dest/$n" }
 $remote = ($remote + @(
   "install -m 664 version.json $dest/.version.json.tmp && mv -f $dest/.version.json.tmp $dest/version.json",
   "rm -rf ~/$stage",
