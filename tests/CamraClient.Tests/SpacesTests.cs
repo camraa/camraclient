@@ -25,8 +25,39 @@ public class SpacesTests
         Assert.Equal("", Spaces.Prompt(a) + Names(a));
     }
 
+    [Fact]
+    public async Task Somebody_elses_assistant_gets_no_memory_and_asks_before_each_action()
+    {
+        Session mine = new() { Mode = "agent" }, other = new() { Mode = "agent" };
+        Spaces.Load(mine.Id, JsonNode.Parse("""{"space":{"id":"1","name":"Prof","prompt":"p","tools":[],"foreign":false}}"""));
+        Spaces.Load(other.Id, JsonNode.Parse("""{"space":{"id":"2","name":"Prof","prompt":"p","tools":[],"foreign":true}}"""));
+        Assert.False(Spaces.Foreign(mine));
+        Assert.False(Spaces.Foreign(new Session()));
+        Assert.True(Spaces.Foreign(other));
+        foreach (var tool in new[] { "remember", "forget" })
+            Assert.StartsWith("Refusé", await Tools.Execute(tool, JsonNode.Parse("{}"), other, CancellationToken.None));
+
+        // no earlier "always" nor setting of the conversation counts
+        other.AutoApprove = true;
+        foreach (var tool in new[] { "run_command", "write_file", "edit_file", "mcp__x__y", "web_fetch" }) Assert.True(Agent.MustAsk(other, tool, true, true), tool);
+        Assert.False(Agent.MustAsk(other, "read_file", true, false));
+    }
+
+    [Theory]
+    [InlineData("/api/assistants")]
+    [InlineData("/api/assistants/share")]
+    [InlineData("/api/prompts?lang=fr")]
+    [InlineData("/api/prompts/mine/delete")]
+    [InlineData("/api/app/share/abcdefghijklmn_-")]
+    public void The_page_reaches_assistants_and_prompts(string path) => Assert.True(SiteClient.IsSpacePath(path));
+
     [Theory]
     [InlineData("/api/spaces/tool")]
+    [InlineData("/api/spaces/context")]
+    [InlineData("/api/prompts?lang=fr&x=1")]
+    [InlineData("/api/assistants/../memory")]
+    [InlineData("/api/app/share/court")]
+    [InlineData("/api/app/shares/abcdefghijklmnop")]
     [InlineData("/api/spaces/../memory")]
     [InlineData("/api/spaces?x=1")]
     [InlineData("https://exemple.fr/api/spaces")]

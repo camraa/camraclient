@@ -187,4 +187,12 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Le lien conversation → projet est gardé par le site, à part de la synchro : une conversation pas encore synchronisée peut être dans un projet, et une ancienne version de l'app ne l'efface pas.
 - À chaque tour, l'app appelle `GET /api/spaces/context?conversation=ID` → `{ space: null | { id, name, prompt, tools } }`. `prompt` s'ajoute aux instructions système. Hors ligne, la dernière réponse sert encore.
 - Jusqu'à 40 000 caractères au total, les fichiers sont dans `prompt`. Au-delà, le modèle reçoit leurs noms et deux outils, `search_project_files` et `read_project_file`, exécutés par le site (`POST /api/spaces/tool`). L'app n'accepte du site aucun autre nom d'outil.
-- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`.
+- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`, plus les chemins des assistants et des prompts ci-dessous.
+
+## Assistants et prompts du compte (`src/wwwroot/assistants.js`, `prompts.js`, camra-api `assistants.js`, `prompts.js`)
+
+- Un assistant = nom, émoji, description, consignes, 4 messages de départ au plus et fichiers (par `/api/spaces/file*`, avec `space` = id de l'assistant). Une conversation peut avoir un projet et un assistant.
+- `GET /api/assistants` liste ceux du compte et ceux ajoutés par un lien (`mine: false`). `POST /api/assistants` (créer, modifier), `/delete`, `/share {id, on}`, `/add {share}`, `/use {conversation, assistant}`. L'aperçu avant ajout lit `GET /api/app/share/ID`.
+- `GET /api/spaces/context?shared=1&conversation=ID` donne aussi les consignes de l'assistant. `shared=1` annonce que l'app limite l'assistant d'une autre personne ; sans lui, le site ne donne pas ses consignes (app 0.17 et avant).
+- `foreign: true` = assistant écrit par une autre personne. L'agent demande alors l'accord avant chaque action et chaque page web, quels que soient les réglages et les « Toujours autoriser ». Il ne reçoit pas la mémoire, et ses sous-agents ne lisent pas de page web.
+- `GET /api/prompts?lang=fr` → `{ library, mine }`, `POST /api/prompts/mine`, `/mine/delete`. Un prompt est placé dans la zone de message, jamais envoyé.

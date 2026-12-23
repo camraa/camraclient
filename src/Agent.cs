@@ -91,7 +91,7 @@ public sealed class Agent(IAgentHost bridge)
         if (Plan.IsApproval(answer))
         {
             s.Mode = "agent";
-            if (answer!["decision"]!.ToString() == "approve_edits") // files only: commands still ask
+            if (answer!["decision"]!.ToString() == "approve_edits" && !Spaces.Foreign(s)) // files only: commands still ask
                 foreach (var tool in new[] { "write_file", "edit_file" }) _alwaysAllow[s.Id + ":" + tool] = true;
             bridge.Emit("session.updated", Store.Summary(s));
             await StartMcp(s);
@@ -118,6 +118,7 @@ public sealed class Agent(IAgentHost bridge)
             ["summary"] = summary,
             ["args"] = args.DeepClone(),
             ["tests"] = tests,
+            ["once"] = Spaces.Foreign(s),
             ["site"] = site,
             ["rules"] = rules,
             ["browser"] = browser,
@@ -228,7 +229,7 @@ public sealed class Agent(IAgentHost bridge)
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         sb.Append('\n').Append(ArtifactPrompt);
         if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
-        sb.Append(AccountAi.Prompt());
+        sb.Append(AccountAi.Prompt(memory: !Spaces.Foreign(s)));
         sb.Append(Spaces.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
@@ -271,6 +272,8 @@ public sealed class Agent(IAgentHost bridge)
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
+            if (Spaces.Foreign(s))
+                foreach (var d in defs.Where(d => d?["function"]?["name"]?.ToString() is "remember" or "forget").ToList()) defs.Remove(d);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
             Plan.AddTools(defs, s, IsRemote(s.Id));
@@ -404,18 +407,20 @@ public sealed class Agent(IAgentHost bridge)
                         var isTest = tc.Name == "run_command" && s.Mode == "agent" && !(args["background"]?.ToString() ?? "").Equals("true", StringComparison.OrdinalIgnoreCase)
                             && AutoTest.Same(args["command"]?.ToString() ?? "", AutoTest.Command(s));
                         var remote = _remote.ContainsKey(s.Id);
+                        var foreign = Spaces.Foreign(s);
                         // "always" for a page is for its site only
                         var site = tc.Name == "web_fetch" ? Features.Site(Tools.Describe(tc.Name, args)) : null;
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
-                        if (MustAsk(s, tc.Name, remote, tc.Name == "run_command"
+                        if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
                                 : _alwaysAllow.ContainsKey(alwaysKey)) || tc.Name == Schedule.Tool)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
-                                remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest);
+                                remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest);
                             _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                            if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
-                            else if (d == "always") _alwaysAllow[alwaysKey] = true;
+                            var keep = d == "always" && !foreign;   // an answer given to somebody else's assistant only counts once
+                            if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
+                            else if (keep) _alwaysAllow[alwaysKey] = true;
                             allowed = d is "allow" or "always";
                             if (allowed && isTest) tests.Allowed = args["command"]!.ToString();
                         }
@@ -513,7 +518,7 @@ public sealed class Agent(IAgentHost bridge)
         // and keeping something for the next conversations (remember) is asked too
         var web = Browser.Tainted(s);
         var needs = name == "web_fetch" || (Tools.RequiresApproval(name) && s.Mode != "plan") || (web && name == "remember");
-        return needs && (remote || !(always || (Store.Instance.Settings.AutoAccept && !web) || s.AutoApprove)); // from camra.fr: every time
+        return needs && (remote || !(always || (Store.Instance.Settings.AutoAccept && !web) || s.AutoApprove)); // from camra.fr, or somebody else's assistant: every time
     }
 
     /// <summary>What was received before Stop or a network error, as a message (null = no text yet). BuildMessages does not send "interrupted".</summary>

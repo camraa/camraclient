@@ -681,3 +681,12 @@ body.resizing #rp-art iframe{pointer-events:none}
 .sp-badge:hover{color:var(--text)}
 .approval .ask-note{margin:0 0 8px;font-size:12.5px;color:var(--muted)}
 .approval .ask-note.warn{color:#f5a524}
+/* assistants (assistants.js), prompts (prompts.js) */
+.as-form{width:min(640px,92vw)}
+.as-form .sp-instr{margin-bottom:12px}
+.pr-cats{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.pr-list{height:min(46vh,420px);overflow-y:auto}
+.pr-use{flex:1;min-width:0;display:grid;grid-template-columns:26px 1fr;gap:2px 10px;text-align:left;align-items:center}
+.pr-use i{grid-row:span 2;font-style:normal;font-size:18px}
+.pr-use small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-use:hover b{color:var(--accent)}

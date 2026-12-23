@@ -709,6 +709,7 @@ function appMenu() {
       { label: "Modèles", run: () => openSettings("models") },
       { label: "Fournisseurs & compte", run: () => openSettings("account") },
       { label: "Projets", run: () => openSettings("spaces") },
+      { label: "Assistants", run: () => openSettings("assistants") },
       ...(recent.length ? ["-", { header: "Conversations récentes" }, ...recent.map(s => ({ label: s.title.length > 40 ? s.title.slice(0, 38) + "…" : s.title, run: () => activate(s.id) }))] : []),
     ] },
     { label: "Fenêtre", sub: [
