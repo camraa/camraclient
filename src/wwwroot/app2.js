@@ -895,6 +895,7 @@ function renderExtensions() {
       ["list_dir", "Lister un dossier", "Lecture seule", "ls"], ["read_file", "Lire un fichier", "Lecture seule", "rd"], ["search", "Chercher dans le projet", "Lecture seule", "/"],
       ["ask_user", "Te poser une question", "Attend ta réponse", "?"], ["update_tasks", "Tenir la liste des tâches", "Affichée au-dessus du champ de saisie", "✓"],
       ["submit_plan", "Présenter son plan", "En mode Plan · attend ton accord", "▤"], ["schedule_task", "Créer une tâche programmée", "Demande toujours l'autorisation", "⏰"],
+      ...(S.settings.browserControl ? [["browser_open", "Piloter un navigateur à part", "Demande l'autorisation pour chaque site", "◎"]] : []),
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });

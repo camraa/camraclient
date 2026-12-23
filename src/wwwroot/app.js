@@ -811,7 +811,7 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
@@ -821,7 +821,10 @@ function toolSummary(n, a) {
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
   if (n === "web_search" || n === "search_project_files") return a.query || "";
   if (n === "read_project_file") return a.name || "";
-  if (n === "web_fetch") return a.url || "";
+  if (n === "web_fetch" || n === "browser_open") return a.url || "";
+  if (n === "browser_click") return `[${a.ref}]`;
+  if (n === "browser_type") return `[${a.ref}] ${a.text || ""}`;
+  if (n === "browser_read") return "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
   return a.path || ".";
 }

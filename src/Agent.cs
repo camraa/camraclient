@@ -25,6 +25,9 @@ public sealed class Agent(IAgentHost bridge)
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
     public bool IsRemote(string id) => _remote.ContainsKey(id);
 
+    Browser? _browser;
+    Browser Web => _browser ??= new(bridge.BrowserPage, IsRunning);
+
     public bool AnyRunning => !_running.IsEmpty;
 
     public bool IsRunning(string id) => _running.ContainsKey(id);
@@ -100,6 +103,28 @@ public sealed class Agent(IAgentHost bridge)
     {
         if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
             try { await Mcp.Instance.EnsureStarted(); } catch { }
+    }
+
+    /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false)
+    {
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _approvals[s.Id + ":" + callId] = tcs;
+        bridge.Emit("tool.approval", new JsonObject
+        {
+            ["sessionId"] = s.Id,
+            ["callId"] = callId,
+            ["name"] = name,
+            ["summary"] = summary,
+            ["args"] = args.DeepClone(),
+            ["tests"] = tests,
+            ["site"] = site,
+            ["rules"] = rules,
+            ["browser"] = browser,
+            // tells why it is asked although "accept automatically" is on
+            ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
+        });
+        using (ct.Register(() => tcs.TrySetResult("deny"))) return await tcs.Task;
     }
 
     static void AddMsg(Session s, JsonObject m) { lock (s) s.Messages.Add(m); }
@@ -191,6 +216,7 @@ public sealed class Agent(IAgentHost bridge)
         sb.Append(Ask.Prompt(s));
         sb.Append(Plan.Prompt(s, IsRemote(s.Id)));
         if (!_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
+        sb.Append(Browser.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -249,6 +275,7 @@ public sealed class Agent(IAgentHost bridge)
             Spaces.AddTools(defs, s);
             Plan.AddTools(defs, s, IsRemote(s.Id));
             Schedule.AddTools(defs, s, IsRemote(s.Id));
+            Browser.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -338,6 +365,7 @@ public sealed class Agent(IAgentHost bridge)
                     JsonArray? asked = null;
                     JsonObject? plan = null;
                     JsonObject? tested = null;
+                    var readSite = ""; // public site whose content is in the result (Browser.Tainted)
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
                     else if (subs.TryGetValue(tc.Id, out var running))
@@ -358,6 +386,18 @@ public sealed class Agent(IAgentHost bridge)
                         result = "Refusé : pas de tâche programmée depuis cette conversation.";
                     else if (tc.Name == Schedule.Tool && Schedule.Read(args, s, DateTime.Now) is { Task: null } bad)
                         result = bad.Error;
+                    else if (Browser.Handles(tc.Name))
+                    {
+                        var busy = () => bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                        busy();
+                        (result, readSite) = await Web.Run(s, tc.Name, args, async a =>
+                        {
+                            var d = await Decision(s, tc.Id, tc.Name, a.Summary, args, null, null, a.ToJson(), cts.Token);
+                            cts.Token.ThrowIfCancellationRequested();
+                            busy();
+                            return d;
+                        }, remoteTurn || Spaces.Foreign(s), cts.Token);
+                    }
                     else
                     {
                         var allowed = true;
@@ -371,28 +411,13 @@ public sealed class Agent(IAgentHost bridge)
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
                                 : _alwaysAllow.ContainsKey(alwaysKey)) || tc.Name == Schedule.Tool)
                         {
-                            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                            _approvals[s.Id + ":" + tc.Id] = tcs;
-                            bridge.Emit("tool.approval", new JsonObject
-                            {
-                                ["sessionId"] = s.Id,
-                                ["callId"] = tc.Id,
-                                ["name"] = tc.Name,
-                                ["summary"] = Tools.Describe(tc.Name, args),
-                                ["args"] = args.DeepClone(),
-                                ["tests"] = tc.Id == autoTest,
-                                ["site"] = site,
-                                ["rules"] = remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()),
-                            });
-                            using (cts.Token.Register(() => tcs.TrySetResult("deny")))
-                            {
-                                var d = await tcs.Task;
-                                _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                                if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
-                                else if (d == "always") _alwaysAllow[alwaysKey] = true;
-                                allowed = d is "allow" or "always";
-                                if (allowed && isTest) tests.Allowed = args["command"]!.ToString();
-                            }
+                            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
+                                remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest);
+                            _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
+                            if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
+                            else if (d == "always") _alwaysAllow[alwaysKey] = true;
+                            allowed = d is "allow" or "always";
+                            if (allowed && isTest) tests.Allowed = args["command"]!.ToString();
                         }
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
@@ -421,6 +446,7 @@ public sealed class Agent(IAgentHost bridge)
                     if (plan != null) tm["plan"] = plan;   // idem
                     if (tested != null) tm["tests"] = tested; // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
+                    if (readSite != "") tm["site"] = readSite; // not sent to the model either
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
                         s.PromptTokens += sub.Prompt;
@@ -442,6 +468,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
+            bridge.BrowserDone(s.Id);
             s.Unread = true;
             if (error != null && CutAnswer(text.ToString(), think.ToString(), s.Model) is { } cut)
             {
@@ -482,8 +509,11 @@ public sealed class Agent(IAgentHost bridge)
     /// <remarks>Opening a page can send a private file out in its address: it asks once per site, in Plan mode too.</remarks>
     internal static bool MustAsk(Session s, string name, bool remote, bool always)
     {
-        var needs = name == "web_fetch" || (Tools.RequiresApproval(name) && s.Mode != "plan");
-        return needs && (remote || !(always || Store.Instance.Settings.AutoAccept || s.AutoApprove)); // from camra.fr: every time
+        // a website read in the agent's browser may be behind this call: "accept automatically" is not enough any more,
+        // and keeping something for the next conversations (remember) is asked too
+        var web = Browser.Tainted(s);
+        var needs = name == "web_fetch" || (Tools.RequiresApproval(name) && s.Mode != "plan") || (web && name == "remember");
+        return needs && (remote || !(always || (Store.Instance.Settings.AutoAccept && !web) || s.AutoApprove)); // from camra.fr: every time
     }
 
     /// <summary>What was received before Stop or a network error, as a message (null = no text yet). BuildMessages does not send "interrupted".</summary>
