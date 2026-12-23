@@ -213,7 +213,7 @@ public sealed class Agent(IAgentHost bridge)
         "Sans fichier joint, ou pour un fichier que tu n'as vu que par un outil : \"labels\":[\"2024\",\"2025\"],\"series\":[{\"name\":\"Ventes\",\"values\":[10,12]}].\n" +
         "Analyse : un tableau joint commence par « [Données … ] » avec des totaux exacts. N'annonce que des chiffres écrits dans ce résumé ou dans les lignes, sans additionner de tête : pour tout autre calcul, utilise un bloc chart (type number ou table). Pour une demande d'analyse, donne d'abord ce qu'il faut retenir, puis 2 à 4 graphiques utiles, et signale les données manquantes ou en double.\n";
 
-    string SystemPrompt(Session s)
+    internal string SystemPrompt(Session s)
     {
         var st = Store.Instance.Settings;
         var sb = new StringBuilder();
@@ -254,9 +254,11 @@ public sealed class Agent(IAgentHost bridge)
             sb.Append("\nInstructions personnalisées de l'utilisateur :\n").Append(st.CustomInstructions.Trim()).Append('\n');
         sb.Append('\n').Append(ArtifactPrompt);
         if (s.Mode == "agent") sb.Append("Si le résultat fait partie du projet, écris plutôt les fichiers dans le dossier.\n");
-        sb.Append(AccountAi.Prompt(memory: !Spaces.Foreign(s)));
+        if (s.Private) sb.Append("Conversation privée : elle n'est pas enregistrée, et tu n'as pas accès à la mémoire.\n");
+        sb.Append(AccountAi.Prompt(memory: !s.Private && !Spaces.Foreign(s)));
         sb.Append(Spaces.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(ProjectMap.Prompt(s.Cwd, Jail(s)));
+        sb.Append(Styles.Prompt(s));
         if (!string.IsNullOrEmpty(s.Summary))
             sb.Append("\nRésumé de la partie précédente de la conversation (checkpoint) :\n").Append(s.Summary).Append('\n');
         return sb.ToString();
@@ -293,7 +295,7 @@ public sealed class Agent(IAgentHost bridge)
         return arr;
     }
 
-    JsonObject Payload(Session s, JsonArray messages, bool tools)
+    internal JsonObject Payload(Session s, JsonArray messages, bool tools)
     {
         s.Model = Store.Sold(s.Model); // conversations started before 15/12/2026 move to a model Camra still sells
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
@@ -301,7 +303,7 @@ public sealed class Agent(IAgentHost bridge)
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
-            if (Spaces.Foreign(s))
+            if (s.Private || Spaces.Foreign(s))
                 foreach (var d in defs.Where(d => d?["function"]?["name"]?.ToString() is "remember" or "forget").ToList()) defs.Remove(d);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
@@ -326,7 +328,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             if (research != "") { await WriteReport(s, research, text, think, cts.Token); return; }
             await StartMcp(s);
-            await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
+            await Task.WhenAll(AccountAi.Refresh(cts.Token), Styles.Refresh(s, cts.Token), s.Private ? Task.CompletedTask : Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             if (s.Mode != "chat") await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
             var noTools = false; // the model refused them

@@ -263,7 +263,7 @@ setInterval(() => { if (S.procs.size) renderActivity(); }, 1000);
 /* ------------------------------------------------------------------ status bar */
 function updateStatus() {
   if (!$("#statusbar")) return;
-  const all = [...S.sessions.values()].filter(s => !s.archived);
+  const all = [...S.sessions.values()].filter(s => !s.archived && !s.private);
   const run = S.running.size, wait = S.waiting.size;
   $("#sb-sessions").textContent = `${all.length} conversation${all.length > 1 ? "s" : ""}` + (run ? ` · ${run} en cours` : "") + (wait ? ` · ${wait} en attente` : "");
   const act = $("#sb-activity");
@@ -660,7 +660,7 @@ async function pasteInto() {
   } catch { toast("Utilise Ctrl+V pour coller."); }
 }
 function appMenu() {
-  const recent = [...S.sessions.values()].filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && !s.private).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
   return [
     { header: "CAMRA" },
     { label: "Fichier", sub: [

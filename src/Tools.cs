@@ -185,6 +185,7 @@ public static class Tools
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
+            if (name is "remember" or "forget" && s.Private) return "Refusé : une conversation privée n'a pas accès à la mémoire.";
             if (name is "remember" or "forget" && Spaces.Foreign(s)) return "Refusé : un assistant ou un skill créé par une autre personne n'a pas accès à la mémoire.";
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
