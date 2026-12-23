@@ -93,6 +93,6 @@ on("docs.job", async d => {
       const { bytes, errors } = await CAMRA_DOCS.make(d.type, d.title, d.content, name => projectTable(name, d.id));
       r = { data: toB64(bytes), errors: errors.map(e => CAMRA_DOCS.why(e)) };
     }
-  } catch (e) { r = { error: e.code ? CAMRA_DOCS.why(e) : "document impossible à créer (" + e.message + ")" }; }
+  } catch (e) { r = { error: e.code === "empty" && d.kind === "make" ? I18N.t(DOC_TEXT.errEmptyFile) : e.code ? CAMRA_DOCS.why(e) : "document impossible à créer (" + e.message + ")" }; }
   await rpc("docs.done", { ...r, id: d.id }).catch(() => {});
 });
