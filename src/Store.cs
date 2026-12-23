@@ -86,6 +86,8 @@ public sealed class Settings
 
     // ---- v0.15 ----
     public List<CommandRule> CommandRules { get; set; } = new();
+    public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
+    public List<ProjectTests> ProjectTests { get; set; } = new();
 }
 
 public sealed class ScheduledTask
@@ -121,6 +123,14 @@ public sealed class CommandRule
 {
     public string Cwd { get; set; } = "";
     public string Rule { get; set; } = "";      // exact command, or "npm run *"
+}
+
+/// <summary>The user's choice for the tests of one project folder (AutoTest.cs).</summary>
+public sealed class ProjectTests
+{
+    public string Cwd { get; set; } = "";
+    public string Command { get; set; } = "";   // "" = detected
+    public bool Off { get; set; }
 }
 
 public sealed class McpServerConfig

@@ -378,6 +378,8 @@ public static class Tools
     }
 
     static string? _shell;
+    /// <summary>No PowerShell 7 on this PC: the one of Windows, where scripts (npm.ps1) are refused by default.</summary>
+    internal static bool WindowsPowerShell => Shell == "powershell.exe";
     static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
 
     static string? FindPwsh()
@@ -444,12 +446,30 @@ public static class Tools
 
     public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId = null, string source = "shell")
     {
+        var (text, exit) = await Capture(command, cwd, timeoutSec, ct, sessionId, source);
+        return exit is int e ? Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {e}]")
+            : Trunc(text + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+    }
+
+    /// <param name="tests">A test run: its end matters more than its start, and it must neither watch files nor draw colors.</param>
+    /// <returns>The output, and the exit code (null = stopped after the time limit).</returns>
+    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false)
+    {
         var psi = ShellInfo(command, ref cwd);
+        if (tests) { psi.Environment["CI"] = "true"; psi.Environment["NO_COLOR"] = "1"; }
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();
-        // only the start is ever shown (Trunc): stop keeping text past a few times that, so a very chatty command cannot fill the memory
+        // only the start is ever shown (Trunc), or the end for tests: stop keeping text past a few times that, so a very chatty command cannot fill the memory
         var dropped = false;
-        void Add(string? line) { if (line == null) return; lock (output) { if (output.Length < MaxOutput * 4) output.Append(line).Append('\n'); else dropped = true; } }
+        void Add(string? line)
+        {
+            if (line == null) return;
+            lock (output)
+            {
+                if (tests && output.Length > MaxOutput * 4) output.Remove(0, output.Length - MaxOutput);
+                if (output.Length < MaxOutput * 4 || tests) output.Append(line).Append('\n'); else dropped = true;
+            }
+        }
         p.OutputDataReceived += (_, e) => Add(e.Data);
         p.ErrorDataReceived += (_, e) => Add(e.Data);
         p.Start();
@@ -466,7 +486,7 @@ public static class Tools
             {
                 try { p.Kill(true); } catch { }
                 if (ct.IsCancellationRequested) throw;
-                lock (output) return Trunc(output + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+                lock (output) return (output.ToString(), null);
             }
             p.WaitForExit();
         }
@@ -474,8 +494,6 @@ public static class Tools
         {
             Unregister(id);
         }
-        string text;
-        lock (output) text = output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : "");
-        return Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {p.ExitCode}]");
+        lock (output) return (output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : ""), p.ExitCode);
     }
 }

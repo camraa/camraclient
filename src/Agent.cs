@@ -4,7 +4,14 @@ using System.Text.Json.Nodes;
 
 namespace CamraClient;
 
-public sealed class Agent(Bridge bridge)
+/// <summary>What the agent needs from the application (Bridge; the tests have their own).</summary>
+public interface IAgentHost
+{
+    void Emit(string ev, JsonNode? data);
+    void SyncSoon();
+}
+
+public sealed class Agent(IAgentHost bridge)
 {
     readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
     readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _approvals = new();
@@ -12,6 +19,7 @@ public sealed class Agent(Bridge bridge)
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject?>> _plans = new();     // sessionId:callId -> decision (Plan.cs)
     readonly ConcurrentDictionary<string, bool> _alwaysAllow = new(); // sessionId:tool (commands have their own rules: Permissions.cs)
     readonly ConcurrentDictionary<string, string> _rules = new();     // sessionId:callId -> rule chosen with "always"
+    readonly ConcurrentDictionary<string, bool> _noTests = new();     // sessions where the user refused the test run (AutoTest.cs)
     readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
 
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
@@ -182,6 +190,7 @@ public sealed class Agent(Bridge bridge)
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
         sb.Append(Ask.Prompt(s));
         sb.Append(Plan.Prompt(s, IsRemote(s.Id)));
+        if (!_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -260,6 +269,7 @@ public sealed class Agent(Bridge bridge)
             await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             var noTools = false; // the model refused them
+            var tests = new AutoTest.Turn();
             void Partial(StringBuilder to, string ev, string t)
             {
                 to.Append(t);
@@ -289,6 +299,14 @@ public sealed class Agent(Bridge bridge)
                 s.PromptTokens += r.PromptTokens;
                 s.CompletionTokens += r.CompletionTokens;
 
+                // done after changing code: the app adds the test run to the answer, and it goes through the same path as any command
+                string? autoTest = null;
+                if (r.ToolCalls.Count == 0 && tests.Due && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
+                {
+                    autoTest = "tests_" + Guid.NewGuid().ToString("N")[..12];
+                    r.ToolCalls.Add(new ToolCall { Id = autoTest, Name = "run_command", Args = new StringBuilder(new JsonObject { ["command"] = testCommand, ["timeout_seconds"] = AutoTest.Timeout }.ToJsonString()) });
+                }
+
                 var am = new JsonObject { ["role"] = "assistant", ["content"] = r.Content, ["model"] = s.Model, ["ts"] = Now };
                 if (r.Reasoning != "") am["reasoning"] = r.Reasoning;
                 if (r.PromptTokens + r.CompletionTokens > 0)
@@ -307,6 +325,7 @@ public sealed class Agent(Bridge bridge)
 
                 if (r.ToolCalls.Count == 0) break;
 
+                var finished = false;
                 var remoteTurn = _remote.ContainsKey(s.Id);
                 var subs = StartSubAgents(s, r.ToolCalls, remoteTurn, cts.Token);
                 foreach (var tc in r.ToolCalls)
@@ -318,6 +337,7 @@ public sealed class Agent(Bridge bridge)
                     SubResult? sub = null;
                     JsonArray? asked = null;
                     JsonObject? plan = null;
+                    JsonObject? tested = null;
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
                     else if (subs.TryGetValue(tc.Id, out var running))
@@ -341,12 +361,14 @@ public sealed class Agent(Bridge bridge)
                     else
                     {
                         var allowed = true;
+                        var isTest = tc.Name == "run_command" && s.Mode == "agent" && !(args["background"]?.ToString() ?? "").Equals("true", StringComparison.OrdinalIgnoreCase)
+                            && AutoTest.Same(args["command"]?.ToString() ?? "", AutoTest.Command(s));
                         var remote = _remote.ContainsKey(s.Id);
                         // "always" for a page is for its site only
                         var site = tc.Name == "web_fetch" ? Features.Site(Tools.Describe(tc.Name, args)) : null;
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote, tc.Name == "run_command"
-                                ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")
+                                ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
                                 : _alwaysAllow.ContainsKey(alwaysKey)) || tc.Name == Schedule.Tool)
                         {
                             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -358,6 +380,7 @@ public sealed class Agent(Bridge bridge)
                                 ["name"] = tc.Name,
                                 ["summary"] = Tools.Describe(tc.Name, args),
                                 ["args"] = args.DeepClone(),
+                                ["tests"] = tc.Id == autoTest,
                                 ["site"] = site,
                                 ["rules"] = remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()),
                             });
@@ -368,13 +391,24 @@ public sealed class Agent(Bridge bridge)
                                 if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
                                 else if (d == "always") _alwaysAllow[alwaysKey] = true;
                                 allowed = d is "allow" or "always";
+                                if (allowed && isTest) tests.Allowed = args["command"]!.ToString();
                             }
                         }
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
-                        result = allowed && tc.Name == Schedule.Tool ? AddTask(s, args)
+                        if (allowed && isTest)
+                            (result, tested, finished) = tests.Ran(await AutoTest.Run(args["command"]!.ToString(), s.Cwd, s.Id, cts.Token), tc.Id == autoTest);
+                        else if (!allowed && tc.Id == autoTest)
+                        {
+                            // the work is done, only the check was refused: nothing to ask to the agent, and no more card in this conversation
+                            result = "L'utilisateur a refusé de lancer les tests. Ne les propose plus dans cette conversation.";
+                            _noTests[s.Id] = finished = true;
+                        }
+                        else result = allowed && tc.Name == Schedule.Tool ? AddTask(s, args)
                             : allowed ? await Tools.Execute(tc.Name, args, s, cts.Token, remote ? Store.Instance.Settings.RemoteFolder ?? "" : null)
                             : "L'utilisateur a refusé cette action. Demande-lui comment continuer ou propose une alternative.";
+                        if (allowed && tc.Name is "write_file" or "edit_file" && !result.StartsWith("Erreur") && !result.StartsWith("Refusé"))
+                            tests.Changed(args["path"]?.ToString() ?? "");
                     }
                     var tm = new JsonObject
                     {
@@ -385,6 +419,7 @@ public sealed class Agent(Bridge bridge)
                         ["ts"] = Now,
                     };
                     if (plan != null) tm["plan"] = plan;   // idem
+                    if (tested != null) tm["tests"] = tested; // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
@@ -397,6 +432,7 @@ public sealed class Agent(Bridge bridge)
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
+                if (finished) break;
                 await MaybeCompact(s, cts.Token, false);
             }
         }
