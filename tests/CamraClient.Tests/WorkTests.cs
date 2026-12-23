@@ -6,7 +6,8 @@ namespace CamraClient.Tests;
 [Collection("settings")]
 public class WorkTests : IDisposable
 {
-    readonly string _dir = Directory.CreateTempSubdirectory("camra-work-").FullName;
+    // not the temporary folder: on Windows it is in AppData, where nothing is allowed in advance
+    readonly string _dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "camra-work-" + Guid.NewGuid().ToString("N"))).FullName;
     readonly Session _s;
     public WorkTests() { _s = new Session { Id = Guid.NewGuid().ToString("N"), Mode = "agent", Work = true, Cwd = _dir }; }
     public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }

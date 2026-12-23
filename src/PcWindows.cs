@@ -318,7 +318,10 @@ public sealed class PcWindows : Form, IPcScreen
         if (!twice)
         {
             object p;
-            if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p) && await Ask(((InvokePattern)p).Invoke, ct)) return null;
+            // a control drawn by a Windows Forms program says it can be invoked, accepts, and often does nothing: only the mouse is sure
+            var drawn = false;
+            try { drawn = e.Current.ClassName?.StartsWith("WindowsForms10.Window.", StringComparison.OrdinalIgnoreCase) == true; } catch (ElementNotAvailableException) { }
+            if (!drawn && e.TryGetCurrentPattern(InvokePattern.Pattern, out p) && await Ask(((InvokePattern)p).Invoke, ct)) return null;
             if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p) && await Ask(((TogglePattern)p).Toggle, ct)) return null;
             if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p) && await Ask(((SelectionItemPattern)p).Select, ct)) return null;
             if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p) && p is ExpandCollapsePattern x
