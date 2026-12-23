@@ -54,7 +54,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
-### Nouveautés de la prochaine version
+### Nouveautés v0.19
 
 - **Fichiers Word, Excel, PowerPoint et PDF** : dans le chat, un artifact `docx`, `xlsx`, `pptx` ou `pdf` s'ouvre à droite avec un aperçu et se télécharge. En mode Agent, `create_document` l'écrit dans le projet (autorisation demandée, annulable).
 - **Analyse de tableaux** : un CSV ou un classeur joint donne un résumé avec des totaux exacts, puis des graphiques calculés sur toutes les lignes (bouton Tableau, Image, Excel). `analyze_data` fait la même chose sur un fichier du projet, en lecture seule.
