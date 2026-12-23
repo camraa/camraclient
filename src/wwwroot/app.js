@@ -1109,8 +1109,8 @@ function closeSettings(silent) {
 }
 
 const sw = (on, fn) => { const b = h("button", { class: "switch" + (on ? " on" : "") }); b.onclick = () => { b.classList.toggle("on"); fn(b.classList.contains("on")); }; return b; };
-const row = (title, sub, control) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), sub ? h("span", {}, sub) : null), control);
-const sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of opts) s.append(h("option", { value: v, selected: v === value }, l)); s.onchange = () => fn(s.value); return s; };
+let row = (title, sub, control) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), sub ? h("span", {}, sub) : null), control);
+let sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of opts) s.append(h("option", { value: v, selected: v === value }, l)); s.onchange = () => fn(s.value); return s; };
 
 /* renderSettings: see app2.js */
 

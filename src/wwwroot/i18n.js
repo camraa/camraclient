@@ -316,22 +316,33 @@ const I18N = (() => {
   const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-err span,.mention-item,.act,.approval pre,.raw,.dict-test,.vo-text";
   const SAFE = new Set(["Nouvelle conversation", "Tâche programmée"]);
 
+  /* macOS and Linux (desktop/wwwroot/os.js): last word on the app's own texts, in every language, French included.
+     Never called on Windows, where nothing below changes. `keys`: shortcuts to pass through it too. */
+  let sys = null, sysKeys = null;
+  function system(fn, keys) { sys = fn; sysKeys = keys; }
+
   function tr(s) {
-    if (lang === "fr" || !s) return s;
+    if (lang === "fr" && !sys || !s) return s;
     const t = s.trim();
     if (!t) return s;
-    const out = lookup(t);
+    let out = lookup(t);
+    if (sys) {
+      const k = norm(t);
+      if (out != null || D[k] != null) out = sys(k, out ?? t, lang);
+      else if (sysKeys && sysKeys.test(t)) out = sys(k, t, lang);
+    }
     if (out == null) return s;
     return s.replace(t, out);
   }
   /* I18N.f("Il reste {X} tokens.", n): template + values, in the interface language. */
   function f(key, ...vals) {
     const k = norm(key), li = LANGS.indexOf(lang), e = TK[k] ?? D[k];
-    return fill(lang === "fr" || li < 0 || e == null ? k : pick(e, li), vals.map(String));
+    const text = lang === "fr" || li < 0 || e == null ? k : pick(e, li);
+    return fill(sys ? sys(k, text, lang) : text, vals.map(String));
   }
   const LOCALES = { fr: "fr-FR", en: "en-US", es: "es-ES", de: "de-DE", pt: "pt-BR", it: "it-IT", zh: "zh-CN", ru: "ru-RU" };
   /* For text the code puts in an input or sends (prompts, templates): translated with its line breaks. */
-  function t(s) { if (lang === "fr" || !s) return s; const o = lookup(s.trim()); return o == null ? s : o; }
+  function t(s) { if (lang === "fr" && !sys || !s) return s; const o = lookup(s.trim()); return sys ? sys(norm(s.trim()), o ?? s, lang) : o == null ? s : o; }
   function skip(el) { return !el || (el.closest && el.closest(SKIP)); }
   function doText(n) {
     if (skip(n.parentElement) && !SAFE.has((orig.get(n) ?? n.nodeValue).trim().replace(/^⏰ /, ""))) return;
@@ -382,5 +393,5 @@ const I18N = (() => {
       obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title"] });
     }
   }
-  return { set, tr, t, f, add, get lang() { return lang; }, get locale() { return LOCALES[lang] || "fr-FR"; } };
+  return { set, tr, t, f, add, system, get lang() { return lang; }, get locale() { return LOCALES[lang] || "fr-FR"; } };
 })();

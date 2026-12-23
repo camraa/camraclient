@@ -198,11 +198,11 @@ public sealed class Agent(IAgentHost bridge)
         var sb = new StringBuilder();
         sb.Append("Tu es l'assistant de CAMRA Client, une application de bureau pour travailler avec l'IA. ");
         sb.Append("Réponds dans la langue de l'utilisateur. Utilise le Markdown pour formater.\n");
-        sb.Append($"Date : {DateTime.Now:yyyy-MM-dd}. Système : Windows ({Environment.OSVersion.VersionString}). Modèle : {s.Model}.\n");
+        sb.Append($"Date : {DateTime.Now:yyyy-MM-dd}. Système : {Platform.Os}. Modèle : {s.Model}.\n");
         if (s.Mode == "agent")
         {
             sb.Append($"Mode AGENT. Dossier du projet : {(string.IsNullOrEmpty(s.Cwd) ? "(aucun, dossier utilisateur)" : s.Cwd)}.\n");
-            sb.Append("Tu disposes d'outils pour lister, lire, chercher, écrire et modifier des fichiers et pour exécuter des commandes PowerShell. ");
+            sb.Append($"Tu disposes d'outils pour lister, lire, chercher, écrire et modifier des fichiers et pour exécuter des commandes {Platform.Shell}. ");
             sb.Append("Lis avant de modifier, fais des changements ciblés, vérifie ton travail (build, tests) quand c'est pertinent, ");
             sb.Append("et termine par un court résumé de ce que tu as fait. N'exécute pas d'action destructive sans l'accord explicite de l'utilisateur.\n");
         }

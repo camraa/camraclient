@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -38,7 +37,7 @@ internal static class Program
     }
 }
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
     internal const string Origin = "https://app.camra.local/";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
@@ -244,7 +243,8 @@ public sealed class MainForm : Form
                 a.SavesInProfile = true;
             }
         };
-        _bridge = new Bridge(this, core);
+        core.WebMessageReceived += (_, e) => OnMessage?.Invoke(e.WebMessageAsJson);
+        _bridge = new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
         core.Navigate(Origin + "index.html");
@@ -285,26 +285,4 @@ public sealed class MainForm : Form
         if (uri.StartsWith("http://") || uri.StartsWith("https://"))
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
     }
-}
-
-internal static class Resources
-{
-    static readonly Assembly Asm = typeof(Resources).Assembly;
-    static readonly Dictionary<string, string> Names =
-        Asm.GetManifestResourceNames().ToDictionary(n => n.Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase);
-
-    public static Stream? Open(string path) =>
-        Names.TryGetValue("wwwroot/" + Uri.UnescapeDataString(path), out var n) ? Asm.GetManifestResourceStream(n) : null;
-
-    public static string Mime(string path) => Path.GetExtension(path).ToLowerInvariant() switch
-    {
-        ".html" => "text/html; charset=utf-8",
-        ".css" => "text/css; charset=utf-8",
-        ".js" => "text/javascript; charset=utf-8",
-        ".svg" => "image/svg+xml",
-        ".png" => "image/png",
-        ".ico" => "image/x-icon",
-        ".woff2" => "font/woff2",
-        _ => "application/octet-stream"
-    };
 }

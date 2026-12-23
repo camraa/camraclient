@@ -21,7 +21,7 @@ public static class Integrations
 
     static string? Which(string exe)
     {
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             foreach (var ext in new[] { ".exe", ".cmd", ".bat", ".ps1", "" })
             {
                 try { var p = Path.Combine(dir.Trim(), exe + ext); if (File.Exists(p)) return p; } catch { }
@@ -29,11 +29,13 @@ public static class Integrations
         return null;
     }
 
-    static string UserEnv(string name) => Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? "";
+    static string UserEnv(string name) => OperatingSystem.IsWindows()
+        ? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? "" : ShellEnv.Get(Home, name);
 
     static void SetUserEnv(string name, string? value)
     {
         if (DryEnv) return;
+        if (!OperatingSystem.IsWindows()) { ShellEnv.Set(Home, name, value); return; }
         Environment.SetEnvironmentVariable(name, value, EnvironmentVariableTarget.User);
     }
 
@@ -76,7 +78,7 @@ public static class Integrations
             ["id"] = "env", ["name"] = "Variables OpenAI (Cursor, scripts, SDK…)", ["installed"] = true,
             ["configured"] = UserEnv("OPENAI_BASE_URL").TrimEnd('/') == ApiV1,
             ["detail"] = "Définit OPENAI_BASE_URL et OPENAI_API_KEY pour ton compte Windows. Remplace une éventuelle clé OpenAI existante.",
-            ["file"] = "Variables d'environnement utilisateur",
+            ["file"] = OperatingSystem.IsWindows() ? "Variables d'environnement utilisateur" : ShellEnv.FilePath(Home),
         });
         return arr;
     }

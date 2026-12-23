@@ -50,7 +50,7 @@ public static class Features
     public static async Task<(int code, string output)> Git(string cwd, TimeSpan max, params string[] args)
     {
         var (code, output) = await Exec("git", cwd, max, args);
-        return code != NotFound ? (code, output) : (-1, "git introuvable : installe Git pour Windows (https://git-scm.com). " + output);
+        return code != NotFound ? (code, output) : (-1, (OperatingSystem.IsWindows() ? "git introuvable : installe Git pour Windows (https://git-scm.com). " : "git introuvable : installe Git (https://git-scm.com). ") + output);
     }
 
     const int NotFound = int.MinValue;
@@ -408,6 +408,7 @@ public static class Features
             }
             catch (Exception ex) when (engine == "auto") { firstError = ex.Message; }
         }
+#if WINDOWS
         try
         {
             var text = await Task.Run(() => WindowsSpeech(wav, culture));
@@ -417,8 +418,12 @@ public static class Features
         {
             throw new Exception(firstError != null ? $"Transcription impossible. Whisper : {firstError} — Windows : {ex.Message}" : ex.Message);
         }
+#else
+        throw new Exception("Transcription impossible. Whisper : " + (firstError ?? "moteur non choisi"));
+#endif
     }
 
+#if WINDOWS
     static string WindowsSpeech(byte[] wav, string culture)
     {
         var recs = System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers();
@@ -438,4 +443,5 @@ public static class Features
         if (!done.Wait(TimeSpan.FromSeconds(120))) eng.RecognizeAsyncCancel();
         return sb.ToString().Trim();
     }
+#endif
 }
