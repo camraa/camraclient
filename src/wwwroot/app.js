@@ -797,7 +797,7 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
+const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
   run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
@@ -809,6 +809,7 @@ function toolSummary(n, a) {
   if (n === "read_project_file") return a.name || "";
   if (n === "web_fetch") return a.url || "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
+  if (n === "project_map") return [a.symbol, a.path].filter(Boolean).join("  dans ") || ".";
   return a.path || ".";
 }
 function toolDetail(n, a) {

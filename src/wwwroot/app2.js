@@ -882,6 +882,7 @@ function renderExtensions() {
     inner.append(h("h2", {}, "Outils de l'agent"), h("p", { class: "sub" }, "Ce que l'agent peut faire en mode Agent. Les actions qui modifient ton PC demandent ton autorisation (sauf si « Accepter automatiquement » est activé)."));
     const tools = [
       ["list_dir", "Lister un dossier", "Lecture seule", "ls"], ["read_file", "Lire un fichier", "Lecture seule", "rd"], ["search", "Chercher dans le projet", "Lecture seule", "/"],
+      ["project_map", "Se repérer dans le code (plan des fichiers, définitions)", "Lecture seule", "⌖"],
       ["ask_user", "Te poser une question", "Attend ta réponse", "?"], ["update_tasks", "Tenir la liste des tâches", "Affichée au-dessus du champ de saisie", "✓"],
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
