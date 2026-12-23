@@ -7,9 +7,11 @@
      l'envoi prévient s'il en manque.
    - Import d'un SKILL.md depuis un lien GitHub (ou collé), et bibliothèques connues.
    Priorité des noms : skill de cet appareil > skill perso du compte > skill officiel > skill intégré.
+   - Skills de la boutique (camra.fr/boutique/) : ajoutés et retirés, jamais modifiés ici. Ils viennent d'une autre personne :
+     l'agent demande l'accord avant chaque action dans la conversation qui en cite un (Spaces.cs).
    API : bridge « skills.call » → camra.fr/api/skills* avec la clé liée (SiteClient.Skills). */
 
-S.acctSkills = [];            // index du compte : { name, description, mcp, scope: "mine" | "official", updated }
+S.acctSkills = [];            // index du compte : { name, description, mcp, scope: "mine" | "official" | "shop", shop, updated }
 S.skillCache = {};            // name -> { content, updated } (contenu téléchargé)
 let skillsLoadedAt = 0;
 
@@ -29,7 +31,7 @@ async function loadAcctSkills(force) {
   if (!S.settings.hasKey) { S.acctSkills = []; return; }
   if (!force && Date.now() - skillsLoadedAt < 30 * 60_000) return;
   try {
-    const r = await skillsApi("/api/skills");
+    const r = await skillsApi("/api/skills?shared=1");
     S.acctSkills = (r && r.items) || [];
     skillsLoadedAt = Date.now();
     for (const [n, c] of Object.entries(S.skillCache)) {
@@ -44,7 +46,7 @@ allSkills = () => {
   const base = _allSkills2();                                   // skills de cet appareil + intégrés
   const local = new Set((S.settings.skills || []).map(s => s.name.toLowerCase()));
   const acct = S.acctSkills.filter(s => !local.has(s.name)).map(s => ({
-    name: s.name, description: s.description, mcp: s.mcp || [], scope: s.scope, account: true,
+    name: s.name, description: s.description, mcp: s.mcp || [], scope: s.scope, shop: s.shop, account: true,
     content: S.skillCache[s.name] ? S.skillCache[s.name].content : undefined,
   }));
   const names = new Set(acct.map(s => s.name));
@@ -54,7 +56,7 @@ allSkills = () => {
 async function skillContent(name) {
   const it = S.acctSkills.find(s => s.name === name);
   if (S.skillCache[name] && (!it || S.skillCache[name].updated === it.updated)) return S.skillCache[name].content;
-  const r = await skillsApi("/api/skills/item/" + encodeURIComponent(name));
+  const r = await skillsApi("/api/skills/item/" + encodeURIComponent(name) + "?shared=1");
   S.skillCache[name] = { content: r.content, updated: r.updated };
   return r.content;
 }
@@ -186,7 +188,8 @@ async function librariesDialog() {
 }
 
 /* ------------------------------------------------------------------ page Extensions → Skills */
-const SCOPE_LABEL = { mine: "mon compte", official: "officiel" };
+const SCOPE_LABEL = { mine: "mon compte", official: "officiel", shop: "boutique" };
+const openShop = query => rpc("site.open", { path: "/boutique/" + query }).catch(e => toast(e.message, "err"));
 const _renderExtensions9 = renderExtensions;
 renderExtensions = function () {
   if (extTab !== "skills") return _renderExtensions9();
@@ -201,6 +204,7 @@ renderExtensions = function () {
       h("button", { class: "btn sm primary", onclick: () => newSkill() }, "+ Nouveau skill"),
       h("button", { class: "btn sm", onclick: () => importDialog() }, "Importer"),
       h("button", { class: "btn sm", onclick: librariesDialog }, "Bibliothèques"),
+      h("button", { class: "btn sm", onclick: () => openShop("?kind=skill") }, "Boutique ↗"),
       S.settings.hasKey ? h("button", { class: "btn sm", onclick: async () => { await loadAcctSkills(true); renderExtensions(); } }, "Actualiser") : null),
     S.settings.hasKey ? null : h("p", { class: "sub" }, "Connecte l'app à ton compte camra.fr pour retrouver les skills officiels et tes skills de CAMRA Web.")].filter(Boolean));
   for (const sk of allSkills()) {
@@ -228,6 +232,10 @@ renderExtensions = function () {
       try { await skillsApi("/api/skills/mine/delete", { name: sk.name }); delete S.skillCache[sk.name]; await loadAcctSkills(true); renderExtensions(); }
       catch (e) { toast(skillErr(e), "err"); }
     };
+    const removeShop = async () => {
+      try { await skillsApi("/api/shop/install", { id: sk.shop, on: false }); delete S.skillCache[sk.name]; await loadAcctSkills(true); renderExtensions(); }
+      catch (e) { toast(skillErr(e), "err"); }
+    };
     const upload = async () => { if (await saveToAccount({ ...sk, mcp: [] })) await saveSkills(user.filter((_, i) => i !== idx)); };
     inner.append(h("div", { class: "skill-card" },
       h("div", { class: "top" }, h("b", {}, "$" + sk.name), badge ? h("span", { class: "badge" }, badge) : null, ...mcp),
@@ -235,9 +243,10 @@ renderExtensions = function () {
       det,
       h("div", { class: "acts" },
         h("button", { class: "btn sm", onclick: () => insertSkill(sk.name) }, "Utiliser"),
-        h("button", { class: "btn sm", onclick: edit }, sk.builtin || sk.scope === "official" ? "Personnaliser" : "Modifier"),
+        sk.scope === "shop" ? h("button", { class: "btn sm", onclick: () => openShop("?id=" + sk.shop) }, "Voir ↗") : h("button", { class: "btn sm", onclick: edit }, sk.builtin || sk.scope === "official" ? "Personnaliser" : "Modifier"),
         local && S.settings.hasKey ? h("button", { class: "btn sm", title: I18N.t("Le retrouver aussi dans CAMRA Web et sur tes autres PC"), onclick: upload }, "Mettre sur mon compte") : null,
-        local || sk.scope === "mine" ? h("button", { class: "btn sm danger", onclick: del }, local && BUILTIN_SKILLS.some(b => b.name === sk.name) ? "Rétablir l'original" : "Supprimer") : null)));
+        local || sk.scope === "mine" ? h("button", { class: "btn sm danger", onclick: del }, local && BUILTIN_SKILLS.some(b => b.name === sk.name) ? "Rétablir l'original" : "Supprimer") : null,
+        sk.scope === "shop" ? h("button", { class: "btn sm danger", onclick: removeShop }, "Retirer") : null)));
   }
 };
 

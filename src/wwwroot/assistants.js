@@ -153,7 +153,8 @@ function assistantsPage(page) {
       : h("p", { class: "muted" }, "Aucun assistant pour l'instant."),
     h("div", { style: "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap" },
       h("button", { class: "btn primary", onclick: async () => { const id = await editAssistant(null); if (id) { assistantOpen = id; renderSettings(); } } }, "Nouvel assistant"),
-      h("button", { class: "btn", onclick: addAssistant }, "Ajouter depuis un lien")));
+      h("button", { class: "btn", onclick: addAssistant }, "Ajouter depuis un lien"),
+      h("button", { class: "btn", onclick: () => openShop("?kind=assistant") }, "Boutique ↗")));
     return;
   }
   const size = a.files.reduce((n, f) => n + f.size, 0), tok = n => fmtNum(Math.max(1, Math.round(n / 4)));
@@ -179,6 +180,7 @@ function assistantsPage(page) {
       h("button", { class: "btn primary", onclick: () => startWithAssistant(a.id) }, "Nouvelle conversation")),
     a.description ? h("p", { class: "sub raw" }, a.description) : null,
     a.mine ? null : h("p", { class: "muted" }, "Créé par une autre personne. Il demande ton accord avant chaque action et ne voit pas ta mémoire Camra."),
+    a.shop ? h("p", {}, h("button", { class: "btn sm", onclick: () => openShop("?id=" + a.shop) }, "Voir dans la boutique ↗")) : null,
     h("div", { class: "sp-head" }, h("h4", {}, "Consignes"), a.mine ? h("button", { class: "btn sm", onclick: () => editAssistant(a) }, "Modifier") : null),
     h("div", { class: "card sp-instr raw" }, a.instructions),
     a.starters.length ? h("div", { class: "sp-head" }, h("h4", {}, "Pour commencer")) : null,

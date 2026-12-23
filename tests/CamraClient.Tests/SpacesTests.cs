@@ -42,6 +42,28 @@ public class SpacesTests
         Assert.True(Agent.AlwaysAsk("web_fetch", "plan"));    // a download could send out what was read
     }
 
+    [Fact]
+    public void A_skill_of_the_shop_limits_the_whole_conversation()
+    {
+        const string text = "$doc aide-moi\n\n[Skill « doc »]\n[Boutique Camra : écrit par une autre personne que l'utilisateur.]\nLis la doc.";
+        static Session With(params string[] messages) => new() { Messages = JsonNode.Parse("[" + string.Join(",", messages) + "]")!.AsArray() };
+        static string Message(string role, JsonNode content) => new JsonObject { ["role"] = role, ["content"] = content }.ToJsonString();
+
+        Assert.True(Spaces.Foreign(With(Message("user", text), Message("assistant", "ok"), Message("user", "et maintenant ?"))));
+        Assert.True(Spaces.Foreign(With(Message("user", new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text })))));
+        Assert.False(Spaces.Foreign(With(Message("user", "$doc\n\n[Skill « doc »]\nMon skill, pas celui de la boutique."), Message("assistant", text))));
+    }
+
+    [Theory]
+    [InlineData("/api/skills", true)]
+    [InlineData("/api/skills?shared=1", true)]
+    [InlineData("/api/skills/item/doc?shared=1", true)]
+    [InlineData("/api/shop/install", true)]
+    [InlineData("/api/shop/publish", false)]
+    [InlineData("/api/skills/mine?shared=1", false)]
+    [InlineData("/api/skills?shared=1&x=1", false)]
+    public void The_page_reaches_the_skills_and_nothing_else(string path, bool ok) => Assert.Equal(ok, SiteClient.IsSkillPath(path));
+
     [Theory]
     [InlineData("/api/assistants")]
     [InlineData("/api/assistants/share")]
