@@ -1,10 +1,33 @@
 {
-  "version": "0.17.0",
-  "url": "https://camra.fr/download/CamraClient-0.17.0.exe",
+  "version": "0.18.0",
+  "url": "https://camra.fr/download/CamraClient-0.18.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.17.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.18.0/CamraClient.exe"
   ],
-  "sha256": "101a2c97e773f664fff02b14aedf2e8e5c3fd97a14904ae1e854c3b45fc0d8d0",
-  "notes": "Artifacts, projets, partage par lien, annulation des modifications, questions et tâches, PDF, mémoire et extension VS Code.",
-  "date": "2026-12-23"
+  "sha256": "27929f36e1b924657042e646adb1a1f9e314f55fbada1e790be24ab8d60d23dc",
+  "notes": "v0.18.0 : Camra sur Mac et Linux, agent plus autonome (plan, tests, navigateur), conversation vocale, dossiers et recherche, import ChatGPT et Claude",
+  "date": "2026-12-23",
+  "platforms": {
+    "osx-arm64": {
+      "url": "https://camra.fr/download/CAMRA-0.18.0-mac-apple-silicon.tgz",
+      "mirrors": [
+        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-mac-apple-silicon.tar.gz"
+      ],
+      "sha256": "57e246febc662778f9a6c14a05468410be023beb4c1a2057ff8aba1fb3b1c666"
+    },
+    "osx-x64": {
+      "url": "https://camra.fr/download/CAMRA-0.18.0-mac-intel.tgz",
+      "mirrors": [
+        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-mac-intel.tar.gz"
+      ],
+      "sha256": "b74a139ff356e2a5d20d4dad14838ad6b6f5af620a4ed73ece5b9dff88912c13"
+    },
+    "linux-x64": {
+      "url": "https://camra.fr/download/CAMRA-0.18.0-linux-x64.tgz",
+      "mirrors": [
+        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-linux-x64.tar.gz"
+      ],
+      "sha256": "95f1a266eb8240ef9ef4ab9600f58859effffc3fcd8fc5488a278fe90b6d63b2"
+    }
+  }
 }
