@@ -51,12 +51,12 @@ public sealed class QuickWindow : Form
         Location = new Point(area.X + (area.Width - Width) / 2, area.Y + area.Height / 5);
         Show();
         Activate();
-        if (_page == null) await (_page = Load(env)); // the page shows itself once loaded
+        if (_page == null) await (_page = LoadPage(env)); // the page shows itself once loaded
         else if (_page.IsCompleted) _bridge.Emit("quick.show", null);
         _web.Focus();
     }
 
-    async Task Load(CoreWebView2Environment env)
+    async Task LoadPage(CoreWebView2Environment env)
     {
         await _web.EnsureCoreWebView2Async(env);
         _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
