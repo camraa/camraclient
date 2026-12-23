@@ -1129,7 +1129,7 @@ function prefExtras() {
   const last = cards[cards.length - 1];
   if (last) last.append(row("Modèles de demandes sur l'accueil", "Raccourcis « Expliquer du code », « Écrire un e-mail »… sous le champ de saisie", sw(!S.settings.hideTemplates, v => { saveSettings({ hideTemplates: !v }); renderTemplates(); })),
     row("Outils web pour l'agent", "Recherche web et lecture de pages en modes Agent et Plan", sw(S.settings.webTools, v => saveSettings({ webTools: v }))),
-    row("Demander avant d'aller sur le web", "Une autorisation à chaque recherche ou page lue", sw(S.settings.webApproval, v => saveSettings({ webApproval: v }))));
+    row("Demander avant d'aller sur le web", "Pour chaque recherche aussi. L'ouverture d'une page est déjà demandée, une fois par site.", sw(S.settings.webApproval, v => saveSettings({ webApproval: v }))));
 }
 
 const _appMenu = appMenu;

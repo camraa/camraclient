@@ -262,14 +262,6 @@ on("proc.end", d => { S.procs.delete(d.id); renderActivity(); });
 setInterval(() => { if (S.procs.size) renderActivity(); }, 1000);
 
 /* ------------------------------------------------------------------ status bar */
-function ctxInfo() {
-  if (!S.cur) return null;
-  let chars = (S.cur.summary || "").length;
-  const msgs = S.cur.messages || [];
-  for (let i = S.cur.summaryUpTo || 0; i < msgs.length; i++) chars += JSON.stringify(msgs[i]).length;
-  const tok = Math.round(chars / 4), lim = S.settings.contextLimit || 200000;
-  return { tok, pct: Math.min(100, Math.round(tok / lim * 100)) };
-}
 function updateStatus() {
   if (!$("#statusbar")) return;
   const all = [...S.sessions.values()].filter(s => !s.archived);

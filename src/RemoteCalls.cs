@@ -107,7 +107,7 @@ public sealed class RemoteCalls(Agent agent, Scheduler? scheduler, Bridge? bridg
     // ------------------------------------------------------------------ conversations and tasks
 
     /// <summary>Works in the remote-control folder, or is a plain chat that the account already sees on the web.</summary>
-    static bool Visible(string mode, string cwd) => RemoteService.Inside(Root, cwd) || (mode == "chat" && St.SyncEnabled);
+    internal static bool Visible(string mode, string cwd) => RemoteService.Inside(Root, cwd) || (mode == "chat" && St.SyncEnabled);
 
     static Session Sess(JsonObject p)
     {
