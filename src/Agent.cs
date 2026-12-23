@@ -16,6 +16,9 @@ public sealed class Agent(Bridge bridge)
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
     public bool IsRemote(string id) => _remote.ContainsKey(id);
 
+    Browser? _browser;
+    Browser Web => _browser ??= new(bridge.BrowserPage, IsRunning);
+
     public bool AnyRunning => !_running.IsEmpty;
 
     public bool IsRunning(string id) => _running.ContainsKey(id);
@@ -54,6 +57,40 @@ public sealed class Agent(Bridge bridge)
             return (text, asked);
         }
         finally { _questions.TryRemove(s.Id + ":" + callId, out _); }
+    }
+
+    /// <summary>Does this call need the user's authorization? (The browser has its own rules: Browser.cs.)</summary>
+    /// <param name="always">"Toujours autoriser" was chosen for this tool in this conversation.</param>
+    internal static bool MustAsk(Session s, string name, JsonNode args, bool remote, bool always)
+    {
+        var writes = Tools.RequiresApproval(name) && s.Mode != "plan";
+        if (remote) return writes || name == "web_fetch"; // from camra.fr: always ask, and a download could send files out
+        // a website read by the agent may be behind this call: "accept automatically" is not enough any more,
+        // and sending something out (web_fetch) or keeping it for later conversations (remember) is asked too
+        var web = Browser.Tainted(s);
+        if (!writes && !(web && name is ("web_fetch" or "remember"))) return false;
+        if (s.AutoApprove || (Store.Instance.Settings.AutoAccept && !web)) return false;
+        return !(name == "run_command" ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") : always);
+    }
+
+    /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, JsonArray? rules, JsonObject? browser, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _approvals[s.Id + ":" + callId] = tcs;
+        bridge.Emit("tool.approval", new JsonObject
+        {
+            ["sessionId"] = s.Id,
+            ["callId"] = callId,
+            ["name"] = name,
+            ["summary"] = summary,
+            ["args"] = args.DeepClone(),
+            ["rules"] = rules,
+            ["browser"] = browser,
+            // tells why it is asked although "accept automatically" is on
+            ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
+        });
+        using (ct.Register(() => tcs.TrySetResult("deny"))) return await tcs.Task;
     }
 
     static void AddMsg(Session s, JsonObject m) { lock (s) s.Messages.Add(m); }
@@ -144,6 +181,7 @@ public sealed class Agent(Bridge bridge)
         if (s.Mode is "agent" or "plan")
             sb.Append("Pour une exploration large (beaucoup de fichiers ou de pages à lire), confie-la à run_subagent : tu ne reçois que son résumé. Pour une petite recherche, fais-la toi-même.\n");
         sb.Append(Ask.Prompt(s));
+        sb.Append(Browser.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -198,6 +236,7 @@ public sealed class Agent(Bridge bridge)
             var defs = Tools.Definitions(s.Mode);
             Ask.AddTools(defs, s);
             Spaces.AddTools(defs, s);
+            Browser.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -269,6 +308,7 @@ public sealed class Agent(Bridge bridge)
                     string result;
                     SubResult? sub = null;
                     JsonArray? asked = null;
+                    var site = ""; // public site whose content is in the result (Browser.Tainted)
                     if (args == null)
                         result = "Erreur : arguments JSON invalides.";
                     else if (subs.TryGetValue(tc.Id, out var running))
@@ -280,36 +320,31 @@ public sealed class Agent(Bridge bridge)
                         (result, asked) = await AskUser(s, tc.Id, args, cts.Token);
                     else if (tc.Name == Ask.TasksTool && Ask.CanList(s))
                         result = Ask.TasksResult(args);
+                    else if (Browser.Handles(tc.Name))
+                    {
+                        var busy = () => bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                        busy();
+                        (result, site) = await Web.Run(s, tc.Name, args, async a =>
+                        {
+                            var d = await Decision(s, tc.Id, tc.Name, a.Summary, args, null, a.ToJson(), cts.Token);
+                            cts.Token.ThrowIfCancellationRequested();
+                            busy();
+                            return d;
+                        }, remoteTurn, cts.Token);
+                    }
                     else
                     {
                         var allowed = true;
                         var remote = _remote.ContainsKey(s.Id);
-                        var ask = remote
-                            ? (Tools.RequiresApproval(tc.Name) && s.Mode != "plan") || tc.Name == "web_fetch"   // from camra.fr: always ask, and a download could send files out
-                            : Tools.RequiresApproval(tc.Name) && s.Mode != "plan" && !Store.Instance.Settings.AutoAccept && !s.AutoApprove && !(tc.Name == "run_command"
-                                ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")
-                                : _alwaysAllow.ContainsKey(s.Id + ":" + tc.Name));
+                        var ask = MustAsk(s, tc.Name, args, remote, _alwaysAllow.ContainsKey(s.Id + ":" + tc.Name));
                         if (ask)
                         {
-                            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                            _approvals[s.Id + ":" + tc.Id] = tcs;
-                            bridge.Emit("tool.approval", new JsonObject
-                            {
-                                ["sessionId"] = s.Id,
-                                ["callId"] = tc.Id,
-                                ["name"] = tc.Name,
-                                ["summary"] = Tools.Describe(tc.Name, args),
-                                ["args"] = args.DeepClone(),
-                                ["rules"] = remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()),
-                            });
-                            using (cts.Token.Register(() => tcs.TrySetResult("deny")))
-                            {
-                                var d = await tcs.Task;
-                                _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                                if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
-                                else if (d == "always") _alwaysAllow[s.Id + ":" + tc.Name] = true;
-                                allowed = d is "allow" or "always";
-                            }
+                            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args,
+                                remote || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token);
+                            _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
+                            if (d == "always" && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
+                            else if (d == "always") _alwaysAllow[s.Id + ":" + tc.Name] = true;
+                            allowed = d is "allow" or "always";
                         }
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
@@ -326,6 +361,7 @@ public sealed class Agent(Bridge bridge)
                         ["ts"] = Now,
                     };
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
+                    if (site != "") tm["site"] = site; // not sent to the model either
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
                         s.PromptTokens += sub.Prompt;
@@ -346,6 +382,7 @@ public sealed class Agent(Bridge bridge)
         {
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
+            bridge.BrowserDone(s.Id);
             s.Unread = true;
             if (error != null && error != "Arrêté.")
             {
@@ -401,7 +438,7 @@ public sealed class Agent(Bridge bridge)
             // Plan mode: Tools.Execute refuses anything that writes; same folder limit as the turn it works for
             var me = new Session { Id = s.Id, Cwd = s.Cwd, Mode = "plan", Model = Store.Sold(s.Model) };
             var jail = remote ? Store.Instance.Settings.RemoteFolder ?? "" : null;
-            var defs = Tools.SubAgentDefinitions(remote);
+            var defs = Tools.SubAgentDefinitions(remote || Browser.Tainted(s)); // nobody is asked in there: no download a website could have suggested
             var allowed = defs.Select(d => d!["function"]!["name"]!.ToString()).ToHashSet();
             var messages = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] =

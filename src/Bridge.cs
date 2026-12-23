@@ -448,6 +448,16 @@ public sealed class Bridge
                 return path;
             }
 
+            case "browser.show":
+            {
+                var w = await BrowserPage();
+                await OnUi(() => { ((Form)w).Activate(); return true; });
+                return true;
+            }
+            case "browser.clear":
+                await await OnUi(() => BrowserWindow.Clear(_browser));
+                return true;
+
             case "preview.detect": return await Features.DetectServers();
 
             case "dictation.transcribe":
@@ -778,6 +788,23 @@ public sealed class Bridge
                 throw new Exception("Méthode inconnue : " + method);
         }
     }
+
+    BrowserWindow? _browser;
+    readonly SemaphoreSlim _browserGate = new(1, 1);
+
+    /// <summary>The window of the agent's browser, opened when there is none.</summary>
+    internal async Task<IBrowserPage> BrowserPage()
+    {
+        await _browserGate.WaitAsync();
+        try
+        {
+            if (_browser is not { IsDisposed: false }) _browser = await await OnUi(() => BrowserWindow.Open(_agent.Stop));
+            return _browser;
+        }
+        finally { _browserGate.Release(); }
+    }
+
+    internal void BrowserDone(string sessionId) => _browser?.Release(sessionId);
 
     CancellationTokenSource? _linkCts;
     CancellationTokenSource? _mcpLogin;
