@@ -207,9 +207,9 @@ function toDocx(s) {
 }
 async function exportAs(id, ext) {
   try {
-    const s = S.cur && S.cur.id === id ? S.cur : await rpc("session.get", { id });
+    const s = await withCharts(S.cur && S.cur.id === id ? S.cur : await rpc("session.get", { id }), "plain");
     let data;
-    if (ext === "docx") { const bytes = toDocx(s); data = ""; for (let i = 0; i < bytes.length; i += 32768) data += String.fromCharCode(...bytes.subarray(i, i + 32768)); data = btoa(data); }
+    if (ext === "docx") data = toB64(toDocx(s));
     const p = await rpc("session.export", { id, ext, ...(data ? { data } : { markdown: ext === "pdf" ? toHtml(s, true) : toMarkdown(s) }) });
     if (p) toast("Exporté : " + p, "ok");
   } catch (e) { toast(e.message, "err"); }

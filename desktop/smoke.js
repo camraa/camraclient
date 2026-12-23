@@ -37,6 +37,11 @@
   await check("artifact runs", () => got.some(m => m.includes("origin=null")) || got);
   await check("artifact cannot read the page", () => got.includes("fetch blocked") && !got.some(m => m.includes("LEAK")) || got);
   await check("artifact cannot call the app", async () => !(await rpc("session.list")).some(s => s.cwd === "/hacked"));
+  // documents and charts (docs.js): the fonts and the decompression are those of the real window
+  await check("documents", async () => { const bad = [];
+    for (const type of ["docx", "pdf", "pptx", "xlsx"]) { const r = await CAMRA_DOCS.make(type, "Test", type === "xlsx" ? "## A\na,b\n1,=A2*2" : "# Été\n\nTexte\n\n```chart\n{\"labels\":[\"a\"],\"series\":[{\"values\":[1]}]}\n```"); if (r.errors.length || r.bytes.length < 1000) bad.push(type); }
+    return !bad.length || bad; });
+  await check("spreadsheet", async () => { const r = await CAMRA_DOCS.make("xlsx", "T", "## A\nx,y\n1,2\n3,4"); const text = await CAMRA_DOCS.analyze("t.xlsx", r.bytes.buffer, [{ y: "sum(y)" }]); return /6/.test(text) || text; });
   await rpc("session.delete", { id });
   testLog("done");
 })();

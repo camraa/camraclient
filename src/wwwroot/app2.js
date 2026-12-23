@@ -552,7 +552,7 @@ function toMarkdown(s) {
 }
 async function exportCurrent() {
   if (!S.cur) return toast("Ouvre une conversation à exporter.");
-  try { const p = await rpc("session.export", { id: S.cur.id, markdown: toMarkdown(S.cur) }); if (p) toast("Exporté : " + p, "ok"); }
+  try { const p = await rpc("session.export", { id: S.cur.id, markdown: toMarkdown(await withCharts(S.cur, "plain")) }); if (p) toast("Exporté : " + p, "ok"); }
   catch (e) { toast(e.message, "err"); }
 }
 
@@ -900,6 +900,7 @@ function renderExtensions() {
       ["submit_plan", "Présenter son plan", "En mode Plan · attend ton accord", "▤"], ["schedule_task", "Créer une tâche programmée", "Demande toujours l'autorisation", "⏰"],
       ...(S.settings.browserControl ? [["browser_open", "Piloter un navigateur à part", "Demande l'autorisation pour chaque site", "◎"]] : []),
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
+      ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
     for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));

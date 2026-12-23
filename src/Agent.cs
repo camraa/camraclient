@@ -94,7 +94,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             s.Mode = "agent";
             if (answer!["decision"]!.ToString() == "approve_edits" && !Spaces.Foreign(s)) // files only: commands still ask
-                foreach (var tool in new[] { "write_file", "edit_file" }) _alwaysAllow[s.Id + ":" + tool] = true;
+                foreach (var tool in new[] { "write_file", "edit_file", Documents.Create }) _alwaysAllow[s.Id + ":" + tool] = true;
             bridge.Emit("session.updated", Store.Summary(s));
             await StartMcp(s);
         }
@@ -192,7 +192,20 @@ public sealed class Agent(IAgentHost bridge)
         "<!doctype html>…\n" +
         "```\n" +
         "type=svg pour un dessin. Page autonome : CSS et JavaScript dans le fichier, aucune bibliothèque, police, image ni requête externe (le réseau est bloqué), pas de alert/confirm/prompt, rien n'est gardé après fermeture, lisible sur téléphone.\n" +
-        "Pour modifier un artifact, renvoie le bloc complet avec le même id. Pas d'artifact pour un extrait de code, une commande ou un script sans rendu visuel. Autour du bloc, une ou deux phrases suffisent.\n";
+        "Pour modifier un artifact, renvoie le bloc complet avec le même id. Pas d'artifact pour un extrait de code, une commande ou un script sans rendu visuel. Autour du bloc, une ou deux phrases suffisent.\n" +
+        // files and charts: wwwroot/files.js and charts.js
+        "Fichiers : quand l'utilisateur veut un document Word, Excel, PowerPoint ou PDF, écris son contenu dans un bloc artifact de type docx, xlsx, pptx ou pdf ; Camra en fait un vrai fichier, avec un aperçu et un bouton « Télécharger ». N'écris pas de code (Python ou autre) pour fabriquer ces fichiers, sauf si l'utilisateur demande un script, et ne dis pas que tu ne peux pas en créer.\n" +
+        "- docx et pdf : Markdown (titres, listes, tableaux, gras, citations). Commence par « # Titre ».\n" +
+        "- pptx : Markdown, une ligne « --- » entre deux diapositives. Première diapositive : « # Titre » et une ligne de sous-titre. Les autres : « ## Titre », puis 3 à 6 puces courtes, ou un tableau, ou un graphique.\n" +
+        "- xlsx : pour chaque feuille, « ## Nom de la feuille » puis du CSV (virgules, point décimal, guillemets autour d'un texte qui contient une virgule), première ligne = titres des colonnes. Écris les calculs en formules, qui commencent par = avec les noms anglais (=SUM(B2:B9), =B2*C2, =IF(…)), jamais en résultat calculé de tête.\n" +
+        "Pas de HTML ni d'image dans ces fichiers.\n" +
+        "Graphiques : dans une réponse ou dans un de ces fichiers, un bloc ```chart qui contient un objet JSON est dessiné par Camra. Avec un fichier joint (CSV, Excel), donne la demande et Camra calcule sur toutes les lignes :\n" +
+        "```chart\n" +
+        "{\"type\":\"bar\",\"title\":\"Ventes par région\",\"file\":\"ventes.csv\",\"x\":\"Région\",\"y\":\"sum(Montant)\"}\n" +
+        "```\n" +
+        "type : bar, hbar, line, area, pie, scatter, histogram, table, number. y : sum, avg, median, min, max ou distinct(Colonne), \"count\", une liste de ces mesures, ou {\"expr\":\"sum([Prix]*[Quantité])\",\"name\":\"Chiffre d'affaires\"}. Facultatif : \"by\" (day, week, month, quarter, year, weekday) pour une date, \"split\":\"Colonne\" (une série par valeur), \"where\":[[\"Colonne\",\"=\",valeur]] (=, !=, >, >=, <, <=, in, contains), \"sort\":\"-y\", \"limit\":10, \"stacked\":true, \"sheet\":\"Feuille\", \"unit\":\"€\". Recopie les noms des colonnes exactement.\n" +
+        "Sans fichier joint, ou pour un fichier que tu n'as vu que par un outil : \"labels\":[\"2024\",\"2025\"],\"series\":[{\"name\":\"Ventes\",\"values\":[10,12]}].\n" +
+        "Analyse : un tableau joint commence par « [Données … ] » avec des totaux exacts. N'annonce que des chiffres écrits dans ce résumé ou dans les lignes, sans additionner de tête : pour tout autre calcul, utilise un bloc chart (type number ou table). Pour une demande d'analyse, donne d'abord ce qu'il faut retenir, puis 2 à 4 graphiques utiles, et signale les données manquantes ou en double.\n";
 
     string SystemPrompt(Session s)
     {
@@ -205,6 +218,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             sb.Append($"Mode AGENT. Dossier du projet : {(string.IsNullOrEmpty(s.Cwd) ? "(aucun, dossier utilisateur)" : s.Cwd)}.\n");
             sb.Append($"Tu disposes d'outils pour lister, lire, chercher, écrire et modifier des fichiers et pour exécuter des commandes {Platform.Shell}. ");
+            sb.Append("Un document Word, Excel, PowerPoint ou PDF demandé dans le dossier du projet se crée avec create_document ; un CSV ou un classeur du projet s'analyse avec analyze_data. ");
             sb.Append("Lis avant de modifier, fais des changements ciblés, vérifie ton travail (build, tests) quand c'est pertinent, ");
             sb.Append("et termine par un court résumé de ce que tu as fait. N'exécute pas d'action destructive sans l'accord explicite de l'utilisateur.\n");
         }

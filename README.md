@@ -52,6 +52,12 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés de la prochaine version
+
+- **Fichiers Word, Excel, PowerPoint et PDF** : dans le chat, un artifact `docx`, `xlsx`, `pptx` ou `pdf` s'ouvre à droite avec un aperçu et se télécharge. En mode Agent, `create_document` l'écrit dans le projet (autorisation demandée, annulable).
+- **Analyse de tableaux** : un CSV ou un classeur joint donne un résumé avec des totaux exacts, puis des graphiques calculés sur toutes les lignes (bouton Tableau, Image, Excel). `analyze_data` fait la même chose sur un fichier du projet, en lecture seule.
+- Le modèle n'écrit que du texte : aucun code n'est exécuté, tout est fait dans la page. `tables.js`, `charts.js`, `office.js`, `pdfdoc.js`, `files.js`, `docx.js` et `artifacts.js` sont communs avec camra-web : modifier les deux. `docs.js` et `src/Documents.cs` font le lien avec l'app.
+
 ### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.

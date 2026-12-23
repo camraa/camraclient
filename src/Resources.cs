@@ -20,6 +20,7 @@ internal static class Resources
         ".png" => "image/png",
         ".ico" => "image/x-icon",
         ".woff2" => "font/woff2",
+        ".ttf" => "font/ttf",
         _ => "application/octet-stream"
     };
 }

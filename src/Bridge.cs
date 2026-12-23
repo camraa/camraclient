@@ -20,6 +20,7 @@ public sealed class Bridge : IAgentHost
     {
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
+        Documents.Emit = Emit;
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
@@ -323,6 +324,26 @@ public sealed class Bridge : IAgentHost
                 if (path == null) return false;
                 await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
                 return path;
+            }
+
+            case "docs.save":                                               // a document or a chart, made by files.js
+            {
+                if (Documents.Kind(S(p, "name")) is not { } kind) throw new Exception("Type de fichier refusé.");
+                var data = Convert.FromBase64String(S(p, "data"));
+                var stem = string.Concat(Path.GetFileNameWithoutExtension(S(p, "name")).Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+                var path = await OnUi(() => _form.AskSave(stem + kind.Ext, kind.Ext, kind.Filter, ""));
+                if (path == null) return false;
+                await File.WriteAllBytesAsync(path, data);
+                return path;
+            }
+            case "docs.done": return Documents.Answer(S(p, "id"), p);
+            case "docs.read": return Documents.Read(S(p, "name"), S(p, "job"), store.GetSession(S(p, "session"))) is { } table ? Convert.ToBase64String(table) : null;
+            case "docs.font":
+            {
+                using var font = Resources.Open("fonts/doc/doc-" + S(p, "name") + ".ttf") ?? throw new Exception("Police introuvable.");
+                using var ms = new MemoryStream();
+                await font.CopyToAsync(ms);
+                return Convert.ToBase64String(ms.ToArray());
             }
 
             case "window.zoom":
@@ -778,9 +799,11 @@ public sealed class Bridge : IAgentHost
                     }
                     else
                     {
-                        if (info.Length > (DocText.IsDoc(f) ? DocText.MaxFile : 1_000_000)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = DocText.IsDoc(f) ? "Fichier trop gros (30 Mo max)." : "Fichier trop gros (> 1 Mo)" }); continue; }
+                        if (info.Length > (DocText.IsDoc(f) || Documents.IsTable(f) ? DocText.MaxFile : 1_000_000)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = DocText.IsDoc(f) || Documents.IsTable(f) ? "Fichier trop gros (30 Mo max)." : "Fichier trop gros (> 1 Mo)" }); continue; }
                         try
                         {
+                            // a spreadsheet is read by the page, which keeps it for the charts (files.js)
+                            if (Documents.IsTable(f)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["data"] = Convert.ToBase64String(await Task.Run(() => DocText.ReadShared(f))) }); continue; }
                             var (text, cut) = await Task.Run(() => DocText.Attach(f, DocText.IsDoc(f) ? DocText.ReadShared(f) : File.ReadAllBytes(f)));
                             arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["text"] = text, ["truncated"] = cut });
                         }

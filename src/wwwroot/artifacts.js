@@ -4,12 +4,14 @@
        ```artifact type=html id=timer title="Timer"
        <!doctype html>…
        ```
+   type docx, pdf, pptx or xlsx: a file to download, written as text (Markdown, CSV) and made by files.js, never run.
    Same id again later in the conversation = a new version of the same artifact.
    The code is only ever run in artifact.html, inside a sandboxed frame with no access to this page and no network.
    The same file is in camra-web (src/assets/) and camraclient (src/wwwroot/): change both. */
 (() => {
     'use strict';
-    const TYPES = ['html', 'svg'];
+    const FILES = ['docx', 'pdf', 'pptx', 'xlsx'];
+    const TYPES = ['html', 'svg', ...FILES];
     const READY_TIMEOUT = 8000;
 
     // "text ```artifact …``` text" → [{ text }, { art: { type, id, title, code, open } }, { text }]
@@ -21,19 +23,24 @@
         for (let i = 0; i < lines.length; i++) {
             const m = /^\s*(`{3,}|~{3,})\s*(.*)$/.exec(lines[i]);
             if (!m) { text.push(lines[i]); continue; }
-            const closes = (l) => { const x = l.trim(); return x.length >= m[1].length && x === m[1][0].repeat(x.length); };
-            let end = i + 1;
-            while (end < lines.length && !closes(lines[end])) end++;
+            const closes = (l, mark = m[1]) => { const x = l.trim(); return x.length >= mark.length && x === mark[0].repeat(x.length); };
             const info = /^artifact(?:\s+(.*))?$/i.exec(m[2].trim());
             const a = {};
             if (info) for (const x of (info[1] || '').matchAll(/([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/gi)) a[x[1].toLowerCase()] = x[2] ?? x[3] ?? x[4];
             const type = (a.type || 'html').toLowerCase();
+            let end = i + 1;
+            while (end < lines.length && !closes(lines[end])) {
+                // the text of a file has blocks of its own (```chart, ```js): their end is not the end of the artifact
+                const inner = info && FILES.includes(type) && /^\s*(`{3,}|~{3,})\s*[\w{]/.exec(lines[end]);
+                if (inner) do end++; while (end < lines.length && !closes(lines[end], inner[1]));
+                end++;
+            }
             if (!info || !TYPES.includes(type)) {            // an ordinary block of code stays in the text, whatever it contains
                 text.push(...lines.slice(i, end + 1));
             } else {
                 flush();
                 const title = (a.title || a.id || 'Artifact').trim().slice(0, 120);
-                out.push({ art: { type, id: (a.id || title).toLowerCase().slice(0, 80), title, code: lines.slice(i + 1, end).join('\n'), open: end >= lines.length } });
+                out.push({ art: { type, id: (a.id || title).toLowerCase().slice(0, 80), title, code: lines.slice(i + 1, Math.min(end, lines.length)).join('\n'), open: end >= lines.length } });
             }
             i = end;
         }
@@ -51,6 +58,7 @@
     const NS = 'http://www.w3.org/2000/svg';
     const ICONS = {
         html: 'M4 5h16v14H4zM4 9h16M10 12l-2 2 2 2M14 12l2 2-2 2', svg: 'M4 19h16L14 8l-4 6-2-2zM7 7h.01',
+        docx: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 15h6M9 18h3', pdf: 'M6 3h8l4 4v14H6zM14 3v4h4M9 17l3-5 3 5M10 15.5h4', pptx: 'M3 5h18v11H3zM12 16v3M8 20h8M8 12v-1M12 12V8M16 12v-3', xlsx: 'M4 4h16v16H4zM4 9h16M4 14.5h16M10 4v16',
         reload: 'M19 12a7 7 0 1 1-2-5M19 4v4h-4', copy: 'M9 9h10v11H9zM5 15V4h10', save: 'M12 4v11M7 11l5 5 5-5M5 20h14', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6 6 18',
         share: 'M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6',
     };
@@ -120,7 +128,7 @@
         tabs.append(u.view, u.code);
         head.append(u.title, u.pick, u.close);
         bar.append(tabs, u.reload, button('copy', O.t('copy'), () => O.copy(cur.code)),
-            button('save', O.t('save'), () => O.save((cur.id.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'artifact') + '.' + cur.type, cur.code, cur.type)), u.full);
+            button('save', O.t('save'), () => (FILES.includes(cur.type) ? self.CAMRA_DOCS.download(cur) : O.save((cur.id.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'artifact') + '.' + cur.type, cur.code, cur.type))), u.full);
         if (O.onShare) u.full.before(button('share', O.t('share'), () => O.onShare(cur)));
         u.err.setAttribute('role', 'status');
         u.fix.type = 'button';
@@ -167,10 +175,11 @@
         ui.pick.value = String(list.findIndex((x) => same(x, cur)));
         ui.view.setAttribute('aria-pressed', String(tab === 'view'));
         ui.code.setAttribute('aria-pressed', String(tab === 'code'));
-        ui.reload.hidden = tab !== 'view';
+        ui.reload.hidden = tab !== 'view' || FILES.includes(cur.type);
         ui.err.hidden = true;
         frame = null;
         clearTimeout(timer);
+        if (tab === 'view' && FILES.includes(cur.type)) return ui.body.replaceChildren(self.CAMRA_DOCS.preview(cur));   // drawn from its text: no frame, nothing is run
         if (tab === 'view') return run(cur);
         const pre = el('pre', 'art-code');
         pre.tabIndex = 0;

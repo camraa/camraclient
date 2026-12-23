@@ -9,7 +9,7 @@ public static class Tools
 {
     public const int MaxOutput = 30000;
 
-    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command" };
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create };
 
     static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
     {
@@ -29,7 +29,7 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
@@ -101,6 +101,24 @@ public static class Tools
                 ["old_string"] = P("string", "Exact text to replace (must be unique)"),
                 ["new_string"] = P("string", "Replacement text"),
             }, "path", "old_string", "new_string"),
+        Fn(Documents.Create, "Create a real Word, Excel, PowerPoint or PDF file in the project from text. The extension of the path chooses the format. Same content rules as the docx, xlsx, pptx and pdf artifacts, ```chart blocks included (\"file\" = a spreadsheet of the project). Use it instead of a script or a library.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path ending in .docx, .xlsx, .pptx or .pdf"),
+                ["content"] = P("string", "docx, pdf: Markdown. pptx: Markdown with a --- line between slides. xlsx: ## Sheet name, then CSV with formulas"),
+                ["title"] = P("string", "Title of the document"),
+            }, "path", "content"),
+        Fn(Documents.Analyze, "Exact summary and calculations on all the rows of a CSV or Excel file. Without queries: columns, types, totals, first rows. With queries: one table of results each.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path (.csv, .tsv, .xlsx, .xlsm)"),
+                ["queries"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Up to 12 objects with the same fields as a ```chart block: x, by, y, split, where, sort, limit, columns, sheet, title. Example: {\"x\":\"Region\",\"y\":\"sum(Amount)\",\"sort\":\"-y\"}",
+                    ["items"] = new JsonObject { ["type"] = "object" },
+                },
+            }, "path"),
         Fn("search", "Search file contents with a regular expression (recursive).",
             new JsonObject
             {
@@ -137,7 +155,7 @@ public static class Tools
     public static string Describe(string name, JsonNode? args) => name switch
     {
         "run_command" => Arg(args, "command"),
-        "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
+        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
         ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
@@ -181,6 +199,7 @@ public static class Tools
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
                 return "Refusé : le filtre de fichiers ne peut pas contenir de dossier ni « .. ».";
+            if (Documents.Handles(name)) return Trunc(await Documents.Execute(name, P(Arg(args, "path")), args, s, jail ?? cwd, ct));
             if (name is "write_file" or "edit_file")
             {
                 var path = P(Arg(args, "path"));
