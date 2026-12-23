@@ -75,6 +75,7 @@
     // { host, src, t, copy, save, texts, onToggle, onFix, onShare, fixed }; without onFix or onShare: no such button; fixed: no close button
     // load(art) → { key: text } and store(art, data): the localStorage of an artifact; confirm(text) → true or false, before erasing it
     // onSave(art) → promise: keeps a version changed by hand (artifact-edit.js); without it, nothing can be edited
+    // canEdit() → false: not in the conversation shown now
     // ask({ system, messages }, onText, signal) → { text, cost }; ready() → null, or { text, label, href } when this person cannot ask
     let O = null;
     let cur = null;       // the artifact shown in the panel
@@ -116,7 +117,7 @@
     }
 
     function button(name, label, run) {
-        const b = el('button', 'art-btn');
+        const b = el('button', 'art-btn art-do-' + name);
         b.type = 'button';
         b.title = label;
         b.setAttribute('aria-label', label);
@@ -349,7 +350,7 @@
         ui.view.setAttribute('aria-pressed', String(tab === 'view'));
         ui.code.setAttribute('aria-pressed', String(tab === 'code'));
         ui.reload.hidden = tab !== 'view' || FILES.includes(cur.type);
-        ui.edit.hidden = !O.onSave || cur.open || !self.CAMRA_EDIT?.can(cur.type);
+        ui.edit.hidden = !O.onSave || O.canEdit?.() === false || cur.open || !self.CAMRA_EDIT?.can(cur.type);
         ui.err.hidden = true;
         ui.erase.hidden = true;
         flush();
