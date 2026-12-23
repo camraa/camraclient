@@ -52,6 +52,11 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Prochaine version
+
+- **Partage en équipe** (offre équipe de camra.fr) : un projet peut être ouvert à l'équipe, pour l'utiliser ou aussi le modifier (Réglages → Projets), et une conversation montrée aux collègues (« Partager la conversation »). Rien n'est partagé par défaut. Chacun garde ses propres conversations ; celle d'un collègue se lit et se continue dans une copie. Un membre retiré de l'équipe perd l'accès tout de suite, mais garde les copies qu'il avait déjà faites.
+  - Les consignes d'un collègue et la copie de sa conversation ne sont pas traitées comme les tiennes : pas de mémoire, et une autorisation avant chaque action de l'agent (`Spaces.Foreign`).
+
 ### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.

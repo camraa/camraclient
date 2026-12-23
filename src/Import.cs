@@ -5,11 +5,12 @@ namespace CamraClient;
 
 /// <summary>
 /// Conversations brought from ChatGPT or Claude. The page reads the archive (wwwroot/import.js) and sends the ones chosen here;
-/// they are kept on this PC like the others, and the sync sends them to the account. Same rules as CAMRA Web (camra-api, web-routes.js).
+/// "team": a conversation shared by a colleague (wwwroot/team.js), continued in a copy; its "via" mark limits it (Spaces.Foreign).
+/// They are kept on this PC like the others, and the sync sends them to the account. Same rules as CAMRA Web (camra-api, web-routes.js).
 /// </summary>
 public static class Import
 {
-    static readonly HashSet<string> Sources = new() { "chatgpt", "claude" };
+    static readonly HashSet<string> Sources = new() { "chatgpt", "claude", "team" };
 
     /// <summary>Imported and never continued in Camra.</summary>
     public static bool Untouched(Session s)
@@ -58,7 +59,7 @@ public static class Import
         var title = x["title"]?.ToString().Trim() ?? "";
         return new Session
         {
-            Id = id, Title = title == "" ? (from == "claude" ? "Claude" : "ChatGPT") : title, Model = Store.Sold(""), Mode = "chat",
+            Id = id, Title = title == "" ? (from switch { "claude" => "Claude", "team" => "Conversation", _ => "ChatGPT" }) : title, Model = Store.Sold(""), Mode = "chat",
             CreatedAt = At(x["createdAt"]) is > 0 and var created ? created : updated, UpdatedAt = updated, Messages = messages,
         };
     }

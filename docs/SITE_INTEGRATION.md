@@ -188,7 +188,14 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Le lien conversation → projet est gardé par le site, à part de la synchro : une conversation pas encore synchronisée peut être dans un projet, et une ancienne version de l'app ne l'efface pas.
 - À chaque tour, l'app appelle `GET /api/spaces/context?conversation=ID` → `{ space: null | { id, name, prompt, tools } }`. `prompt` s'ajoute aux instructions système. Hors ligne, la dernière réponse sert encore.
 - Jusqu'à 40 000 caractères au total, les fichiers sont dans `prompt`. Au-delà, le modèle reçoit leurs noms et deux outils, `search_project_files` et `read_project_file`, exécutés par le site (`POST /api/spaces/tool`). L'app n'accepte du site aucun autre nom d'outil.
-- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`, plus les chemins des assistants et des prompts ci-dessous.
+- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces` (avec ou sans `?team=1`), `/delete`, `/file`, `/file/delete`, `/move` et `/team`, `/api/team/shared`, `/api/team/shared/ID` et `/api/team/shared/delete`, plus les chemins des assistants et des prompts ci-dessous.
+
+## Partage en équipe (`src/wwwroot/team.js`, camra-api `team-share.js` et `spaces.js`)
+
+- `GET /api/spaces?team=1` ajoute les projets des collègues : `mine`, `by`, `team` (`null`, `read`, `edit`), `can_edit`, `can_stop`, `touched`. Sans `team=1` (versions précédentes), ils n'y sont pas. `POST /api/spaces/team { id, share }` choisit l'accès.
+- `was` (consignes affichées à l'ouverture) accompagne une modification : si quelqu'un d'autre les a changées entre-temps, le site répond 409 `ERR_SPACE_CHANGED`.
+- `GET /api/team/shared` → `{ team, items }`, `GET /api/team/shared/ID` → les messages nettoyés, `POST /api/team/shared { source, title, model, messages }` crée ou met à jour, `POST /api/team/shared/delete { id }` arrête. Le site vérifie à chaque lecture que les deux personnes sont encore dans l'équipe.
+- « Continuer dans ma copie » passe par `session.import` avec la source `team` : chaque message garde `via: "team"`, et la conversation suit les limites de `Spaces.Foreign`.
 
 ## Assistants et prompts du compte (`src/wwwroot/assistants.js`, `prompts.js`, camra-api `assistants.js`, `prompts.js`)
 

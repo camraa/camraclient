@@ -959,6 +959,7 @@ function openShare(art) {
   };
   box.append(h("p", {}, "Chargement…"));
   const dlg = h("div", { class: "dialog", style: "width:min(560px,94vw)" }, h("h3", {}, art ? "Partager l'artifact" : "Partager la conversation"),
+    art ? null : teamShareBox(s, messages),
     h("p", {}, art ? "Toute personne qui a le lien peut utiliser cet artifact et voir son code, sans la conversation. C'est la version affichée qui est publiée."
       : "Le lien public montre tes questions, les réponses et les artifacts (sans les fichiers joints, commandes ni résultats d'outils). Toute personne qui a le lien peut la lire."),
     h("p", {}, "Vérifie qu'il n'y a ni mot de passe, ni clé API, ni donnée personnelle."),

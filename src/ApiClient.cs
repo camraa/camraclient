@@ -254,8 +254,8 @@ public static class SiteClient
     }
 
     // Projects (instructions, files, conversations), assistants and prompts, shared with CAMRA Web. See camra-api spaces.js,
-    // assistants.js and prompts.js. The last path reads a shared assistant before it is added.
-    static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(/delete|/file|/file/delete|/move)?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");
+    // assistants.js and prompts.js; team/shared: the conversations of the customer's team (team-share.js). The last path reads a shared assistant before it is added.
+    static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(\?team=1|/delete|/file|/file/delete|/move|/team)?|team/shared(/delete|/[0-9a-f]{12})?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");
 
     internal static bool IsSpacePath(string path) => SpacePath.IsMatch(path);
 
