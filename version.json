@@ -1,10 +1,10 @@
 {
-  "version": "0.14.1",
-  "url": "https://camra.fr/download/CamraClient-0.14.1.exe",
+  "version": "0.17.0",
+  "url": "https://camra.fr/download/CamraClient-0.17.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.14.1/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.17.0/CamraClient.exe"
   ],
-  "sha256": "9956db73610f75ab04cabb66d54ea767d0e755b35b61c4ff6435b35cba747f33",
-  "notes": "v0.14.1 : dictée peaufinée (bandeau avec onde et chrono, premiers mots plus rapides, Entrée pendant la dictée = finir la phrase puis envoyer)",
-  "date": "2026-12-22"
+  "sha256": "101a2c97e773f664fff02b14aedf2e8e5c3fd97a14904ae1e854c3b45fc0d8d0",
+  "notes": "Artifacts, projets, partage par lien, annulation des modifications, questions et tâches, PDF, mémoire et extension VS Code.",
+  "date": "2026-12-23"
 }
