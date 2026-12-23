@@ -127,6 +127,7 @@ function run(command, cwd, seconds, signal) {
 
 /**
  * Runs one tool call and returns the text given to the model. Only an abort throws.
+ * host.run(command, folder, seconds, signal) -> text, optional, replaces the shell of this machine (GitHub agent).
  * host: { roots, read(file) -> {text, readOnly} | null, apply({file, before, after}) -> note, problems(file | null), approve(request) -> bool }
  */
 async function execute(name, args, host, signal) {
@@ -140,7 +141,7 @@ async function execute(name, args, host, signal) {
             if (!command.trim()) return 'Error: empty command.';
             if (!(await host.approve({ kind: 'command', command }))) return refused;
             signal?.throwIfAborted();
-            return await run(command, host.roots[0], Math.min(600, Math.max(1, int(args.timeout_seconds, 120))), signal);
+            return await (host.run || run)(command, host.roots[0], Math.min(600, Math.max(1, int(args.timeout_seconds, 120))), signal);
         }
         if (name === 'get_problems') return trunc((await host.problems(args.path ? await resolve(host.roots, args.path) : null)) || 'No problem.');
         if (!DEFINITIONS.some((d) => d.function.name === name)) return `Error: unknown tool "${name}".`;
@@ -179,4 +180,4 @@ async function execute(name, args, host, signal) {
     }
 }
 
-module.exports = { DEFINITIONS, execute, describe, resolve, isSensitive, replaceOnce };
+module.exports = { DEFINITIONS, execute, describe, resolve, isSensitive, replaceOnce, trunc };
