@@ -129,6 +129,9 @@ function applyAppearance() {
 function findBalance(o, depth = 0) {
   if (!o || typeof o !== "object" || depth > 4) return null;
   const keys = Object.keys(o);
+  // /v1/account: { remaining_tokens, "…Tokens": { remaining } }. The object is the balance Camra's models use;
+  // remaining_tokens is the old Regular balance, 0 for a customer who only bought today's packs.
+  for (const k of keys) if (/tokens$/i.test(k) && o[k] && typeof o[k].remaining === "number") return { key: k, value: o[k].remaining };
   const pref = ["remaining_tokens", "tokens_remaining", "token_balance", "balance", "remaining", "available", "credits", "tokens"];
   for (const k of pref) if (typeof o[k] === "number") return { key: k, value: o[k] };
   for (const k of keys) if (typeof o[k] === "number" && /balance|remain|credit|avail|left/i.test(k)) return { key: k, value: o[k] };
@@ -1276,7 +1279,7 @@ const Mock = {
       case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo" };
       case "settings.get": return this.settings;
       case "settings.save": Object.assign(this.settings, p); return this.settings;
-      case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
+      case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
       case "spaces.call": return MockSpaces.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);

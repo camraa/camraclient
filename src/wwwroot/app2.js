@@ -270,8 +270,8 @@ function updateStatus() {
   const act = $("#sb-activity");
   act.classList.toggle("hidden", !S.procs.size);
   act.textContent = `● ${S.procs.size} processus en arrière-plan`;
-  const sum = S.cur && S.sessions.get(S.cur.id);
-  $("#sb-cost").textContent = sum && sum.balanceUsed ? `≈ ${fmtTok(sum.balanceUsed)} tokens de solde` : "";
+  const cost = Models.costOf(S.cur);
+  $("#sb-cost").textContent = cost >= 1 ? `≈ ${fmtTok(cost)} tokens de solde` : "";
   $("#sb-cost").title = "Consommation estimée de cette conversation (tokens × multiplicateur du modèle)";
   const ci = ctxInfo();
   $("#sb-ctx").textContent = ci && ci.tok ? `Contexte ${ci.pct}%` : "";
@@ -286,6 +286,11 @@ function updateStatus() {
 }
 on("session.updated", () => updateStatus());
 on("msg.append", () => updateStatus());
+on("turn.end", d => {
+  if (S.cur && S.cur.id === d.sessionId) { S.cur.promptTokens = d.promptTokens; S.cur.completionTokens = d.completionTokens; updateStatus(); }
+});
+$("#sb-cost").onclick = () => openSettings("usage");
+$("#balance-topup").onclick = () => site("packs");
 
 /* ------------------------------------------------------------------ terminal panel */
 const Term = { history: [], hi: 0, cwd: "", busy: false };
@@ -495,14 +500,27 @@ on("app.quickask", () => {
 /* ------------------------------------------------------------------ balance alert */
 const _refreshAccount = refreshAccount;
 let lowAlerted = false;
+/* the balance right after the last top-up: the alert is at 10 % of it, as on camra.fr. Small rises are tokens the API had
+   reserved for an answer and gives back. */
+function balanceRef(value) {
+  const key = S.settings.keyMasked || "";
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem("camra.balRef")); } catch { }
+  if (!r || r.key !== key) r = { key, ref: value, last: value };
+  r = { key, ref: value - r.last >= 1e7 ? value : Math.max(r.ref, value), last: value };
+  localStorage.setItem("camra.balRef", JSON.stringify(r));
+  return r.ref;
+}
 refreshAccount = async function () {
   await _refreshAccount();
   const b = findBalance(S.account), lim = S.settings.lowBalanceAlert || 0;
-  const low = !!(b && lim > 0 && b.value < lim);
+  const ref = b ? balanceRef(b.value) : 0;
+  const low = !!(b && lim > 0 && (b.value < lim || b.value <= ref * 0.1));
+  $("#balance-topup").classList.toggle("hidden", !low);
   $("#balance-pill").classList.toggle("low", low);
   if (low && !lowAlerted) {
     lowAlerted = true;
-    const t = h("div", { class: "toast err" }, `Solde bas : ${fmtTok(b.value)} tokens restants. `, h("a", { href: "#", style: "color:inherit;text-decoration:underline", onclick: e => { e.preventDefault(); site("packs"); } }, "Recharger"));
+    const t = h("div", { class: "toast err" }, `Solde bas : ${fmtTok(b.value)} tokens restants. `, h("a", { href: "#", style: "color:inherit;text-decoration:underline", onclick: e => { e.preventDefault(); site("packs"); } }, "Recharger ↗"));
     $("#toasts").append(t); setTimeout(() => t.remove(), 12000);
     rpc("app.notify", { title: "CAMRA — solde bas", text: `Il reste ${fmtTok(b.value)} tokens sur ton compte.` }).catch(() => {});
   }
@@ -992,7 +1010,7 @@ window.renderSettings = function () {
       card,
       h("h4", {}, "Solde"),
       h("div", { class: "card" },
-        row("Alerte de solde bas", "Prévient quand ton solde passe sous ce nombre de tokens (0 = jamais)", txt(st.lowBalanceAlert, v => saveSettings({ lowBalanceAlert: Math.max(0, parseInt(v.replace(/\D/g, "")) || 0) }), "100000")),
+        row("Alerte de solde bas", "Prévient à 10 % de ta dernière recharge, ou sous ce nombre de tokens (0 = jamais)", txt(st.lowBalanceAlert, v => saveSettings({ lowBalanceAlert: Math.max(0, parseInt(v.replace(/\D/g, "")) || 0) }), "100000")),
         row("Clignoter à la fin d'une réponse", "Fait clignoter la fenêtre dans la barre des tâches", sw(st.notifyOnDone, v => saveSettings({ notifyOnDone: v })))));
   }
 

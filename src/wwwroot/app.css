@@ -49,6 +49,10 @@ svg{width:18px;height:18px;flex:none}
 .balance-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
 .balance-pill.ok .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
 .balance-pill.bad .dot{background:var(--err)}
+.balance-pill.low{border-color:#f5a52480;color:#f5a524}
+.balance-pill.low .dot{background:#f5a524;box-shadow:0 0 6px #f5a524}
+#balance-topup{margin-right:6px}
+#sb-cost{cursor:pointer}
 
 /* ---------- layout ---------- */
 #app{position:relative;z-index:1;display:flex;height:calc(100% - 42px)}
