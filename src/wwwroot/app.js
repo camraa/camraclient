@@ -960,7 +960,7 @@ function approvalCard(d) {
   const card = h("div", { class: "approval" },
     h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
-    d.once ? h("p", { class: "muted" }, "L'assistant de cette conversation vient d'une autre personne : chaque action demande ton accord.") : null,
+    d.once ? h("p", { class: "muted" }, "Cette conversation suit un assistant ou un skill écrit par une autre personne : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
@@ -1254,8 +1254,9 @@ const MockSkills = {
   items: { "driver-kmdf": { name: "driver-kmdf", description: "Écrire un pilote KMDF propre", content: "# Pilote KMDF\nSuis le modèle KMDF, gère chaque IRQL…", mcp: ["github"], scope: "official", updated: 1 } },
   call(path, body) {
     const it = Object.values(this.items);
-    if (path === "/api/skills") return { items: it.map(({ content, ...x }) => x) };
-    if (path.startsWith("/api/skills/item/")) { const s = this.items[path.slice(17)]; if (!s) throw new Error("ERR_NOT_FOUND"); return s; }
+    if (path === "/api/skills?shared=1") return { items: it.map(({ content, ...x }) => x) };
+    if (path === "/api/shop/install") { for (const [n, s] of Object.entries(this.items)) if (s.shop === body.id) delete this.items[n]; return { success: true }; }
+    if (path.startsWith("/api/skills/item/")) { const s = this.items[path.slice(17).replace("?shared=1", "")]; if (!s) throw new Error("ERR_NOT_FOUND"); return s; }
     if (path === "/api/skills/mine") { this.items[body.name] = { ...body, scope: "mine", updated: Date.now() }; return { success: true, name: body.name }; }
     if (path === "/api/skills/mine/delete") { delete this.items[body.name]; return { success: true }; }
     if (path === "/api/skills/import") return { name: "pdf", description: "Lire et remplir des PDF", content: "# PDF\nUtilise pypdf…", mcp: [], source: body.url || null, valid: true };

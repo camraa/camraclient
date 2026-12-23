@@ -9,6 +9,7 @@ namespace CamraClient;
 /// when the files are too big to be sent whole, two tools that run on the site. Not the folders the agent works in.
 /// The same answer carries the assistant of the conversation (a role with its files, camra-api assistants.js). When somebody
 /// else wrote it (<see cref="Foreign"/>), its instructions are not the user's: Agent.cs asks before each action and gives no memory.
+/// The same goes for a conversation where a skill of the shop was called: the site starts its text with a mark (camra-api shop.js).
 /// </summary>
 public static class Spaces
 {
@@ -38,8 +39,14 @@ public static class Spaces
 
     public static string Prompt(Session s) => Known.TryGetValue(s.Id, out var c) ? c.Prompt : "";
 
-    /// <summary>The conversation follows an assistant written by somebody else.</summary>
-    public static bool Foreign(Session s) => Known.TryGetValue(s.Id, out var c) && c.Foreign;
+    /// <summary>The conversation follows an assistant, or a skill of the shop, written by somebody else.</summary>
+    public static bool Foreign(Session s) => (Known.TryGetValue(s.Id, out var c) && c.Foreign) || FromShop(s);
+
+    static readonly System.Text.RegularExpressions.Regex ShopSkill = new(@"\[Skill « [^»\n]+ »\]\n\[Boutique Camra : ");
+
+    // read from the messages: it still holds after a restart, in a copy of the conversation or on another PC
+    static bool FromShop(Session s) => s.Messages.Any(m => m?["role"]?.ToString() == "user" && (m["content"] is JsonArray parts
+        ? parts.Any(p => ShopSkill.IsMatch(p?["text"]?.ToString() ?? "")) : ShopSkill.IsMatch(m["content"]?.ToString() ?? "")));
 
     public static void AddTools(JsonArray defs, Session s)
     {

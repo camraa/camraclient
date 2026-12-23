@@ -197,3 +197,10 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - `GET /api/spaces/context?shared=1&conversation=ID` donne aussi les consignes de l'assistant. `shared=1` annonce que l'app limite l'assistant d'une autre personne ; sans lui, le site ne donne pas ses consignes (app 0.17 et avant).
 - `foreign: true` = assistant écrit par une autre personne. L'agent demande alors l'accord avant chaque action et chaque page web, quels que soient les réglages et les « Toujours autoriser ». Il ne reçoit pas la mémoire, et ses sous-agents ne lisent pas de page web.
 - `GET /api/prompts?lang=fr` → `{ library, mine }`, `POST /api/prompts/mine`, `/mine/delete`. Un prompt est placé dans la zone de message, jamais envoyé.
+
+## Boutique de skills et d'assistants (camra-api `shop.js`, page camra.fr/boutique/)
+
+- La page du site sert à chercher, lire, ajouter et publier. L'app l'ouvre dans le navigateur ; ce qui est ajouté au compte arrive dans l'app par les listes habituelles.
+- Skills : `GET /api/skills?shared=1` et `/api/skills/item/NOM?shared=1` donnent aussi ceux de la boutique (`scope: "shop"`, `shop` = id de la publication). Sans `shared=1`, le site ne les donne pas (app 0.17 et avant). `POST /api/shop/install {id, on: false}` retire un skill.
+- Le contenu d'un skill de la boutique commence par une ligne `[Boutique Camra : …]`. `Spaces.Foreign` la cherche dans les messages : la conversation suit alors les mêmes règles qu'avec l'assistant d'une autre personne (accord avant chaque action, pas de mémoire), jusqu'à sa fin. Le modèle ne choisit jamais un skill de la boutique tout seul.
+- Assistants : ceux de la boutique sont dans `GET /api/assistants` avec `mine: false` et `shop`, et `foreign: true` dans le contexte.

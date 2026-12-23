@@ -227,9 +227,12 @@ public static class SiteClient
     }
 
     // Skills of the customer's account ("$name"): official ones from camra.fr Admin and the account's own. See camra-api skills.js.
+    // shared=1: those of the shop too, whose instructions this app limits (Spaces.Foreign). See camra-api shop.js.
     // Only these paths are reachable from the page, always with the linked key.
     static readonly System.Text.RegularExpressions.Regex SkillPath =
-        new(@"^/api/skills(/item/[a-z0-9_-]{1,40}|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?$");
+        new(@"^/api/(skills(\?shared=1|/item/[a-z0-9_-]{1,40}(\?shared=1)?|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?|shop/install)\z");
+
+    internal static bool IsSkillPath(string path) => SkillPath.IsMatch(path);
 
     public static async Task<JsonNode?> Skills(string path, JsonObject? body, CancellationToken ct)
     {
