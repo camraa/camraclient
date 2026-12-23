@@ -188,6 +188,19 @@ npm ci && npm run test:browser  # dans un vrai Chromium (npx playwright install 
 
 Pour l'essayer : `chrome://extensions`, activer le mode développeur, « Charger l'extension non empaquetée », choisir le dossier `chrome`. La CI garde le zip prêt pour le Chrome Web Store dans ses artifacts (`camra-chrome-…`) : **rien n'est publié**, ni sur camra.fr ni sur le Web Store. `chrome/lib/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
 
+## CAMRA en ligne de commande
+
+Le dossier [`cli/`](cli/) contient la commande `camra` : conversation et agent dans un terminal (Windows, Mac, Linux), en JavaScript sans dépendance, avec Node 20 ou plus. Elle a sa propre version (`cli/package.json`). L'agent, l'API et la connexion à camra.fr sont ceux de l'extension (`vscode/lib`) : `npm pack` en met une copie dans le paquet.
+
+```powershell
+cd cli
+npm test                # avec une fausse API
+npm pack                # camra-0.1.0.tgz
+npm install -g ./camra-0.1.0.tgz
+```
+
+Elle n'est publiée nulle part pour l'instant (`"private": true` empêche un `npm publish` par erreur). La CI (`cli.yml`) joint le paquet à chaque exécution. Mode d'emploi : [`cli/README.md`](cli/README.md).
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -255,4 +268,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `vscode/` | Extension VS Code |
 | `jetbrains/` | Extension JetBrains |
 | `chrome/` | Extension Chrome |
+| `cli/` | Commande `camra` pour le terminal |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

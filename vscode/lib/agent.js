@@ -45,12 +45,12 @@ function fit(messages, max = MAX_CHARS) {
 }
 
 /**
- * @param {object} t api, conv ({messages, model}), system (text), agent (tools on), effort, host (tools.js), signal,
+ * @param {object} t api, conv ({messages, model}), system (text), agent (tools on; `host.tools` = another list than DEFINITIONS), effort, host (tools.js), signal,
  *   on: { text, reasoning, message(m), tool({id, name, args}) }
  */
 async function turn({ api, conv, system, agent, effort, host, signal, on }) {
     const add = (m) => { conv.messages.push(m); on.message(m); };
-    let tools = agent ? DEFINITIONS : undefined;
+    let tools = agent ? host.tools || DEFINITIONS : undefined;
     for (let step = 0; step < MAX_STEPS; step++) {
         const messages = [{ role: 'system', content: system }, ...fit(toApi(conv.messages))];
         let text = '';

@@ -1,0 +1,17 @@
+{
+  "name": "camra",
+  "version": "0.1.0",
+  "description": "The CAMRA models in your terminal: chat, and an agent that edits files and runs commands with your approval.",
+  "license": "UNLICENSED",
+  "private": true,
+  "homepage": "https://camra.fr",
+  "repository": { "type": "git", "url": "https://github.com/camraa/camraclient", "directory": "cli" },
+  "engines": { "node": ">=20" },
+  "bin": { "camra": "bin/camra.js" },
+  "files": ["bin", "lib", "l10n"],
+  "scripts": {
+    "test": "node --test",
+    "prepack": "node scripts/core.js copy",
+    "postpack": "node scripts/core.js clean"
+  }
+}
