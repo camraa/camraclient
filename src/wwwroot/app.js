@@ -755,6 +755,8 @@ function appendMessage(m, index, animate = true) {
   if (m.role === "user") {
     if (m.shell) {
       el = h("div", { class: "msg user shell" }, h("div", { class: "bubble" }, "> " + m.shell + "\n" + (m.shellOutput || "")));
+    } else if (CAMRA_ARTIFACTS.isManual(msgText(m.content))) {   // a document changed by hand (app12.js)
+      el = h("div", { class: "msg user" }, CAMRA_ARTIFACTS.card(CAMRA_ARTIFACTS.manual(msgText(m.content))));
     } else {
       const full = msgText(m.content);
       // skills cités ($nom) : leurs instructions sont repliées sous le message
@@ -1146,6 +1148,7 @@ function bindGlobal() {
       { label: "Nouvelle conversation", key: "Ctrl+N", run: newTab },
       { label: "Rechercher", key: "Ctrl+K", run: openPalette },
       { label: "Historique", key: "Ctrl+B", run: toggleSidebar },
+      { label: "Bibliothèque", run: () => openItems() },
       "-",
       { label: "Réglages", key: "Ctrl+,", run: () => openSettings() },
       { label: "Compte & clé API", run: () => openSettings("account") },
@@ -1338,7 +1341,7 @@ const MockLibrary = {
 
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
-  sessions: {},
+  sessions: {}, items: [],
   settings: { baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
@@ -1365,6 +1368,11 @@ const Mock = {
       case "session.get": return this.sessions[p.id];
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
       case "library.call": return MockLibrary.call(p.path, p.body);
+      case "items.list": return { items: [...this.items, ...(p.extra || [])].filter(x => (!p.kind || x.k === p.kind) && (!p.q || (x.name + " " + x.title).toLowerCase().includes(p.q.toLowerCase()))), more: false };
+      case "items.get": return p.kind === "img" ? { url: "icon.png" } : { name: "notes.md", text: "# Notes" };
+      case "artifact.data": { const k = p.conversation + "/" + p.ref; this.kept = this.kept || {}; if (p.data) { this.kept[k] = p.data; return { success: true }; } return { data: this.kept[k] || {} }; }
+      case "artifact.ask": await new Promise(r => setTimeout(r, 400)); dispatch({ event: "artifact.delta", data: { ask: p.ask, text: "Réponse à : " } }); return { text: "Réponse à : " + p.messages[p.messages.length - 1].content, model: "camra-gpt", tokens: 1200 };
+      case "artifact.edit": { const s = this.sessions[p.id], a = p.artifact, last = s.messages[s.messages.length - 1], text = "[Modifié à la main]\n````artifact type=" + a.type + ' id="' + a.id + '" title="' + a.title + '"\n' + a.code + "\n````"; if (last && CAMRA_ARTIFACTS.isManual(msgText(last.content))) s.messages.pop(); const message = { role: "user", content: text, ts: now }; s.messages.push(message); return { index: s.messages.length - 1, message }; }
       case "session.delete": delete this.sessions[p.id]; return true;
       case "session.import": { const r = { results: {}, sessions: [] }; for (const s of p.sessions) { const old = this.sessions[s.id]; r.results[s.id] = old ? "kept" : "added"; if (!old) r.sessions.push(this.sessions[s.id] = { mode: "chat", model: "camra-gpt", cwd: "", effort: "default", summary: "", summaryUpTo: 0, ...s }); } return r; }
       case "session.branch": { const s = this.sessions[p.id], b = { ...s, id: "s" + now, branchOf: s.id, title: p.index ? "⑂ " + s.title.replace(/^⑂ /, "") : "New conversation", messages: s.messages.slice(0, p.index), updatedAt: now }; this.sessions[b.id] = b; return b; }

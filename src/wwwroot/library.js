@@ -181,6 +181,7 @@ appendMessage = function (m, index, animate) {
   const el = last();
   if (!el || el === before || typeof index !== "number") return;
   el.dataset.at = String(index);
+  if (m.role === "user" && CAMRA_ARTIFACTS.isManual(msgText(m.content))) return;
   if (m.role === "user" && !m.shell) (el.firstElementChild || el).append(h("div", { class: "rw-row" }, $(".rewind", el), h("button", { class: "rewind", title: "Réécrire ce message dans une nouvelle conversation, sans toucher à celle-ci", onclick: () => branchAt(index, true) }, "⑂ Modifier dans une branche")));
   else if (m.role === "assistant" && !m.error && !(m.tool_calls || []).length) $(".meta", el)?.append(h("button", { title: "Nouvelle conversation qui garde tout jusqu'ici, sans toucher à celle-ci", onclick: () => branchAt(index + 1, false) }, "⑂ Repartir d'ici"));
 };

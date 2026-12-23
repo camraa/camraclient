@@ -7,7 +7,7 @@
 const _appendMessage5 = appendMessage;
 appendMessage = function (m, index, animate) {
   _appendMessage5(m, index, animate);
-  if (!m || m.role !== "user" || m.shell || typeof index !== "number") return;
+  if (!m || m.role !== "user" || m.shell || CAMRA_ARTIFACTS.isManual(msgText(m.content)) || typeof index !== "number") return;
   const els = $$("#timeline .msg.user:not(.shell)");
   const el = els[els.length - 1];
   if (!el || el.dataset.index) return;
