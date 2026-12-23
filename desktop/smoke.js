@@ -10,7 +10,10 @@
   await check("accents", async () => { const r = await rpc("terminal.run", { cwd: S.home, command: "echo 'é → 中文 😀'" }); return r.includes("é → 中文 😀") || r; });
   await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); await wait(1500); return seen.length === 60 || seen.length; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
-  await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" }); const ta = h("textarea"); document.body.append(ta); ta.focus();
+  // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
+  await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });
+    if (navigator.platform.startsWith("Mac")) { const r = await rpc("terminal.run", { cwd: S.home, command: "LC_ALL=en_US.UTF-8 pbpaste" }); return r.includes("camra é") || r; }
+    const ta = h("textarea"); document.body.append(ta); ta.focus();
     const ok = document.execCommand("paste"); const v = ta.value; ta.remove(); return !ok || v === "camra é" || v; });
   await check("storage", () => { const before = localStorage.getItem("smoke"); localStorage.setItem("smoke", "1"); testLog("storage kept from last run: " + before); return true; });
   await check("texts", () => { const d = h("div", {}, "Ouvrir Windows Terminal"), e = h("div", {}, "Micro : par défaut de Windows"); document.body.append(d, e); return wait(50).then(() => { const t = d.textContent + "|" + e.textContent; d.remove(); e.remove(); return !/Windows/.test(t) || t; }); });
