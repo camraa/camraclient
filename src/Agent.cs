@@ -191,7 +191,9 @@ public sealed class Agent(IAgentHost bridge)
         "```artifact type=html id=nom-court title=\"Titre lisible\"\n" +
         "<!doctype html>…\n" +
         "```\n" +
-        "type=svg pour un dessin. Page autonome : CSS et JavaScript dans le fichier, aucune bibliothèque, police, image ni requête externe (le réseau est bloqué), pas de alert/confirm/prompt, rien n'est gardé après fermeture, lisible sur téléphone.\n" +
+        "type=svg pour un dessin. Page autonome : CSS et JavaScript dans le fichier, aucune bibliothèque, police, image ni requête externe (le réseau est bloqué), pas de alert/confirm/prompt, lisible sur téléphone.\n" +
+        "localStorage est gardé d'une ouverture à l'autre (200 000 caractères au plus) : sers-t'en quand l'artifact a des données à retenir.\n" +
+        "Un artifact peut interroger l'IA : const texte = await camra.ask('question', { system: 'consigne' }) ou camra.ask([{ role, content }…]). Chaque appel est payé par la personne, qui doit l'accepter : seulement si l'idée en a besoin, après un clic, jamais en boucle, avec un message clair si l'appel échoue (try/catch).\n" +
         "Pour modifier un artifact, renvoie le bloc complet avec le même id. Pas d'artifact pour un extrait de code, une commande ou un script sans rendu visuel. Autour du bloc, une ou deux phrases suffisent.\n" +
         // files and charts: wwwroot/files.js and charts.js
         "Fichiers : quand l'utilisateur veut un document Word, Excel, PowerPoint ou PDF, écris son contenu dans un bloc artifact de type docx, xlsx, pptx ou pdf ; Camra en fait un vrai fichier, avec un aperçu et un bouton « Télécharger ». N'écris pas de code (Python ou autre) pour fabriquer ces fichiers, sauf si l'utilisateur demande un script, et ne dis pas que tu ne peux pas en créer.\n" +

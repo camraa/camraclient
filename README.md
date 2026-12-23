@@ -69,6 +69,9 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
+- **Artifacts qui utilisent l'IA** : `camra.ask(…)` dans un artifact demande d'abord l'accord (20 questions à la fois), puis passe par `Artifacts.Ask` avec la clé de l'app, sans outil ni mémoire. Son `localStorage` est gardé sur le compte (`/api/artifacts/data`), ou sur ce PC sans compte.
+- **Documents modifiables** : « Modifier » dans un artifact Word, PDF, PowerPoint ou Excel (`artifact-edit.js`, `artifact-calc.js`, communs avec camra-web). La version modifiée est un message `[Modifié à la main]` suivi du bloc complet (`Artifacts.Manual`, même format que camra-api).
+- **Bibliothèque** : tous les artifacts, fichiers et images des conversations de ce PC (`Items.cs`, `items.js`), avec les fichiers des projets et assistants du compte.
 - **Ouvrir une page web demande l'accord** (`web_fetch`), une fois par site et par conversation : une adresse peut emporter le contenu d'un fichier. Une redirection vers un autre site est rendue à l'agent, qui doit redemander. Les sous-agents cherchent sur le web mais n'ouvrent plus de page. « Accepter automatiquement » et les tâches programmées réglées pour agir seules ne demandent toujours rien.
 - **Réponse interrompue gardée** : le texte reçu avant Arrêter ou une coupure réseau reste dans la conversation.
 - **Pilotage** : seules les conversations du dossier de pilotage (et les chats synchronisés) sont envoyées à camra.fr.
@@ -253,6 +256,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Search.cs` | Recherche dans les messages des conversations du PC |
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
+| `src/Items.cs`, `src/wwwroot/items.js` | Bibliothèque : artifacts, fichiers et images |
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |

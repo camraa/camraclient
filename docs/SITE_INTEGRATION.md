@@ -197,6 +197,8 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - `GET /api/spaces/context?shared=1&conversation=ID` donne aussi les consignes de l'assistant. `shared=1` annonce que l'app limite l'assistant d'une autre personne ; sans lui, le site ne donne pas ses consignes (app 0.17 et avant).
 - `foreign: true` = assistant écrit par une autre personne. L'agent demande alors l'accord avant chaque action et chaque page web, quels que soient les réglages et les « Toujours autoriser ». Il ne reçoit pas la mémoire, et ses sous-agents ne lisent pas de page web.
 - `GET /api/prompts?lang=fr` → `{ library, mine }`, `POST /api/prompts/mine`, `/mine/delete`. Un prompt est placé dans la zone de message, jamais envoyé.
+- Données d'un artifact : `GET /api/artifacts/data?conversation=…&ref=…` → `{ data }`, `POST /api/artifacts/data` `{ conversation, ref, data }` (200 000 caractères au plus, `{}` efface).
+- Fichier d'un projet ou d'un assistant, pour la bibliothèque : `GET /api/library/item?space=…&file=…` → `{ name, text }`.
 
 ## Boutique de skills et d'assistants (camra-api `shop.js`, page camra.fr/boutique/)
 

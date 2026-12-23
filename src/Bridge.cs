@@ -346,6 +346,27 @@ public sealed class Bridge : IAgentHost
                 return Convert.ToBase64String(ms.ToArray());
             }
 
+            case "artifact.edit":                                          // a version edited by hand (artifact-edit.js)
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                var r = Artifacts.Edit(s, p["artifact"]);
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                SyncSoon();
+                return r;
+            }
+            case "artifact.data":                                          // what an artifact keeps (its localStorage), on the account
+                return await SiteClient.ArtifactData(S(p, "conversation"), S(p, "ref"), p["data"] as JsonObject, CancellationToken.None);
+            case "artifact.ask":
+            {
+                var ask = S(p, "ask");
+                return await Artifacts.Ask(ask, S(p, "model"), S(p, "system"), p["messages"] as JsonArray, t => Emit("artifact.delta", new JsonObject { ["ask"] = ask, ["text"] = t }));
+            }
+            case "artifact.stop": return Artifacts.Stop(S(p, "ask"));
+            case "items.list": return await Task.Run(() => Items.List(S(p, "kind"), S(p, "q"), p["offset"]?.GetValue<int>() ?? 0, p["extra"] as JsonArray));
+            case "items.get": return await Task.Run(() => Items.Get(S(p, "conversation"), p["index"]?.GetValue<int>() ?? -1, S(p, "kind"), p["n"]?.GetValue<int>() ?? 0));
+
             case "window.zoom":
             {
                 var z = p["zoom"]?.GetValue<double>() ?? 1.0;
