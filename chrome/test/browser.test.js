@@ -69,6 +69,8 @@ async function attach() {
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
         return r.result.value;
     };
+    // the target exists before its page is loaded; the text field is the last thing panel.js puts in it
+    await until('the panel is loaded', () => run('!!document.querySelector("textarea")').catch(() => false));
     const seen = (text) => until(text, () => run(`document.body.innerText.includes(${JSON.stringify(text)})`));
     return {
         send, run, seen, targetId: target.targetId,
