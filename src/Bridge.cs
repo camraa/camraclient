@@ -5,7 +5,7 @@ using Microsoft.Web.WebView2.Core;
 namespace CamraClient;
 
 /// <summary>JSON-RPC bridge between the WebView UI and the .NET backend.</summary>
-public sealed class Bridge
+public sealed class Bridge : IAgentHost
 {
     readonly MainForm _form;
     readonly CoreWebView2 _core;
@@ -451,6 +451,15 @@ public sealed class Bridge
                 Emit("session.updated", Store.Summary(s));
                 return true;
             }
+
+            case "tests.get":
+            {
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
+                var c = AutoTest.Choice(cwd);
+                return new JsonObject { ["detected"] = AutoTest.Detect(cwd), ["command"] = c?.Command ?? "", ["off"] = c?.Off == true };
+            }
+            case "tests.save": AutoTest.Save(S(p, "cwd"), S(p, "command"), p["off"]?.GetValue<bool>() == true); return SettingsJson();
 
             case "rules.get":
             {

@@ -938,7 +938,7 @@ function approvalCard(d) {
   const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
