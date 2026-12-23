@@ -18,6 +18,7 @@ public sealed class BrowserWindow : Form, IBrowserPage
     readonly Button _stop;
     readonly Action<string> _stopAgent;
     readonly List<string> _notes = new();
+    readonly HashSet<string> _refused = new(); // during the last action of the agent
     string _session = "";
     Func<string, bool>? _may;   // set while the agent acts
     volatile bool _loading;
@@ -75,6 +76,7 @@ public sealed class BrowserWindow : Form, IBrowserPage
             w.Show();
             await w._web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Folder, new CoreWebView2EnvironmentOptions(TestArguments)));
             w.Setup(w._web.CoreWebView2);
+            await w.GuardRequests(w._web.CoreWebView2);
             return w;
         }
         catch { w.Dispose(); throw; }
@@ -93,11 +95,10 @@ public sealed class BrowserWindow : Form, IBrowserPage
         {
             _loading = true;
             var allowed = _may != null ? _may(a.Uri) : a.Uri == "about:blank" || Browser.Check(a.Uri).Uri != null;
-            if (allowed) return;
+            if (allowed) { if (_may == null) _refused.Remove(a.Uri); return; } // the user may go where the agent may not
             a.Cancel = true;
             _loading = false;
-            if (_may != null) _notes.Add(Browser.HostOf(a.Uri) == "" ? "adresse refusée : seules les pages http et https sont ouvertes"
-                : $"la page mène à un autre site, pas encore autorisé : {(a.Uri.Length > 1000 ? a.Uri[..1000] + "…" : a.Uri)} — si c'est utile à la demande de l'utilisateur, browser_open lui demandera son accord");
+            Refuse(a.Uri);
         };
         core.NavigationCompleted += (_, a) =>
         {
@@ -131,6 +132,36 @@ public sealed class BrowserWindow : Form, IBrowserPage
             });
         };
         core.ProcessFailed += (_, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(Dispose); };
+    }
+
+    /// <summary>
+    /// Cancelling a navigation is not enough: its request may already be on the way, with whatever its address carries. So the main page's
+    /// requests, redirections included, wait for our answer before anything leaves the PC.
+    /// </summary>
+    async Task GuardRequests(CoreWebView2 core)
+    {
+        var tree = JsonNode.Parse(await core.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"));
+        var main = tree!["frameTree"]!["frame"]!["id"]!.ToString();
+        core.GetDevToolsProtocolEventReceiver("Fetch.requestPaused").DevToolsProtocolEventReceived += async (_, e) =>
+        {
+            var q = JsonNode.Parse(e.ParameterObjectAsJson)!;
+            var url = q["request"]!["url"]!.ToString();
+            var refused = q["frameId"]?.ToString() == main && (_refused.Contains(url) || (_may != null && !_may(url)));
+            if (refused) { _loading = false; Refuse(url); }
+            var answer = new JsonObject { ["requestId"] = q["requestId"]!.ToString() };
+            if (refused) answer["errorReason"] = "Aborted";
+            try { await core.CallDevToolsProtocolMethodAsync(refused ? "Fetch.failRequest" : "Fetch.continueRequest", answer.ToJsonString()); }
+            catch { } // the page went away meanwhile
+        };
+        await core.CallDevToolsProtocolMethodAsync("Fetch.enable", """{"patterns":[{"resourceType":"Document"}]}""");
+    }
+
+    /// <summary>Tells the agent once about an address it may not reach.</summary>
+    void Refuse(string url)
+    {
+        if (_may == null || !_refused.Add(url)) return;
+        _notes.Add(Browser.HostOf(url) == "" ? "adresse refusée : seules les pages http et https sont ouvertes"
+            : $"la page mène à un autre site, pas encore autorisé : {(url.Length > 1000 ? url[..1000] + "…" : url)} — si c'est utile à la demande de l'utilisateur, browser_open lui demandera son accord");
     }
 
     void Note(string text) { if (_may != null) _notes.Add(text); }
@@ -194,6 +225,7 @@ public sealed class BrowserWindow : Form, IBrowserPage
         _session = sessionId;
         _may = may;
         _notes.Clear();
+        _refused.Clear();
         ShowState();
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; // a minimized page stops drawing and cannot be clicked
