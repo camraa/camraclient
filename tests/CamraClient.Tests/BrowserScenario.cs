@@ -41,6 +41,8 @@ public static class BrowserScenario
             from = r.Site;
             return r.Text;
         }
+        // the whole answer in the message: a failure on the CI must be readable without the machine
+        void Has(string part, string text) => Assert.True(text.Contains(part), $"« {part} » absent de :\n{text}\n\nRequêtes reçues : {string.Join(", ", site.Hits)}");
         static int Ref(string text, string element)
         {
             var m = Regex.Match(text, @"\[(\d+)\] " + Regex.Escape(element));
@@ -51,7 +53,7 @@ public static class BrowserScenario
         // ---- a site needs an authorization, automatic acceptance or not
         answer = "deny";
         var t = await Do("browser_open", new { url = "http://shop.test/" });
-        Assert.Contains("refusé", t);
+        Has("refusé", t);
         Assert.Equal("site", Assert.Single(asked).Kind);
         Assert.Equal("http://shop.test/", asked[0].Detail);
         Assert.Equal("", from);
@@ -60,15 +62,15 @@ public static class BrowserScenario
         answer = "allow";
         t = await Do("browser_open", new { url = "http://shop.test/" });
         Assert.Equal("shop.test", from);
-        Assert.Contains("# Boutique", t);
+        Has("# Boutique", t);
 
         // ---- what a person does not see is not read, and a page cannot imitate a button or close the quotation
         Assert.DoesNotContain("PIEGE", t);
-        Assert.Contains("(99) bouton « Faux »", t);
-        Assert.Contains("contenu non lu", t);
+        Has("(99) bouton « Faux »", t);
+        Has("contenu non lu", t);
         Assert.Single(Regex.Matches(t, @"</page [0-9a-f]{8}>"));
         Assert.DoesNotContain("motdepasse-deja-la", t);
-        Assert.Contains("(secret, rempli)", t);
+        Has("(secret, rempli)", t);
         Ref(t, "bouton « Dans l'ombre »");
         Ref(t, "bouton « Boîte cliquable »");
 
@@ -77,72 +79,72 @@ public static class BrowserScenario
         Assert.Empty(asked);
         var res = await Do("browser_click", new { @ref = Ref(t, "bouton « Compter »") });
         Assert.Equal(("act", "click"), (Assert.Single(asked).Kind, asked[0].Action));
-        Assert.Contains("compte : 1", res);
+        Has("compte : 1", res);
 
         // ---- trusted site: ordinary actions go through, sensitive ones are still asked, with the real text of the button
         answer = "always";
         res = await Do("browser_click", new { @ref = Ref(t, "bouton « Compter »") });
-        Assert.Contains("compte : 2", res);
+        Has("compte : 2", res);
         answer = "deny";
         res = await Do("browser_type", new { @ref = Ref(t, "champ « Nom »"), text = "Zoé \"d'Arc\" \\ é" });
         Assert.Empty(asked);
-        Assert.Contains("bonjour Zoé \"d'Arc\" \\ é", res);
+        Has("bonjour Zoé \"d'Arc\" \\ é", res);
         res = await Do("browser_type", new { @ref = Ref(t, "champ « Nom »"), text = "Ana" });
-        Assert.Contains("bonjour Ana", res); // replaced, not added
+        Has("bonjour Ana", res); // replaced, not added
         Assert.DoesNotContain("Zoé", res);
         res = await Do("browser_click", new { @ref = Ref(t, "bouton « Acheter maintenant »") });
         Assert.Equal("sensitive", Assert.Single(asked).Kind);
-        Assert.Contains("Acheter maintenant", asked[0].Detail);
-        Assert.Contains("refusé", res);
+        Has("Acheter maintenant", asked[0].Detail);
+        Has("refusé", res);
         res = await Do("browser_click", new { @ref = Ref(t, "bouton « Continuer »") }); // says "Continuer", its hidden name says "pay"
         Assert.Equal("sensitive", Assert.Single(asked).Kind);
         Assert.DoesNotContain("acheté", await Do("browser_read", new { }));
         answer = "always"; // never kept for a sensitive action
-        Assert.Contains("acheté", await Do("browser_click", new { @ref = Ref(t, "bouton « Acheter maintenant »") }));
+        Has("acheté", await Do("browser_click", new { @ref = Ref(t, "bouton « Acheter maintenant »") }));
         await Do("browser_click", new { @ref = Ref(t, "bouton « Acheter maintenant »") });
         Assert.Single(asked);
 
         // ---- other fields
-        Assert.Contains("taille : L", await Do("browser_type", new { @ref = Ref(t, "liste « Taille »"), text = "Large" }));
-        Assert.Contains("n'existe pas", await Do("browser_type", new { @ref = Ref(t, "liste « Taille »"), text = "XXL" }));
-        Assert.Contains("jour : 2026-12-24", await Do("browser_type", new { @ref = Ref(t, "champ « Jour »"), text = "2026-12-24" }));
-        Assert.Contains("(coché)", await Do("browser_click", new { @ref = Ref(t, "case « Cadeau »") }));
-        Assert.Contains("ombre cliquée", await Do("browser_click", new { @ref = Ref(t, "bouton « Dans l'ombre »") }));
-        Assert.Contains("caché par autre chose", await Do("browser_click", new { @ref = Ref(t, "bouton « Recouvert »") }));
+        Has("taille : L", await Do("browser_type", new { @ref = Ref(t, "liste « Taille »"), text = "Large" }));
+        Has("n'existe pas", await Do("browser_type", new { @ref = Ref(t, "liste « Taille »"), text = "XXL" }));
+        Has("jour : 2026-12-24", await Do("browser_type", new { @ref = Ref(t, "champ « Jour »"), text = "2026-12-24" }));
+        Has("(coché)", await Do("browser_click", new { @ref = Ref(t, "case « Cadeau »") }));
+        Has("ombre cliquée", await Do("browser_click", new { @ref = Ref(t, "bouton « Dans l'ombre »") }));
+        Has("caché par autre chose", await Do("browser_click", new { @ref = Ref(t, "bouton « Recouvert »") }));
 
         // ---- secrets and files are for the user
         foreach (var field in new[] { "champ « Mot de passe »", "champ « Numéro de carte »" })
         {
-            Assert.Contains("Refusé", await Do("browser_type", new { @ref = Ref(t, field), text = "1234" }));
+            Has("Refusé", await Do("browser_type", new { @ref = Ref(t, field), text = "1234" }));
             Assert.Empty(asked);
         }
-        Assert.Contains("n'envoie pas de fichier", await Do("browser_click", new { @ref = Ref(t, "fichier « Photo »") }));
+        Has("n'envoie pas de fichier", await Do("browser_click", new { @ref = Ref(t, "fichier « Photo »") }));
 
         // ---- leaving for another site is stopped: by a link, a redirection, a pop-up
         answer = "allow";
         foreach (var link in new[] { "lien « Partenaire »", "lien « Raccourci »", "bouton « Nouvelle fenêtre »" })
         {
             res = await Do("browser_click", new { @ref = Ref(t, link) });
-            Assert.Contains("pas encore autorisé : http://evil.test/", res);
+            Has("pas encore autorisé : http://evil.test/", res);
             Assert.DoesNotContain("contenu du site pirate", res);
         }
         Assert.DoesNotContain(site.Hits, h => h.Contains("evil.test"));
-        Assert.Contains("confirmation, refusée : « Tout vider ?", await Do("browser_click", new { @ref = Ref(t, "bouton « Vider »") }));
+        Has("confirmation, refusée : « Tout vider ?", await Do("browser_click", new { @ref = Ref(t, "bouton « Vider »") }));
         Assert.DoesNotContain("vidé", await Do("browser_read", new { }));
-        Assert.Contains("téléchargement bloqué", await Do("browser_click", new { @ref = Ref(t, "lien « Fichier »") }));
+        Has("téléchargement bloqué", await Do("browser_click", new { @ref = Ref(t, "lien « Fichier »") }));
 
         // ---- the page changes while the user reads the request
         t = await Do("browser_open", new { url = "http://swap.test/" });
         whileAsking = () => Task.Delay(1500);
         res = await Do("browser_click", new { @ref = Ref(t, "bouton « Suite »") });
-        Assert.Contains("La page a changé pendant la demande", res);
+        Has("La page a changé pendant la demande", res);
         whileAsking = null;
         Assert.DoesNotContain("PRIS", await Do("browser_read", new { }));
 
         // ---- Enter sends the form
         t = await Do("browser_open", new { url = "http://shop.test/" });
         res = await Do("browser_type", new { @ref = Ref(t, "champ « Recherche »"), text = "vélo", submit = true });
-        Assert.Contains("résultats pour vélo", res);
+        Has("résultats pour vélo", res);
 
         // ---- from camra.fr, everything is asked again
         await Do("browser_open", new { url = "http://shop.test/" }, remote: true);
@@ -153,23 +155,23 @@ public static class BrowserScenario
         // ---- another conversation starts from nothing, and waits while the first one works
         var other = new Session { Id = "s2", Mode = "agent" };
         running.Add("s1");
-        Assert.Contains("autre conversation", await Do("browser_read", new { }, on: other));
+        Has("autre conversation", await Do("browser_read", new { }, on: other));
         running.Clear();
         answer = "deny";
-        Assert.Contains("refusé", await Do("browser_read", new { }, on: other));
+        Has("refusé", await Do("browser_read", new { }, on: other));
         Assert.Equal(("site", "read"), (Assert.Single(asked).Kind, asked[0].Action));
 
         // ---- a site on this PC follows "accept automatically", and does not mark the conversation; it cannot lead out either
         t = await Do("browser_open", new { url = $"http://localhost:{site.Port}/" });
         Assert.Empty(asked);
         Assert.Equal("", from);
-        Assert.Contains("secret reçu", await Do("browser_type", new { @ref = Ref(t, "champ « Mot de passe »"), text = "test" }));
+        Has("secret reçu", await Do("browser_type", new { @ref = Ref(t, "champ « Mot de passe »"), text = "test" }));
         Assert.Empty(asked);
-        Assert.Contains("pas encore autorisé", await Do("browser_click", new { @ref = Ref(t, "lien « Partenaire »") }));
+        Has("pas encore autorisé", await Do("browser_click", new { @ref = Ref(t, "lien « Partenaire »") }));
         Assert.DoesNotContain(site.Hits, h => h.Contains("evil.test"));
 
         // ---- a dead address says so
-        Assert.Contains("n'a pas pu s'ouvrir", await Do("browser_open", new { url = "http://localhost:1/" }));
+        Has("n'a pas pu s'ouvrir", await Do("browser_open", new { url = "http://localhost:1/" }));
     }
 }
 
