@@ -770,6 +770,7 @@ function appendMessage(m, index, animate = true) {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
       if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
+      if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
         let args = {};
@@ -939,11 +940,11 @@ function approvalCard(d) {
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
   const always = d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
-    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
-  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
-    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
+    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
+  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),

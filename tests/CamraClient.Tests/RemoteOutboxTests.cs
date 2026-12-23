@@ -53,6 +53,17 @@ public class RemoteOutboxTests
     }
 
     [Fact]
+    public void A_turn_that_the_web_may_no_longer_see_still_ends()
+    {
+        _out.Add("turn.start", Data("a"));
+        _out.End("a");
+        _out.End("never shown");
+        Assert.Equal(["turn.start", "turn.end"], Names(_out.Take(400)));
+        _out.Sent();
+        Assert.Empty(Running());
+    }
+
+    [Fact]
     public void A_site_that_restarted_gets_the_turns_and_the_unanswered_requests_again()
     {
         _out.Add("turn.start", Data("done"));

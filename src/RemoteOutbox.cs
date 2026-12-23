@@ -43,6 +43,12 @@ public sealed class RemoteOutbox
         }
     }
 
+    /// <summary>Ends a turn that the site saw start, without saying anything else about it.</summary>
+    public void End(string sid)
+    {
+        lock (_lock) if (_turns.Contains(sid)) Add("turn.end", new JsonObject { ["sessionId"] = sid });
+    }
+
     /// <summary>The next events to send (null = none). <see cref="Sent"/> or <see cref="Retry"/> must follow.</summary>
     public JsonArray? Take(int max)
     {

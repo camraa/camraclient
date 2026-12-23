@@ -105,11 +105,21 @@ public sealed class RemoteService
     public void OnEmit(string ev, JsonNode? data)
     {
         if (_cts == null || !Forward.Contains(ev)) return;
+        if (!Forwarded(data))
+        {
+            // deleted, or moved out of the folder, during its answer: the web only learns that the turn is over
+            if (ev == "turn.end") _out.End((string?)data?["sessionId"] ?? "");
+            return;
+        }
         JsonNode? d;
         try { d = data?.DeepClone(); } catch { return; }
         if (d is JsonObject o) Trim(o);
         _out.Add(ev, d, _state == "online");
     }
+
+    /// <summary>Only the conversations that the web may open: the others stay on this PC.</summary>
+    internal static bool Forwarded(JsonNode? data) =>
+        ((string?)data?["sessionId"] ?? (string?)data?["id"]) is { } id && Store.Instance.GetSession(id) is { } s && RemoteCalls.Visible(s.Mode, s.Cwd);
 
     /// <summary>Keeps the web view light: long tool results and file contents are cut.</summary>
     public static void Trim(JsonObject o)
@@ -325,6 +335,11 @@ public sealed class RemoteService
         {
             // conversations of this PC (or synced from elsewhere) that work in another folder stay on this PC
             Ack(id, s.Id, false, "Cette conversation travaille hors du dossier de pilotage : continue-la sur le PC, ou commence une nouvelle conversation.");
+            return;
+        }
+        if (!RemoteCalls.Visible(s.Mode, s.Cwd)) // its answer would not be shown there
+        {
+            Ack(id, s.Id, false, "Active la synchronisation dans l'application (Réglages → Compte) pour continuer cette conversation sur le PC.");
             return;
         }
         _agent.Send(s, text, images, remote: true);
