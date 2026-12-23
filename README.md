@@ -201,6 +201,16 @@ npm install -g ./camra-0.1.0.tgz
 
 Elle n'est publiée nulle part pour l'instant (`"private": true` empêche un `npm publish` par erreur). La CI (`cli.yml`) joint le paquet à chaque exécution. Mode d'emploi : [`cli/README.md`](cli/README.md).
 
+## Relecture des pull requests sur GitHub
+
+Le dossier [`review/`](review/) est une action GitHub : le client l'ajoute à son dépôt avec sa clé CAMRA en secret, et Camra commente ses pull requests ([mode d'emploi](review/README.md)). JavaScript sans dépendance, l'appel au modèle est celui de l'extension (`vscode/lib/api.js`). Tests : `node --test review/test/review.test.js`.
+
+Les clients utilisent le tag `review-v1` : **rien n'est en ligne tant qu'il n'existe pas**. Le créer, ou le déplacer après une correction (il ne déclenche pas de release de l'app) :
+
+```
+git tag -f review-v1 origin/main && git push -f origin review-v1
+```
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -269,4 +279,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `jetbrains/` | Extension JetBrains |
 | `chrome/` | Extension Chrome |
 | `cli/` | Commande `camra` pour le terminal |
+| `review/` | Action GitHub : relecture des pull requests |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

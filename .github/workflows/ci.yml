@@ -65,6 +65,9 @@ jobs:
           npm run test:vscode
           npm run package
 
+      - name: GitHub review action (tests)
+        run: node --test review/test/review.test.js
+
       - uses: actions/upload-artifact@v4
         with:
           name: camra-vscode-${{ github.sha }}

@@ -74,11 +74,12 @@ class Api {
 
     /**
      * Streams one answer. Returns { content, toolCalls: [{id, name, args}] }.
-     * @param {{model: string, messages: object[], tools?: object[], effort?: string}} req
+     * @param {{model: string, messages: object[], tools?: object[], effort?: string, maxTokens?: number}} req
      */
-    async chat(req, { onText = () => {}, onReasoning = () => {}, signal } = {}) {
+    async chat(req, { onText = () => {}, onReasoning = () => {}, onUsage = () => {}, signal } = {}) {
         const payload = { model: req.model, messages: req.messages, stream: true, stream_options: { include_usage: true } };
-        if (req.model === 'camra-beast') payload.max_tokens = MAX_OUTPUT;
+        if (req.maxTokens) payload.max_tokens = req.maxTokens;
+        else if (req.model === 'camra-beast') payload.max_tokens = MAX_OUTPUT;
         if (req.tools?.length) payload.tools = req.tools;
         if (req.effort) payload.reasoning_effort = req.effort;
         const res = await this.request('/chat/completions', { method: 'POST', body: JSON.stringify(payload), signal });
@@ -103,8 +104,13 @@ class Api {
             for await (const chunk of sse(res.body)) {
                 if (chunk.error) throw new ApiError(500, chunk.error.message || JSON.stringify(chunk.error));
                 read(chunk.choices?.[0]?.delta);
+                if (chunk.usage) onUsage(chunk.usage);
             }
-        } else read((await res.json()).choices?.[0]?.message);
+        } else {
+            const body = await res.json();
+            read(body.choices?.[0]?.message);
+            if (body.usage) onUsage(body.usage);
+        }
 
         const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c).filter((c) => c.name);
         toolCalls.forEach((c, i) => { c.id ||= `call_${Date.now()}_${i}`; c.args ||= '{}'; });
