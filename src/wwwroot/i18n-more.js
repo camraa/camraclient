@@ -1042,4 +1042,18 @@ I18N.add({
   "Fichier illisible.": ["Unreadable file.", "Archivo ilegible.", "Datei nicht lesbar.", "Arquivo ilegível.", "File illeggibile.", "文件无法读取。", "Файл не читается."],
   "Fichier trop gros.": ["File too big.", "Archivo demasiado grande.", "Datei zu groß.", "Arquivo grande demais.", "File troppo grande.", "文件过大。", "Файл слишком большой."],
   "Format non lisible : PDF, Word, Excel, PowerPoint ou texte.": ["Unreadable format: use PDF, Word, Excel, PowerPoint or text.", "Formato no legible: PDF, Word, Excel, PowerPoint o texto.", "Format nicht lesbar: PDF, Word, Excel, PowerPoint oder Text.", "Formato não legível: PDF, Word, Excel, PowerPoint ou texto.", "Formato non leggibile: PDF, Word, Excel, PowerPoint o testo.", "无法读取该格式：请使用 PDF、Word、Excel、PowerPoint 或文本。", "Формат не читается: PDF, Word, Excel, PowerPoint или текст."],
+  // voice conversation (voice.js, app13.js)
+  "Conversation vocale": ["Voice conversation", "Conversación por voz", "Sprachunterhaltung", "Conversa por voz", "Conversazione vocale", "语音对话", "Голосовой разговор"],
+  "Je t'écoute…": ["Listening…", "Te escucho…", "Ich höre zu…", "Estou ouvindo…", "Ti ascolto…", "正在聆听…", "Слушаю…"],
+  "Camra réfléchit…": ["Camra is thinking…", "Camra está pensando…", "Camra denkt nach…", "A Camra está pensando…", "Camra sta pensando…", "Camra 正在思考…", "Camra думает…"],
+  "Camra parle": ["Camra is speaking", "Camra está hablando", "Camra spricht", "A Camra está falando", "Camra sta parlando", "Camra 正在说话", "Camra говорит"],
+  "En pause": ["Paused", "En pausa", "Pausiert", "Em pausa", "In pausa", "已暂停", "Пауза"],
+  "Réponds à l'écran": ["Answer on the screen", "Responde en la pantalla", "Antworte auf dem Bildschirm", "Responda na tela", "Rispondi sullo schermo", "请在屏幕上回答", "Ответьте на экране"],
+  "Reprendre": ["Resume", "Reanudar", "Fortsetzen", "Retomar", "Riprendi", "继续", "Продолжить"],
+  "Quitter la conversation vocale": ["Leave the voice conversation", "Salir de la conversación por voz", "Sprachunterhaltung beenden", "Sair da conversa por voz", "Esci dalla conversazione vocale", "退出语音对话", "Выйти из голосового разговора"],
+  "Voix de Camra": ["Camra's voice", "Voz de Camra", "Stimme von Camra", "Voz da Camra", "Voce di Camra", "Camra 的声音", "Голос Camra"],
+  "Voix automatique": ["Automatic voice", "Voz automática", "Automatische Stimme", "Voz automática", "Voce automatica", "自动语音", "Голос по умолчанию"],
+  "Vitesse": ["Speed", "Velocidad", "Geschwindigkeit", "Velocidade", "Velocità", "语速", "Скорость"],
+  "Le code est affiché à l'écran.": ["The code is on the screen.", "El código está en la pantalla.", "Der Code steht auf dem Bildschirm.", "O código está na tela.", "Il codice è sullo schermo.", "代码已显示在屏幕上。", "Код показан на экране."],
+  "Conversation vocale (Ctrl+Shift+Y) : tu parles, Camra répond à voix haute": ["Voice conversation (Ctrl+Shift+Y): speak, and Camra answers out loud", "Conversación por voz (Ctrl+Shift+Y): habla y Camra responde en voz alta", "Sprachunterhaltung (Ctrl+Shift+Y): du sprichst, Camra antwortet laut", "Conversa por voz (Ctrl+Shift+Y): fale e a Camra responde em voz alta", "Conversazione vocale (Ctrl+Shift+Y): parla e Camra risponde ad alta voce", "语音对话 (Ctrl+Shift+Y): 你说话，Camra 朗读回答", "Голосовой разговор (Ctrl+Shift+Y): говорите, и Camra ответит вслух"],
 });

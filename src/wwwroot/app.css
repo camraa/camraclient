@@ -482,6 +482,25 @@ body.resizing{cursor:col-resize;user-select:none}body.resizing iframe{pointer-ev
 .icon-btn.mic.rec{color:#fff;background:var(--err);box-shadow:0 0 0 calc(3px + var(--lvl,0)*10px) rgba(248,113,113,.28);transition:box-shadow .08s}
 .icon-btn.mic.busy{color:var(--accent);animation:micpulse 1s infinite}
 @keyframes micpulse{50%{opacity:.4}}
+/* voice conversation (voice.js) */
+#btn-voice[aria-pressed="true"]{color:var(--accent-ink);background:var(--accent)}
+.vo-bar{display:flex;flex-direction:column;gap:6px;padding:4px 4px 10px;margin-bottom:6px;border-bottom:1px solid var(--line);font-size:13px}
+.vo-line,.vo-opts{display:flex;align-items:center;gap:10px;min-width:0}
+.vo-orb{flex:none;width:12px;height:12px;border-radius:50%;background:var(--dim)}
+.vo-bar[data-state="listen"] .vo-orb{background:var(--err);animation:vo-pulse 1.4s ease-in-out infinite}
+.vo-bar[data-state="think"] .vo-orb{background:var(--amber);animation:vo-pulse 1s ease-in-out infinite}
+.vo-bar[data-state="speak"] .vo-orb{background:var(--accent);animation:vo-pulse .7s ease-in-out infinite}
+@keyframes vo-pulse{50%{transform:scale(1.45);opacity:.65}}
+@media (prefers-reduced-motion:reduce){.vo-bar .vo-orb{animation:none!important}}
+.vo-state{flex:none;font-weight:600}
+.vo-text{flex:1;min-width:0;overflow:hidden;color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.vo-act,.vo-quit{flex:none;height:28px;border:0;border-radius:8px;cursor:pointer;font:600 12px inherit}
+.vo-act{padding:0 12px;background:var(--accent);color:var(--accent-ink)}
+.vo-act[hidden]{display:none}
+.vo-quit{width:28px;background:transparent;color:var(--text);font-size:18px}
+.vo-quit:hover{background:var(--surface3)}
+.vo-sel{height:26px;min-width:0;max-width:260px;padding:0 6px;border:1px solid var(--line2);border-radius:7px;background:var(--surface3);color:var(--text);font-size:12px}
+.vo-rate{flex:none}
 body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .dict-bar{display:flex;align-items:center;gap:10px;padding:2px 4px 6px;font-size:12px;color:var(--muted)}
 .dict-dot{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none;animation:micpulse 1.2s infinite}

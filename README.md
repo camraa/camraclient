@@ -52,6 +52,10 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Après la v0.17
+
+- **Conversation vocale** (bouton onde du champ de saisie, ou Ctrl+Shift+Y) : tu parles, le message part après un silence, Camra répond à voix haute, puis t'écoute de nouveau. L'écoute est celle de la dictée (Whisper sur le PC, puis Windows), la voix est une de celles installées dans Windows : rien à payer. Voix et vitesse au choix dans la barre. Le code n'est pas lu, et les autorisations de l'agent se donnent toujours à l'écran. `src/wwwroot/voice.js` est commun avec CAMRA Web, `app13.js` fait le lien avec l'app.
+
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
