@@ -260,7 +260,7 @@ renderExtensions = function () {
   }
   if (extTab === "plugins") {
     const servers = S.settings.mcpServers || [];
-    inner.append(h("h2", {}, "Plugins"), h("p", { class: "sub" }, "Des serveurs MCP prêts à connecter. « Connecter » l'ajoute et ouvre ton navigateur pour te connecter à ton compte. Chaque action de l'agent dans ces services demande ton autorisation."));
+    inner.append(h("h2", {}, "Services à connecter"), h("p", { class: "sub" }, "Des serveurs MCP prêts à connecter. « Connecter » l'ajoute et ouvre ton navigateur pour te connecter à ton compte. Chaque action de l'agent dans ces services demande ton autorisation."));
     for (const item of MCP_CATALOG) {
       const have = servers.find(item.match);
       const pre = info ? item.needs.map(n => {

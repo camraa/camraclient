@@ -139,6 +139,9 @@ public static class Work
 
     public static string DescribeMoves(JsonNode? args) => string.Join("\n", Items(args, "moves").Select(m => $"{m["from"]} → {m["to"]}"));
 
+    /// <summary>The files a call to organize_files leaves and makes, for the hooks: a hook that protects a file protects it here too.</summary>
+    public static IEnumerable<string?> Moved(JsonNode? args, bool from) => Items(args, "moves").SelectMany(m => from ? new[] { m["from"]?.ToString(), m["to"]?.ToString() } : [m["to"]?.ToString()]);
+
     /// <summary>All the moves are checked before the first one is made.</summary>
     public static string OrganizeFiles(Session s, JsonNode? args)
     {

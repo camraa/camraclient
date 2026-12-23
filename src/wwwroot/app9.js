@@ -6,7 +6,7 @@
    - Un skill peut déclarer les serveurs MCP dont il a besoin : la page Skills montre s'ils sont connectés et
      l'envoi prévient s'il en manque.
    - Import d'un SKILL.md depuis un lien GitHub (ou collé), et bibliothèques connues.
-   Priorité des noms : skill de cet appareil > skill perso du compte > skill officiel > skill intégré.
+   Priorité des noms : skill de cet appareil > skill perso du compte > skill officiel > skill d'un plugin (plugins.js) > skill intégré.
    - Skills de la boutique (camra.fr/boutique/) : ajoutés et retirés, jamais modifiés ici. Ils viennent d'une autre personne :
      l'agent demande l'accord avant chaque action dans la conversation qui en cite un (Spaces.cs).
    API : bridge « skills.call » → camra.fr/api/skills* avec la clé liée (SiteClient.Skills). */
@@ -188,7 +188,7 @@ async function librariesDialog() {
 }
 
 /* ------------------------------------------------------------------ page Extensions → Skills */
-const SCOPE_LABEL = { mine: "mon compte", official: "officiel", shop: "boutique" };
+const SCOPE_LABEL = { mine: "mon compte", official: "officiel", shop: "boutique", plugin: "plugin" };
 const openShop = query => rpc("site.open", { path: "/boutique/" + query }).catch(e => toast(e.message, "err"));
 const _renderExtensions9 = renderExtensions;
 renderExtensions = function () {
@@ -243,7 +243,7 @@ renderExtensions = function () {
       det,
       h("div", { class: "acts" },
         h("button", { class: "btn sm", onclick: () => insertSkill(sk.name) }, "Utiliser"),
-        sk.scope === "shop" ? h("button", { class: "btn sm", onclick: () => openShop("?id=" + sk.shop) }, "Voir ↗") : h("button", { class: "btn sm", onclick: edit }, sk.builtin || sk.scope === "official" ? "Personnaliser" : "Modifier"),
+        sk.scope === "shop" ? h("button", { class: "btn sm", onclick: () => openShop("?id=" + sk.shop) }, "Voir ↗") : sk.scope === "plugin" ? h("button", { class: "btn sm", onclick: () => openExtensions("plugins") }, "Voir le plugin") : h("button", { class: "btn sm", onclick: edit }, sk.builtin || sk.scope === "official" ? "Personnaliser" : "Modifier"),
         local && S.settings.hasKey ? h("button", { class: "btn sm", title: I18N.t("Le retrouver aussi dans CAMRA Web et sur tes autres PC"), onclick: upload }, "Mettre sur mon compte") : null,
         local || sk.scope === "mine" ? h("button", { class: "btn sm danger", onclick: del }, local && BUILTIN_SKILLS.some(b => b.name === sk.name) ? "Rétablir l'original" : "Supprimer") : null,
         sk.scope === "shop" ? h("button", { class: "btn sm danger", onclick: removeShop }, "Retirer") : null)));

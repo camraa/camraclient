@@ -1,0 +1,10 @@
+{
+  "name": "docs-microsoft",
+  "title": "Documentation Microsoft",
+  "version": "1.0.0",
+  "author": "Camra",
+  "description": "L'agent cherche dans la documentation officielle de Microsoft (API Win32, drivers, .NET, Azure) au lieu de répondre de mémoire. Sans compte.",
+  "mcpServers": {
+    "microsoft-learn": { "url": "https://learn.microsoft.com/api/mcp" }
+  }
+}
