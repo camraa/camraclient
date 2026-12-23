@@ -12,13 +12,16 @@ public class PrivateAndStylesTests
         public void SyncSoon() { }
     }
 
-    static bool OnDisk(string id) => Directory.GetFiles(TestSetup.DataDir, "*", SearchOption.AllDirectories)
-        .Any(f => Path.GetFileName(f).Contains(id) || File.ReadAllText(f).Contains(id));
+    // by name, as Store writes a conversation: other tests hold files of this folder open meanwhile
+    static bool OnDisk(string id) => Directory.GetFiles(TestSetup.DataDir, "*" + id + "*", SearchOption.AllDirectories).Length > 0;
 
     [Fact]
     public void A_private_conversation_is_never_written()
     {
         var store = Store.Instance;
+        var normal = store.CreateSession(TestSetup.DataDir);
+        Assert.True(OnDisk(normal.Id));
+        store.DeleteSession(normal.Id);
         var s = store.CreateSession(TestSetup.DataDir, secret: true);
         Assert.Equal(("chat", ""), (s.Mode, s.Cwd));
         s.Messages.Add(new JsonObject { ["role"] = "user", ["content"] = "secret" });
