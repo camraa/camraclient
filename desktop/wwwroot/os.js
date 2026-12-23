@@ -33,10 +33,13 @@
   }, MAC ? /^Ctrl\+\S+$/ : null);
 
   /* ---- settings that need the Windows notification area, its global shortcuts or its speech recognition */
-  const HIDE = new Set(["Fermer dans la zone de notification", "Raccourci global", "Reconnaissance Windows (secours)"]);
+  const HIDE = new Set(["Fermer dans la zone de notification", "Raccourci global", "Reconnaissance Windows (secours)", "Contrôle du navigateur", "Navigateur de l'agent"]);
   const _row = row, _sel = sel;
   row = (title, ...rest) => HIDE.has(title) ? document.createComment("") : _row(title, ...rest);
   sel = (value, opts, fn) => _sel(value, opts.filter(o => o[0] !== "windows"), fn);
+  /* ---- the PDF export needs WebView2: Word, HTML and Markdown stay */
+  const _buildMenu = buildMenu;
+  buildMenu = (items, ...rest) => _buildMenu(items.filter(i => i?.label !== "Exporter en PDF…"), ...rest);
   aboutExtras = async function () {
     const st = await rpc("install.status").catch(() => null);
     const page = $("#set-body .set-page");

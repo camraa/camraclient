@@ -118,6 +118,7 @@ public sealed class MainForm
     public void BeginInvoke(Action a) => Task.Run(() => _win.Invoke(a));
     public void Quit() => _win.Close();
     public bool IsActive => _active;
+    public bool AppActive => _active;
     public bool Visible => true;
     public string Text { get => _title; set => _win.SetTitle(_title = value); }
     bool TopMostWanted { get; set; }

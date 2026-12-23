@@ -195,7 +195,9 @@ public sealed class AutoTestTests : IDisposable
     static List<JsonObject> Tests(Session s) => s.Messages.OfType<JsonObject>().Where(m => m["tests"] != null).ToList();
 
     /// <summary>The "tests" of the project: they pass once valeur.js holds "bon".</summary>
-    void Project() => AutoTest.Save(_dir, "if ((Get-Content valeur.js) -eq 'bon') { echo 'tout passe' } else { echo 'attendu bon'; exit 1 }", false);
+    void Project() => AutoTest.Save(_dir, OperatingSystem.IsWindows()
+        ? "if ((Get-Content valeur.js) -eq 'bon') { echo 'tout passe' } else { echo 'attendu bon'; exit 1 }"
+        : "if [ \"$(cat valeur.js)\" = bon ]; then echo 'tout passe'; else echo 'attendu bon'; exit 1; fi", false);
 
     [Fact]
     public async Task A_failure_goes_back_to_the_agent_until_the_tests_pass()
@@ -246,7 +248,9 @@ public sealed class AutoTestTests : IDisposable
     [Fact]
     public async Task The_end_of_a_long_output_is_kept()
     {
-        var r = await AutoTest.Run("1..9000 | ForEach-Object { \"ligne $_ ..............................\" }; exit 3", _dir, "", CancellationToken.None);
+        var r = await AutoTest.Run(OperatingSystem.IsWindows()
+            ? "1..9000 | ForEach-Object { \"ligne $_ ..............................\" }; exit 3"
+            : "for i in $(seq 9000); do echo \"ligne $i ..............................\"; done; exit 3", _dir, "", CancellationToken.None);
         Assert.Equal(3, r.Exit);
         Assert.Contains("ligne 9000 ", r.Text);
         Assert.EndsWith("[code de sortie 3]", r.Text);

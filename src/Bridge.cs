@@ -824,7 +824,7 @@ public sealed class Bridge : IAgentHost
     readonly SemaphoreSlim _browserGate = new(1, 1);
 
     /// <summary>The window of the agent's browser, opened when there is none.</summary>
-    internal async Task<IBrowserPage> BrowserPage()
+    public async Task<IBrowserPage> BrowserPage()
     {
         await _browserGate.WaitAsync();
         try
@@ -835,10 +835,7 @@ public sealed class Bridge : IAgentHost
         finally { _browserGate.Release(); }
     }
 
-    internal void BrowserDone(string sessionId) => _browser?.Release(sessionId);
-#else // Browser.Available is false
-    internal Task<IBrowserPage> BrowserPage() => throw new PlatformNotSupportedException();
-    internal void BrowserDone(string sessionId) { }
+    public void BrowserDone(string sessionId) => _browser?.Release(sessionId);
 #endif
 
     CancellationTokenSource? _linkCts;

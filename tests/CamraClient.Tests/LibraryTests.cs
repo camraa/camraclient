@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
+#if WINDOWS
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
+#endif
 
 namespace CamraClient.Tests;
 
@@ -66,6 +68,7 @@ public class LibraryTests
         Assert.Throws<Exception>(() => Compare.Keep("camra-gpt", "Quel temps ?", " ", 0, 0, ""));
     }
 
+#if WINDOWS
     // A real WebView2 (installed on Windows 11 and on the CI machines), with a window that is never shown
     [Fact]
     public void A_page_is_saved_as_pdf()
@@ -95,4 +98,5 @@ public class LibraryTests
         Assert.True(error == null, error?.ToString());
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path)[..4]));
     }
+#endif
 }

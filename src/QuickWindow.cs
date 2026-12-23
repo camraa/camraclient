@@ -63,7 +63,12 @@ public sealed class QuickWindow : Form
         _web.CoreWebView2.Settings.IsZoomControlEnabled = false;
         _web.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true; // app-region: drag in quick.css
         MainForm.Serve(_web.CoreWebView2);
-        _bridge.Attach(_web.CoreWebView2);
+        var receive = _bridge.Attach(json =>
+        {
+            if (IsDisposed) return;
+            try { BeginInvoke(() => { try { _web.CoreWebView2.PostWebMessageAsJson(json); } catch { } }); } catch { }
+        });
+        _web.CoreWebView2.WebMessageReceived += (_, e) => receive(e.WebMessageAsJson);
         _web.CoreWebView2.Navigate(MainForm.Origin + "quick.html");
     }
 

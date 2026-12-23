@@ -27,6 +27,7 @@ public class BrowserTests
             Assert.Equal("", Browser.Prompt(Agent()));
             st.BrowserControl = true;
             var names = Offered(Agent());
+            if (!Browser.Available) { Assert.Empty(names); return; } // macOS, Linux
             Assert.Equal(new[] { "browser_open", "browser_read", "browser_click", "browser_type" }, names);
             Assert.All(names, n => Assert.True(Browser.Handles(n)));
             Assert.Empty(Offered(new Session { Mode = "chat" }));

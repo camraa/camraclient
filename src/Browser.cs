@@ -60,7 +60,13 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
 
     public static bool Handles(string name) => name is "browser_open" or "browser_read" or "browser_click" or "browser_type";
 
-    public static bool CanUse(Session s) => Store.Instance.Settings.BrowserControl && s.Mode == "agent" && !s.AutoApprove;
+    /// <summary>Its window is a WebView2: not on macOS nor Linux.</summary>
+#if WINDOWS
+    public const bool Available = true;
+#else
+    public const bool Available = false;
+#endif
+    public static bool CanUse(Session s) => Available && Store.Instance.Settings.BrowserControl && s.Mode == "agent" && !s.AutoApprove;
 
     /// <summary>This conversation contains what a website wrote: its next commands may be the website's idea.</summary>
     public static bool Tainted(Session s)

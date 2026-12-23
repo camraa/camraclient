@@ -26,7 +26,7 @@ approvalCard = function (d) {
     h("pre", {}, b.detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, site ? "Autoriser la lecture" : "Autoriser"),
-      b.kind === "sensitive" ? null : h("button", { class: "btn", title: I18N.t("Pour cette conversation. Payer, envoyer ou supprimer sera toujours demandé."), onclick: () => decide("always") }, site ? "Autoriser aussi les clics et la saisie" : "Toujours autoriser sur ce site"),
+      d.once || b.kind === "sensitive" ? null : h("button", { class: "btn", title: I18N.t("Pour cette conversation. Payer, envoyer ou supprimer sera toujours demandé."), onclick: () => decide("always") }, site ? "Autoriser aussi les clics et la saisie" : "Toujours autoriser sur ce site"),
       h("button", { class: "btn danger", onclick: () => decide("deny") }, "Refuser")));
   return card;
 };

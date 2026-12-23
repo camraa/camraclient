@@ -188,3 +188,66 @@ jobs:
           ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
           git fetch -q origin "refs/tags/v$ver" && [ "$(git rev-parse FETCH_HEAD^{commit})" = "$GITHUB_SHA" ] || { echo "v$ver was released from another commit: nothing to add"; exit 0; }
           gh release upload "v$ver" $(find files -type f)
+
+  jetbrains:   # plugin for the JetBrains IDEs, on Windows like most users
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: jetbrains
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests (IntelliJ 2024.3), then camra-jetbrains.zip
+        run: ./gradlew test buildPlugin --console=plain
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jetbrains-tests-${{ github.sha }}
+          path: jetbrains/build/reports/tests
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-jetbrains-${{ github.sha }}
+          path: jetbrains/build/distributions/camra-jetbrains.zip
+          retention-days: 14
+
+  jetbrains-verify:   # looks for what the plugin uses and the newer IDEs no longer have
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compatibility with the JetBrains IDEs from 2024.3 to the latest
+        working-directory: jetbrains
+        run: ./gradlew verifyPlugin --console=plain
+
+  jetbrains-release:   # adds the plugin to the release that build-test has just created from this commit
+    needs: [build-test, jetbrains]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: camra-jetbrains-${{ github.sha }}
+      - run: |
+          tag="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"
+          elif [ "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" != "$GITHUB_SHA" ]; then echo "$tag comes from another commit"; exit 0; fi
+          gh release upload "$tag" camra-jetbrains.zip --clobber

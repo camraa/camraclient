@@ -113,7 +113,7 @@ public static class Features
             var f = l.Split('\u001f');
             if (f.Length == 3) commits.Add(new JsonObject { ["hash"] = f[0], ["subject"] = f[1], ["when"] = f[2].Trim() });
         }
-        return new JsonObject { ["repo"] = true, ["branch"] = branch, ["tracking"] = tracking, ["root"] = root.Trim().Replace('/', '\\'), ["files"] = files, ["commits"] = commits };
+        return new JsonObject { ["repo"] = true, ["branch"] = branch, ["tracking"] = tracking, ["root"] = root.Trim().Replace('/', Path.DirectorySeparatorChar), ["files"] = files, ["commits"] = commits };
     }
 
     /// <param name="from">Compare with this commit instead of the last one.</param>
@@ -197,7 +197,7 @@ public static class Features
         RequireDir(cwd);
         var (c, root) = await Git(cwd, "rev-parse", "--show-toplevel");
         if (c != 0) throw new Exception("Ce dossier n'est pas un dépôt git. Initialise-le (git init + un premier commit) pour lancer des agents en parallèle.");
-        root = root.Trim().Replace('/', '\\');
+        root = root.Trim().Replace('/', Path.DirectorySeparatorChar);
         var (ch, head) = await Git(root, "rev-parse", "--verify", "HEAD");
         if (ch != 0) throw new Exception("Le dépôt n'a encore aucun commit. Fais un premier commit avant de lancer des agents en parallèle.");
         var safe = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9-]+", "-").Trim('-');

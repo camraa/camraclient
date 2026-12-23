@@ -13,6 +13,7 @@ public sealed partial class MainForm
     }
 
     public bool IsActive => Form.ActiveForm == this;
+    public bool AppActive => Form.ActiveForm != null;   // any of our windows
     public void Minimize() => WindowState = FormWindowState.Minimized;
     public void Flash() => FlashWindow.Flash(this);
     public void SetClipboard(string text) => Clipboard.SetText(text);

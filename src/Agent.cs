@@ -9,6 +9,8 @@ public interface IAgentHost
 {
     void Emit(string ev, JsonNode? data);
     void SyncSoon();
+    Task<IBrowserPage> BrowserPage() => throw new PlatformNotSupportedException();
+    void BrowserDone(string sessionId) { }
 }
 
 public sealed class Agent(IAgentHost bridge)

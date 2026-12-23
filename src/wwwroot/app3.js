@@ -965,7 +965,7 @@ function openShare(art) {
     box,
     art ? null : h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:16px" },
       h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(s), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
-      h("button", { class: "btn", onclick: () => exportAs(s.id, "pdf") }, "Exporter en PDF"),
+      window.CAMRA_OS ? null : h("button", { class: "btn", onclick: () => exportAs(s.id, "pdf") }, "Exporter en PDF"),
       h("button", { class: "btn", onclick: () => exportAs(s.id, "docx") }, "Exporter en Word"),
       h("button", { class: "btn", onclick: exportCurrent }, "Exporter en Markdown"),
       h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: toMarkdown(s) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
