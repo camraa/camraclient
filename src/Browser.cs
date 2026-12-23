@@ -69,9 +69,10 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
     public static bool CanUse(Session s) => Available && Store.Instance.Settings.BrowserControl && s.Mode == "agent" && !s.AutoApprove;
 
     /// <summary>This conversation contains what a website wrote: its next commands may be the website's idea.</summary>
-    public static bool Tainted(Session s)
+    /// <remarks>The same goes for what an online service returned (Mcp.Online): an e-mail or a page can hold a trap too. <paramref name="except"/>: a host that does not count.</remarks>
+    public static bool Tainted(Session s, string except = "")
     {
-        lock (s) return s.Messages.Any(m => m?["site"]?.ToString() is { Length: > 0 });
+        lock (s) return s.Messages.Any(m => m?["site"]?.ToString() is { Length: > 0 } h && h != except);
     }
 
     /// <summary>The address if the agent may ask for it, else why not. Only plain web pages: no file, no page of the browser itself.</summary>

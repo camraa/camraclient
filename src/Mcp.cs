@@ -331,15 +331,29 @@ public sealed class Mcp
         return arr;
     }
 
-    public async Task<string> Call(string fullName, JsonNode? args, CancellationToken ct)
+    /// <summary>A tool of an online service. Reads: the service says that it changes nothing (readOnlyHint).</summary>
+    public sealed record Service(string Host, bool Reads);
+
+    (Conn C, JsonNode Tool)? Find(string fullName)
     {
+        static string Cut(string s) => s.Length > 64 ? s[..64] : s;
         foreach (var c in _conns.Values.Where(x => x.Status == "ready"))
         {
             var prefix = $"mcp__{San(c.Cfg.Name)}__";
-            if (!fullName.StartsWith(prefix)) continue;
-            static string Cut(string s) => s.Length > 64 ? s[..64] : s;
-            var tool = c.Tools.FirstOrDefault(t => Cut(prefix + San(t?["name"]?.ToString() ?? "")) == fullName);
-            if (tool == null) continue;
+            if (fullName.StartsWith(prefix) && c.Tools.FirstOrDefault(t => Cut(prefix + San(t?["name"]?.ToString() ?? "")) == fullName) is { } tool) return (c, tool);
+        }
+        return null;
+    }
+
+    /// <summary>null: not a tool of an online service.</summary>
+    public Service? Online(string fullName) =>
+        Find(fullName) is { } f && f.C.Http != null && Uri.TryCreate(f.C.Cfg.Url, UriKind.Absolute, out var u)
+            ? new(u.Host, f.Tool["annotations"]?["readOnlyHint"] is JsonValue v && v.TryGetValue(out bool b) && b) : null;
+
+    public async Task<string> Call(string fullName, JsonNode? args, CancellationToken ct)
+    {
+        if (Find(fullName) is var (c, tool))
+        {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromMinutes(5));
             JsonObject Prm() => new() { ["name"] = tool["name"]!.ToString(), ["arguments"] = args?.DeepClone() ?? new JsonObject() };

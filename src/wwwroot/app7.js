@@ -14,13 +14,18 @@ async function refreshMcpInfo() { try { S.mcpInfo = await rpc("mcp.config"); } c
 const remoteItem = (id, name, desc, url, repo, more = {}) => ({ id, name, desc, url, repo, needs: [], match: s => s.url === url, ...more });
 const GOOGLE_HELP = "https://developers.google.com/workspace/guides/configure-mcp-servers";
 const GOOGLE = "https://www.googleapis.com/auth/";
+const SLACK_HELP = "https://docs.slack.dev/ai/slack-mcp-server/";
+const SLACK_SCOPE = "search:read.public search:read.private search:read.im search:read.mpim search:read.users channels:history groups:history im:history mpim:history users:read chat:write";
+// v1self: Google's address for apps without "form elicitation", like this one. Entries added before (v1) are still recognized
+const googleMatch = url => s => s.url === url || s.url === url.replace("/v1self", "/v1");
 const MCP_CATALOG = [
   remoteItem("notion", "Notion", "Chercher, lire et écrire dans tes pages et bases Notion.", "https://mcp.notion.com/mcp", "https://developers.notion.com/docs/mcp"),
   remoteItem("linear", "Linear", "Lire et créer des tickets, projets et commentaires.", "https://mcp.linear.app/mcp", "https://linear.app/docs/mcp"),
   remoteItem("atlassian", "Atlassian", "Jira et Confluence : tickets et pages.", "https://mcp.atlassian.com/v1/mcp/authv2", "https://support.atlassian.com/atlassian-rovo-mcp-server/"),
   remoteItem("canva", "Canva", "Chercher, créer et exporter des designs.", "https://mcp.canva.com/mcp", "https://www.canva.dev/docs/connect/canva-mcp-server-setup/"),
-  remoteItem("gmail", "Gmail", "Lire tes e-mails et préparer des brouillons.", "https://gmailmcp.googleapis.com/mcp/v1", GOOGLE_HELP, { client: true, scope: GOOGLE + "gmail.readonly " + GOOGLE + "gmail.compose" }),
-  remoteItem("google-drive", "Google Drive", "Chercher et lire tes fichiers Drive, en créer de nouveaux.", "https://drivemcp.googleapis.com/mcp/v1", GOOGLE_HELP, { client: true, scope: GOOGLE + "drive.readonly " + GOOGLE + "drive.file" }),
+  remoteItem("gmail", "Gmail", "Lire tes e-mails et préparer des brouillons.", "https://gmailmcp.googleapis.com/mcp/v1self", GOOGLE_HELP, { client: true, match: googleMatch("https://gmailmcp.googleapis.com/mcp/v1self"), scope: GOOGLE + "gmail.readonly " + GOOGLE + "gmail.compose" }),
+  remoteItem("google-drive", "Google Drive", "Chercher et lire tes fichiers Drive, en créer de nouveaux.", "https://drivemcp.googleapis.com/mcp/v1self", GOOGLE_HELP, { client: true, match: googleMatch("https://drivemcp.googleapis.com/mcp/v1self"), scope: GOOGLE + "drive.readonly " + GOOGLE + "drive.file" }),
+  remoteItem("slack", "Slack", "Chercher et lire tes messages, en envoyer avec ton accord.", "https://mcp.slack.com/mcp", SLACK_HELP, { client: true, scope: SLACK_SCOPE }),
 ];
 const genericMcpPrompt = path => [
   "Aide-moi à connecter ce serveur MCP à CAMRA : [lien du dépôt ou nom du paquet].",
@@ -69,19 +74,26 @@ function clientFields(item) {
     const id = h("input", { type: "text" }), secret = h("input", { type: "password" });
     let done = false;
     const finish = v => { if (done) return; done = true; close(); res(v); };
-    const google = item && item.repo === GOOGLE_HELP;
+    const google = item && item.repo === GOOGLE_HELP, slack = item && item.repo === SLACK_HELP;
+    const page = (url, label) => h("button", { class: "btn sm", onclick: () => rpc("open.external", { url }).catch(e => toast(e.message, "err")) }, label);
     const dlg = h("div", { class: "dialog", style: "width:min(620px,92vw)" }, h("h3", {}, "Identifiant client"),
       google ? h("ol", { class: "sub", style: "padding-left:18px;line-height:1.6" },
         h("li", {}, "Ouvre le guide de Google et crée un projet Google Cloud (gratuit)."),
-        h("li", {}, "Active les API indiquées pour ce service, puis configure l'écran de consentement avec ton adresse comme utilisateur de test."),
-        h("li", {}, "Crée un identifiant OAuth de type « Application de bureau », prévu pour un agent IA, et colle-le ici."))
+        h("li", {}, "Active les API indiquées pour ce service, puis configure l'écran de consentement et publie l'application. Sinon, ajoute ton adresse aux utilisateurs de test : Google te déconnectera tous les 7 jours."),
+        h("li", {}, "Crée un identifiant OAuth de type « Application de bureau », coche l'usage par un agent IA (« Use this client for an AI-powered agent ») et colle-le ici. Google prévient que l'application n'est pas validée : c'est la tienne."))
+        : slack ? h("ol", { class: "sub", style: "padding-left:18px;line-height:1.6" },
+          h("li", {}, "Crée une application « From scratch » dans ton espace Slack, si tu en as le droit."),
+          h("li", {}, "Dans « Agents », active « Slack Model Context Protocol (MCP) Server »."),
+          h("li", {}, "Dans « OAuth & Permissions », ajoute http://127.0.0.1 à « Redirect URLs », puis ces autorisations à « User Token Scopes » :", h("div", { style: "font-family:var(--mono);font-size:12px;user-select:text" }, SLACK_SCOPE)),
+          h("li", {}, "Copie ici le « Client ID » et le « Client Secret » de la page « Basic Information »."))
         : h("p", {}, "À remplir seulement si le service demande de créer une application chez lui (type « bureau » ou « native »). Laisse vide pour l'enregistrement automatique."),
-      google ? h("div", { class: "x-bar" }, h("button", { class: "btn sm", onclick: () => rpc("open.external", { url: GOOGLE_HELP }).catch(e => toast(e.message, "err")) }, "Ouvrir le guide Google")) : null,
+      google ? h("div", { class: "x-bar" }, page(GOOGLE_HELP, "Ouvrir le guide Google")) : null,
+      slack ? h("div", { class: "x-bar" }, page("https://api.slack.com/apps", "Ouvrir mes applications Slack")) : null,
       h("div", { class: "field" }, h("label", {}, "ID client"), id),
       h("div", { class: "field" }, h("label", {}, "Code secret (s'il y en a un)"), secret),
       h("p", { class: "muted", style: "font-size:12px" }, "Gardé chiffré sur ce PC, jamais dans mcp.json."),
       h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => finish(null) }, "Annuler"),
-        h("button", { class: "btn primary", onclick: () => { if (google && !id.value.trim()) return toast("Colle l'ID client.", "err"); finish({ clientId: id.value.trim(), clientSecret: secret.value.trim() }); } }, "Continuer")));
+        h("button", { class: "btn primary", onclick: () => { if ((google || slack) && !id.value.trim()) return toast("Colle l'ID client.", "err"); finish({ clientId: id.value.trim(), clientSecret: secret.value.trim() }); } }, "Continuer")));
     const close = modal(dlg, () => finish(null));
     setTimeout(() => id.focus(), 10);
   });

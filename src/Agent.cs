@@ -108,7 +108,7 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
-    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false)
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _approvals[s.Id + ":" + callId] = tcs;
@@ -126,6 +126,7 @@ public sealed class Agent(IAgentHost bridge)
             ["browser"] = browser,
             // tells why it is asked although "accept automatically" is on
             ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
+            ["online"] = online && Store.Instance.Settings.AutoAccept,
         });
         using (ct.Register(() => tcs.TrySetResult("deny"))) return await tcs.Task;
     }
@@ -420,13 +421,14 @@ public sealed class Agent(IAgentHost bridge)
                         var foreign = Spaces.Foreign(s);
                         // "always" for a page is for its site only
                         var site = tc.Name == "web_fetch" ? Features.Site(Tools.Describe(tc.Name, args)) : null;
+                        var service = Mcp.Instance.Online(tc.Name);
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
-                                : _alwaysAllow.ContainsKey(alwaysKey)) || tc.Name == Schedule.Tool)
+                                : _alwaysAllow.ContainsKey(alwaysKey), service) || tc.Name == Schedule.Tool)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
-                                remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest);
+                                remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false });
                             _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
                             var keep = d == "always" && !foreign;   // an answer given to somebody else's assistant only counts once
                             if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
@@ -447,6 +449,7 @@ public sealed class Agent(IAgentHost bridge)
                         else result = allowed && tc.Name == Schedule.Tool ? AddTask(s, args)
                             : allowed ? await Tools.Execute(tc.Name, args, s, cts.Token, remote ? Store.Instance.Settings.RemoteFolder ?? "" : null)
                             : "L'utilisateur a refusé cette action. Demande-lui comment continuer ou propose une alternative.";
+                        if (allowed && service != null) readSite = service.Host;
                         if (allowed && tc.Name is "write_file" or "edit_file" && !result.StartsWith("Erreur") && !result.StartsWith("Refusé"))
                             tests.Changed(args["path"]?.ToString() ?? "");
                     }
@@ -522,13 +525,14 @@ public sealed class Agent(IAgentHost bridge)
 
     /// <summary>Whether a tool waits for the user. <paramref name="always"/>: they already allowed this command, tool or site for good.</summary>
     /// <remarks>Opening a page can send a private file out in its address: it asks once per site, in Plan mode too.</remarks>
-    internal static bool MustAsk(Session s, string name, bool remote, bool always)
+    /// <remarks>Online services (<paramref name="service"/>): changing or sending something there is never "accepted automatically"; reading more of a service already read is.</remarks>
+    internal static bool MustAsk(Session s, string name, bool remote, bool always, Mcp.Service? service = null)
     {
         // a website read in the agent's browser may be behind this call: "accept automatically" is not enough any more,
         // and keeping something for the next conversations (remember) is asked too
-        var web = Browser.Tainted(s);
+        var web = Browser.Tainted(s, service is { Reads: true } r ? r.Host : "");
         var needs = name == "web_fetch" || (Tools.RequiresApproval(name) && s.Mode != "plan") || (web && name == "remember");
-        return needs && (remote || !(always || (Store.Instance.Settings.AutoAccept && !web) || s.AutoApprove)); // from camra.fr, or somebody else's assistant: every time
+        return needs && (remote || !(always || (Store.Instance.Settings.AutoAccept && !web && service is not { Reads: false }) || s.AutoApprove)); // from camra.fr, or somebody else's assistant: every time
     }
 
     /// <summary>What was received before Stop or a network error, as a message (null = no text yet). BuildMessages does not send "interrupted".</summary>
