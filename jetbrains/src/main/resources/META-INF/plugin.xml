@@ -1,0 +1,64 @@
+<idea-plugin>
+  <id>fr.camra</id>
+  <name>CAMRA</name>
+  <vendor url="https://camra.fr">CAMRA</vendor>
+  <description><![CDATA[
+    <p>The CAMRA models (<b>camra-gpt</b>, <b>camra-arion</b>, <b>camra-beast</b>) in your IDE.</p>
+    <ul>
+      <li><b>Chat</b> in a tool window, with the files or the selection you add to it.</li>
+      <li><b>Agent</b>: reads the project, edits files and runs commands. You see each change as a diff and each command before it happens, and you allow or refuse it.</li>
+      <li><b>Edit the selection</b>: say what should change, check the diff, apply.</li>
+      <li><b>Right-click</b> on code: explain, fix, write tests, add to the chat.</li>
+    </ul>
+    <p>You need a <a href="https://camra.fr">camra.fr</a> account with tokens. Messages, the files you add and what the agent reads go to api.camra.fr. The plugin sends no statistics.</p>
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <!-- The embedded browser: part of the platform until 2025.3, a plugin of its own since, that must be asked for. -->
+  <depends optional="true" config-file="camra-jcef.xml">com.intellij.modules.jcef</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <toolWindow id="CAMRA" anchor="right" secondary="true" icon="/icons/camra.svg" factoryClass="fr.camra.jetbrains.ChatToolWindow"/>
+    <notificationGroup id="CAMRA" displayType="BALLOON"/>
+    <notificationGroup id="CAMRA questions" displayType="STICKY_BALLOON"/>
+    <applicationConfigurable parentId="tools" id="fr.camra" displayName="CAMRA" instance="fr.camra.jetbrains.CamraConfigurable"/>
+    <intentionAction>
+      <className>fr.camra.jetbrains.FixIntention</className>
+      <category>CAMRA</category>
+      <skipBeforeAfter>true</skipBeforeAfter>
+    </intentionAction>
+    <intentionAction>
+      <className>fr.camra.jetbrains.EditIntention</className>
+      <category>CAMRA</category>
+      <skipBeforeAfter>true</skipBeforeAfter>
+    </intentionAction>
+  </extensions>
+
+  <!-- The texts here are only used before the action is shown: CamraAction translates them. -->
+  <actions>
+    <group id="fr.camra.Code" text="CAMRA" popup="true" icon="/icons/camra.svg">
+      <action id="fr.camra.Edit" class="fr.camra.jetbrains.EditAction" text="Edit the Selection…">
+        <keyboard-shortcut keymap="$default" first-keystroke="shift alt W"/>
+      </action>
+      <action id="fr.camra.Fix" class="fr.camra.jetbrains.FixAction" text="Fix"/>
+      <separator/>
+      <action id="fr.camra.Explain" class="fr.camra.jetbrains.ExplainAction" text="Explain"/>
+      <action id="fr.camra.Tests" class="fr.camra.jetbrains.WriteTestsAction" text="Write Tests"/>
+      <separator/>
+      <action id="fr.camra.Add" class="fr.camra.jetbrains.AddToChatAction" text="Add to the Chat">
+        <keyboard-shortcut keymap="$default" first-keystroke="shift alt Q"/>
+      </action>
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+    </group>
+    <group id="fr.camra.Menu" text="CAMRA" popup="true" icon="/icons/camra.svg">
+      <action id="fr.camra.NewChat" class="fr.camra.jetbrains.NewChatAction" text="New Conversation"/>
+      <action id="fr.camra.History" class="fr.camra.jetbrains.HistoryAction" text="Conversations"/>
+      <separator/>
+      <action id="fr.camra.SignIn" class="fr.camra.jetbrains.SignInAction" text="Sign In with camra.fr"/>
+      <action id="fr.camra.EnterKey" class="fr.camra.jetbrains.EnterKeyAction" text="Paste an API Key"/>
+      <action id="fr.camra.SignOut" class="fr.camra.jetbrains.SignOutAction" text="Sign Out"/>
+      <action id="fr.camra.Settings" class="fr.camra.jetbrains.SettingsAction" text="Settings…"/>
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </group>
+  </actions>
+</idea-plugin>

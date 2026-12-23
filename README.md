@@ -118,6 +118,19 @@ npm run package         # camra-vscode.vsix
 
 Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
 
+## Extension JetBrains
+
+Le dossier [`jetbrains/`](jetbrains/) contient la même extension pour IntelliJ IDEA, PyCharm, WebStorm, Rider, etc. (2024.3 ou plus récent), en Kotlin, avec sa propre version (`jetbrains/build.gradle.kts`). Sa page de chat et ses traductions sont celles de `vscode/`, copiées à la compilation : une modification de `vscode/media` ou de `vscode/l10n` change les deux extensions.
+
+```powershell
+cd jetbrains
+./gradlew test          # tests, avec une fausse API, dans un projet ouvert par l'IDE
+./gradlew runIde        # ouvre un IDE avec l'extension
+./gradlew buildPlugin   # build/distributions/camra-jetbrains.zip
+```
+
+Pour l'essayer : Settings, Plugins, roue dentée, *Install Plugin from Disk…*. La CI joint `camra-jetbrains.zip` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-jetbrains.zip`.
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -175,4 +188,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
 | `vscode/` | Extension VS Code |
+| `jetbrains/` | Extension JetBrains |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

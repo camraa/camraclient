@@ -7,6 +7,7 @@
 #   CamraClient-<version>.exe  (immutable: the URL the app downloads, safe behind the Cloudflare cache)
 #   CamraClient.exe            (stable link for the site)
 #   camra-vscode.vsix          (VS Code extension of the same release; skipped with a warning when there is none)
+#   camra-jetbrains.zip        (plugin for the JetBrains IDEs, same rule)
 #   version.json               (manifest, written last so clients never see a manifest without its exe)
 # and writes the same version.json at the repository root (fallback for clients that cannot reach camra.fr):
 # commit it to main afterwards.
@@ -39,16 +40,18 @@ if ($Local) {
 }
 if ((Get-Item $exe).Length -lt 5MB) { throw "Exe trop petit, publication annulée." }
 
-# VS Code extension: an older release or a local build may not have it, the app is published all the same
-$vsix = Join-Path $tmp "camra-vscode.vsix"
-Remove-Item $vsix -ErrorAction SilentlyContinue
-if ($Local) {
-  if (Test-Path vscode/camra-vscode.vsix) { Copy-Item vscode/camra-vscode.vsix $vsix -Force }
-} else {
-  try { Invoke-WebRequest ($github -replace 'CamraClient\.exe$', 'camra-vscode.vsix') -OutFile $vsix -UseBasicParsing } catch { Remove-Item $vsix -ErrorAction SilentlyContinue }
+# Extensions for the editors: an older release or a local build may not have them, the app is published all the same
+$extensions = @()
+foreach ($e in @(@{ name = "camra-vscode.vsix"; local = "vscode/camra-vscode.vsix" }, @{ name = "camra-jetbrains.zip"; local = "jetbrains/build/distributions/camra-jetbrains.zip" })) {
+  $file = Join-Path $tmp $e.name
+  Remove-Item $file -ErrorAction SilentlyContinue
+  if ($Local) {
+    if (Test-Path $e.local) { Copy-Item $e.local $file -Force }
+  } else {
+    try { Invoke-WebRequest ($github -replace 'CamraClient\.exe$', $e.name) -OutFile $file -UseBasicParsing } catch { Remove-Item $file -ErrorAction SilentlyContinue }
+  }
+  if (Test-Path $file) { $extensions += $e.name } else { Write-Warning "Pas de $($e.name) avec cette version : celui du site n'est pas changé." }
 }
-$hasVsix = Test-Path $vsix
-if (-not $hasVsix) { Write-Warning "Pas d'extension VS Code (camra-vscode.vsix) avec cette version : celle du site n'est pas changée." }
 
 $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($Notes -eq "" -and (Test-Path version.json)) {
@@ -72,7 +75,7 @@ $stage = "camra-download-staging"
 ssh $PiHost "mkdir -p ~/$stage $dest"
 if ($LASTEXITCODE -ne 0) { throw "ssh $PiHost a échoué" }
 $files = @($exe, (Join-Path $tmp "version.json"))
-if ($hasVsix) { $files += $vsix }
+foreach ($e in $extensions) { $files += Join-Path $tmp $e }
 scp $files "${PiHost}:~/$stage/"
 if ($LASTEXITCODE -ne 0) { throw "scp a échoué" }
 $remote = @(
@@ -80,12 +83,14 @@ $remote = @(
   "cd ~/$stage",
   "echo '$sha  CamraClient-$Version.exe' | sha256sum -c -",
   "install -m 664 CamraClient-$Version.exe $dest/CamraClient-$Version.exe",
-  "install -m 664 CamraClient-$Version.exe $dest/.CamraClient.exe.tmp && mv -f $dest/.CamraClient.exe.tmp $dest/CamraClient.exe",
-  $(if ($hasVsix) { "install -m 664 camra-vscode.vsix $dest/.camra-vscode.vsix.tmp && mv -f $dest/.camra-vscode.vsix.tmp $dest/camra-vscode.vsix" } else { "true" }),
+  "install -m 664 CamraClient-$Version.exe $dest/.CamraClient.exe.tmp && mv -f $dest/.CamraClient.exe.tmp $dest/CamraClient.exe"
+)
+foreach ($e in $extensions) { $remote += "install -m 664 $e $dest/.$e.tmp && mv -f $dest/.$e.tmp $dest/$e" }
+$remote = ($remote + @(
   "install -m 664 version.json $dest/.version.json.tmp && mv -f $dest/.version.json.tmp $dest/version.json",
   "rm -rf ~/$stage",
   "ls -la $dest"
-) -join " && "
+)) -join " && "
 ssh $PiHost $remote
 if ($LASTEXITCODE -ne 0) { throw "Installation sur le Pi échouée" }
 Remove-Item $tmp -Recurse -Force
