@@ -127,9 +127,9 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
  * "Sign in with camra.fr": same code flow as the desktop app (docs/SITE_INTEGRATION.md, section 1).
  * Returns { status: 'approved', api_key, user } or { status: 'denied' | 'expired' }.
  */
-async function link(siteUrl, { version, device, onCode, signal }) {
+async function link(siteUrl, { client = 'camra-vscode', version, device, onCode, signal }) {
     const site = trimUrl(siteUrl);
-    const start = await post(`${site}/api/app/link/start`, { client: 'camra-vscode', version, device_name: device }, signal);
+    const start = await post(`${site}/api/app/link/start`, { client, version, device_name: device }, signal);
     await onCode({ userCode: start.user_code, url: start.verify_url || `${site}/app/link/?code=${start.user_code}` });
     const end = Date.now() + (start.expires_in || 600) * 1000;
     while (Date.now() < end) {
