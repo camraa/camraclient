@@ -56,4 +56,16 @@ public static class Rewind
         }
         return new JsonObject { ["content"] = content, ["restored"] = restored };
     }
+
+    /// <summary>/clear: empties the conversation. Files stay as they are, and a later rewind no longer goes back past this point.</summary>
+    public static void Clear(Session s)
+    {
+        Changes.RewindAfter(s.Id, -1, false);
+        lock (s)
+        {
+            s.Messages = new JsonArray();
+            s.Summary = ""; s.SummaryUpTo = 0;
+            s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1;
+        }
+    }
 }
