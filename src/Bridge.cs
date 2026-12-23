@@ -726,9 +726,11 @@ public sealed class Bridge : IAgentHost
             case "chat.send":
             {
                 var s = Sess(p);
-                _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
+                _agent.Send(s, S(p, "text"), p["images"] as JsonArray, research: S(p, "research"));
                 return true;
             }
+
+            case "research.estimate": return Research.Estimate(S(p, "model"), long.TryParse(S(p, "chars"), out var chars) ? chars : 0);
 
             case "chat.stop": _agent.Stop(S(p, "id")); return true;
 

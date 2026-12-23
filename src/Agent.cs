@@ -144,8 +144,11 @@ public sealed class Agent(IAgentHost bridge)
         return text.Length > 48 ? text[..48].TrimEnd() + "…" : text;
     }
 
-    public void Send(Session s, string text, JsonArray? images, bool remote = false)
+    /// <param name="research">Depth of a deep research (Research.cs): the answer is a report instead of a normal turn.</param>
+    public void Send(Session s, string text, JsonArray? images, bool remote = false, string research = "")
     {
+        if (research != "" && !Research.Depths.ContainsKey(research)) throw new ArgumentException("Profondeur de recherche inconnue.");
+        if (research != "" && !Store.Instance.Settings.WebTools) throw new InvalidOperationException("La recherche web est coupée dans les réglages.");
         if (IsRunning(s.Id)) throw new InvalidOperationException("Une réponse est déjà en cours dans cette session.");
         if (remote) _remote[s.Id] = true;
         JsonNode content;
@@ -166,7 +169,7 @@ public sealed class Agent(IAgentHost bridge)
         Store.Instance.SaveSession(s);
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
         bridge.Emit("session.updated", Store.Summary(s));
-        _ = RunTurn(s);
+        _ = RunTurn(s, research);
     }
 
     public async Task RunShell(Session s, string command)
@@ -295,7 +298,7 @@ public sealed class Agent(IAgentHost bridge)
         return p;
     }
 
-    async Task RunTurn(Session s)
+    async Task RunTurn(Session s, string research = "")
     {
         var cts = new CancellationTokenSource();
         _running[s.Id] = cts;
@@ -304,6 +307,7 @@ public sealed class Agent(IAgentHost bridge)
         StringBuilder text = new(), think = new(); // the answer being received, kept if it is cut
         try
         {
+            if (research != "") { await WriteReport(s, research, text, think, cts.Token); return; }
             await StartMcp(s);
             await Task.WhenAll(AccountAi.Refresh(cts.Token), Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
@@ -509,6 +513,71 @@ public sealed class Agent(IAgentHost bridge)
             bridge.SyncSoon();
             _ = Task.Run(() => Prepare(s));
         }
+    }
+
+    /// <summary>Deep research: the report is one message, with what was searched and read ("steps", for the screens only).</summary>
+    async Task WriteReport(Session s, string depth, StringBuilder text, StringBuilder think, CancellationToken ct)
+    {
+        await Spaces.Refresh(s, ct);
+        s.Model = Store.Sold(s.Model);
+        JsonObject msg;
+        string context;
+        lock (s)
+        {
+            msg = (JsonObject)s.Messages[^1]!.DeepClone();
+            context = string.Join("\n\n", s.Messages.Take(s.Messages.Count - 1).OfType<JsonObject>()
+                .Where(m => m["error"] == null && m["role"]?.ToString() is "user" or "assistant" && Search.TextOf(m).Trim() != "").TakeLast(10)
+                .Select(m => $"[{(m["role"]!.ToString() == "user" ? "Utilisateur" : "CAMRA")}] {Search.TextOf(m)}"));
+        }
+        if (s.Summary != "") context = $"[Résumé du début] {s.Summary}\n\n{context}";
+        // the words of the user only: a file or a skill never goes to the search engine
+        var question = Search.TextOf(new JsonObject { ["content"] = msg["content"]!.DeepClone() });
+        foreach (var cut in new[] { "\n\n[Skill «", "\n\nFichier joint :" })
+            if (question.IndexOf(cut, StringComparison.Ordinal) is var at and >= 0) question = question[..at];
+        var steps = new JsonArray();
+        List<Research.Source> sources = [];
+        long prompt = 0, completion = 0;
+        void Show(StringBuilder to, string ev, string t)
+        {
+            to.Append(t);
+            bridge.Emit(ev, new JsonObject { ["sessionId"] = s.Id, ["text"] = t });
+        }
+        async Task<string> Ask(JsonArray messages, Action<string>? onText)
+        {
+            var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
+            ApiClient.CapOutput(p);
+            if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
+            var r = await ApiClient.StreamChat(p, onText ?? (_ => { }), onText == null ? _ => { } : t => Show(think, "msg.reasoning", t), ct);
+            prompt += r.PromptTokens; completion += r.CompletionTokens;
+            s.PromptTokens += r.PromptTokens; s.CompletionTokens += r.CompletionTokens;
+            return r.Content;
+        }
+        try
+        {
+            var space = Spaces.Prompt(s);
+            await Research.Run(depth, msg["content"]!, question, context, space == "" ? "" : "\n" + space + "\nTu n'as aucun outil pour ce rapport.", new(
+                Ask, q => Features.SearchResults(q, ct), url => Research.ReadPage(url, ct),
+                (tool, t) =>
+                {
+                    lock (steps) steps.Add(new JsonObject { ["tool"] = tool, ["text"] = t });
+                    bridge.Emit("research.step", new JsonObject { ["sessionId"] = s.Id, ["tool"] = tool, ["text"] = t });
+                },
+                list => sources = list, t => Show(text, "msg.delta", t)), ct);
+        }
+        catch when (text.Length > 0)
+        {
+            // cut in the middle of the report: what is kept has its links too
+            var part = Research.Finish(text.ToString(), sources);
+            text.Clear().Append(part);
+            throw;
+        }
+        if (text.ToString().Trim() == "") throw new InvalidOperationException("Le modèle n'a pas écrit de rapport. Réessaie.");
+        var am = new JsonObject { ["role"] = "assistant", ["content"] = Research.Finish(text.ToString(), sources), ["model"] = s.Model, ["ts"] = Now, ["steps"] = steps };
+        if (think.Length > 0) am["reasoning"] = think.ToString();
+        if (prompt + completion > 0) am["usage"] = new JsonObject { ["prompt"] = prompt, ["completion"] = completion };
+        AddMsg(s, am);
+        text.Clear(); think.Clear();
+        bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = am.DeepClone() });
     }
 
     string AddTask(Session s, JsonNode args)
