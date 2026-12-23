@@ -76,6 +76,7 @@ public sealed class Settings
     public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
     public bool BrowserControl { get; set; }          // the agent may drive its own browser window (Browser.cs), off by default
+    public bool PcControl { get; set; }               // the agent may use the programs of this PC (Pc.cs), off by default
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
     public bool RemoteTerminal { get; set; }          // commands typed on camra.fr/app/ may run in that folder: only switched on this PC
@@ -176,6 +177,7 @@ public sealed class Session
     public bool ParallelSplit { get; set; }            // each has its own task: keeping one never removes the others
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
+    public bool Work { get; set; }                     // Work mode (Work.cs): for people who do not write code
     public string BranchOf { get; set; } = "";          // conversation this one was branched from (Rewind.Branch, CAMRA Web)
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public JsonArray Messages { get; set; } = new();
@@ -398,5 +400,6 @@ public sealed class Store
         ["parallelId"] = s.ParallelId,
         ["parallelSplit"] = s.ParallelSplit,
         ["taskId"] = s.TaskId,
+        ["work"] = s.Work,
     };
 }

@@ -106,6 +106,7 @@ public sealed class Bridge : IAgentHost
         o.Remove("apiKeyProtected");
         var key = Store.Instance.ApiKey;
         o["hasKey"] = key != "";
+        o["pcAvailable"] = Pc.Available;
         o["keyMasked"] = key.Length > 10 ? key[..6] + "…" + key[^4..] : (key != "" ? "••••" : "");
         return o;
     }
@@ -635,6 +636,20 @@ public sealed class Bridge : IAgentHost
                 return Store.Summary(s);
             }
 
+            case "work.start": // Work mode (Work.cs): the first message is sent by the page, once the conversation is on screen
+            {
+                var folder = S(p, "cwd");
+                if (!Directory.Exists(folder)) throw new Exception("Dossier introuvable.");
+                var s = store.CreateSession(folder);
+                if (p["model"]?.ToString() is { Length: > 0 } m) s.Model = m;
+                s.Work = true;
+                s.Mode = p["plan"]?.GetValue<bool>() == true ? "plan" : "agent";
+                store.SaveSession(s);
+                var wide = p["files"]?.GetValue<bool>() == true && !_agent.AllowWorkFiles(s);
+                return new JsonObject { ["session"] = Store.Summary(s), ["tooWide"] = wide };
+            }
+            case "work.open": return Work.Open(Sess(p), S(p, "path"), p["reveal"]?.GetValue<bool>() == true);
+
             case "session.update":
             {
                 var s = Sess(p);
@@ -648,6 +663,7 @@ public sealed class Bridge : IAgentHost
                     store.SaveSettings();
                 }
                 if (p["mode"] is JsonNode mo && mo.ToString() is "agent" or "chat" or "plan") s.Mode = mo.ToString();
+                if (p["work"] is JsonNode wk) s.Work = wk.GetValue<bool>();
                 if (p["effort"] is JsonNode ef) s.Effort = ef.ToString();
                 if (p["cwd"] is JsonNode c)
                 {
@@ -836,6 +852,11 @@ public sealed class Bridge : IAgentHost
     }
 
     public void BrowserDone(string sessionId) => _browser?.Release(sessionId);
+
+    PcWindows? _pc;
+
+    public async Task<IPcScreen> PcScreen() => _pc ??= await OnUi(() => new PcWindows(_agent.Stop));
+    public void PcDone(string sessionId) => _pc?.Release(sessionId);
 #endif
 
     CancellationTokenSource? _linkCts;
