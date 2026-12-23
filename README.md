@@ -34,6 +34,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Analyse REA** (v0.10, Extensions > MCP) : moteur local de rétro-ingénierie [REA](https://github.com/morluto/rea) branché comme serveur MCP `rea`. « Installer REA » télécharge `rea-agents` 7.1.0 dans `%LOCALAPPDATA%\CamraClient\rea` (avec un Node 24 privé, vérifié par SHA-256, si celui du PC manque ou a moins de 22.23.4 / 24.22.1) et écrit l'entrée `rea` dans mcp.json avec des chemins absolus (pas de npx). Modes : Off, Auto (catalogue réduit `REA_MCP_TOOL_CATALOG_PROFILE=hot-cold`, le modèle charge les outils avec `discover_tools`) et Manuel (catégories cochées, `REA_MCP_TOOL_FAMILIES`). Le client relit la liste d'outils quand un serveur envoie `notifications/tools/list_changed`.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
+- **Retour arrière** : sous chaque réponse qui a modifié des fichiers, **« Annuler les modifications »** les remet tous comme avant, et **« Rétablir »** revient dessus tant que l'agent n'a rien modifié d'autre. L'agent en est informé. Un fichier changé entre-temps est signalé avant d'être remplacé. Les commandes lancées par l'agent ne sont pas annulées.
 - **Terminal** intégré en bas (Ctrl+\`), historique des commandes, `cd`, bouton Windows Terminal.
 - **Barre d'état** : conversations en cours / en attente, processus en arrière-plan, coût estimé de la conversation, contexte utilisé, modèle actif.
 - **Activité en arrière-plan** : les commandes qui tournent s'affichent au-dessus du champ de saisie, avec bouton Arrêter.
@@ -50,6 +51,19 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Dictée vocale hors ligne** avec Whisper (whisper.cpp) : le modèle (60 à 575 Mo) est téléchargé une fois dans `%LOCALAPPDATA%\CamraClient\whisper`, la reconnaissance Windows sert de secours.
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
+
+### Nouveautés v0.17
+
+- **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
+- **Ouvrir une page web demande l'accord** (`web_fetch`), une fois par site et par conversation : une adresse peut emporter le contenu d'un fichier. Une redirection vers un autre site est rendue à l'agent, qui doit redemander. Les sous-agents cherchent sur le web mais n'ouvrent plus de page. « Accepter automatiquement » et les tâches programmées réglées pour agir seules ne demandent toujours rien.
+- **Réponse interrompue gardée** : le texte reçu avant Arrêter ou une coupure réseau reste dans la conversation.
+- **Pilotage** : seules les conversations du dossier de pilotage (et les chats synchronisés) sont envoyées à camra.fr.
+
+### Nouveautés v0.16
+
+- **Questions à choix** (`ask_user`, modes Agent et Plan) : quand un choix te revient, l'agent pose une à quatre questions avec des options, et attend. Tu peux aussi écrire ta propre réponse, ou passer. Répondre depuis camra.fr/app/ marche pour un message envoyé de là-bas. Une tâche programmée qui agit seule ne pose pas de question.
+- **Liste de tâches** (`update_tasks`, mode Agent) : pour un travail en plusieurs étapes, l'avancement s'affiche au-dessus du champ de saisie. C'est toujours la liste du dernier appel dans la conversation (`src/Ask.cs`), sans stockage à part.
+- Une demande d'autorisation arrivée pendant que tu regardais une autre conversation réapparaît quand tu ouvres la sienne.
 
 ### Nouveautés v0.15
 
@@ -93,6 +107,20 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 
 `%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée), `sessions\*.json` (une conversation par fichier) et `changes\` (copies des fichiers avant modification par l'agent, pour pouvoir annuler).
 
+## Extension VS Code
+
+Le dossier [`vscode/`](vscode/) contient l'extension CAMRA pour VS Code (chat, agent, modification de la sélection), en JavaScript sans dépendance ni compilation. Elle a sa propre version (`vscode/package.json`), indépendante de celle de l'app. L'agent est réécrit en JavaScript : il ne partage pas de code avec `src/Agent.cs`.
+
+```powershell
+cd vscode
+npm install
+npm test                # tests rapides
+npm run test:vscode     # dans un vrai VS Code, avec une fausse API
+npm run package         # camra-vscode.vsix
+```
+
+Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -122,7 +150,7 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
-`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
 
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 
@@ -134,7 +162,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Bridge.cs` | Pont JSON-RPC entre l'interface et .NET (réglages, sessions, dialogues, chat) |
 | `src/Agent.cs` | Boucle de l'agent : appels streamés, outils, autorisations, compaction |
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
-| `src/Changes.cs` | Copies avant modification, diff et annulation des changements de l'agent |
+| `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
@@ -149,4 +177,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
+| `vscode/` | Extension VS Code |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

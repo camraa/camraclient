@@ -232,7 +232,7 @@ function renderHome() {
   $("#home-project-path").textContent = cwd || "";
   const box = $("#home-recent");
   box.innerHTML = "";
-  const recent = [...S.sessions.values()].filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   if (recent.length) {
     box.append(h("div", { class: "home-label" }, "Récentes"));
     for (const s of recent)
@@ -249,7 +249,7 @@ function renderSidebar() {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
+  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
     .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
   let group = null;
   for (const s of items) {
@@ -278,6 +278,7 @@ function sessionMenu(id, x, y) {
     { label: s.pinned ? "Désépingler" : "Épingler", run: () => updateSession(id, { pinned: !s.pinned }) },
     { label: s.archived ? "Désarchiver" : "Archiver", run: async () => { await updateSession(id, { archived: !s.archived }); if (!s.archived) closeTab(id); } },
     { label: "Ouvrir le dossier du projet", disabled: !s.cwd, run: () => rpc("open.folder", { path: s.cwd }) },
+    { label: "Mettre dans un projet…", disabled: !S.settings.hasKey, run: () => moveToSpace(id) },
     "-",
     { label: "Supprimer", danger: true, run: () => deleteSession(id) },
   ]);
@@ -336,15 +337,23 @@ function updateComposer() {
 }
 const effortLabel = e => ({ low: "Rapide", medium: "Équilibré", high: "Approfondi", default: "Par défaut" }[e] || e);
 
+// same estimate as Agent.Estimate: an image counts 1,500 tokens, whatever its size
+function msgTokens(m) {
+  if (!Array.isArray(m.content)) return JSON.stringify(m).length / 4;
+  const text = m.content.filter(p => p.type !== "image_url");
+  return JSON.stringify({ ...m, content: text }).length / 4 + (m.content.length - text.length) * 1500;
+}
+function ctxInfo() {
+  if (!S.cur) return null;
+  const n = (S.cur.messages || []).slice(S.cur.summaryUpTo || 0).reduce((t, m) => t + msgTokens(m), (S.cur.summary || "").length / 4);
+  const tok = Math.round(n), lim = S.settings.contextLimit || 200000;
+  return { tok, lim, pct: Math.min(100, Math.round(tok / lim * 100)) };
+}
 function updateCtxMeter() {
   const el = $("#ctx-meter");
   if (!el) return;
   if (!S.cur) { el.textContent = ""; return; }
-  let chars = (S.cur.summary || "").length;
-  const msgs = S.cur.messages || [];
-  for (let i = S.cur.summaryUpTo || 0; i < msgs.length; i++) chars += JSON.stringify(msgs[i]).length;
-  const tok = Math.round(chars / 4), lim = S.settings.contextLimit || 200000;
-  const pct = Math.min(100, Math.round(tok / lim * 100));
+  const { tok, lim, pct } = ctxInfo();
   el.textContent = tok > 0 ? `${fmtNum(tok)} · ${pct}%` : "";
   el.title = `Contexte estimé : ${tok} / ${lim} tokens`;
 }
@@ -522,6 +531,7 @@ async function ensureSession() {
   if (S.cur) return S.cur.id;
   const sum = await rpc("session.create", { cwd: S.draft.cwd, model: S.draft.model, mode: S.draft.mode });
   S.sessions.set(sum.id, sum);
+  await joinSpace(sum.id);   // before the first message: the agent asks for the project when its turn starts
   if (S.draft.effort !== "default") await rpc("session.update", { id: sum.id, effort: S.draft.effort });
   S.tabs.push(sum.id);
   await activate(sum.id);
@@ -720,6 +730,16 @@ function msgText(c) {
   return "";
 }
 
+/* the text of an answer; an artifact in it becomes a card that opens it in the right panel (artifacts.js) */
+function mdBody(body, text, writing) {
+  if (!CAMRA_ARTIFACTS.has(text)) { body.innerHTML = MD.render(text); return body; }
+  body.innerHTML = "";
+  for (const p of CAMRA_ARTIFACTS.parse(text)) {
+    if (p.art) body.append(CAMRA_ARTIFACTS.card(p.art, writing));
+    else body.insertAdjacentHTML("beforeend", MD.render(p.text));
+  }
+  return body;
+}
 function appendMessage(m, index, animate = true) {
   const tl = $("#timeline");
   let el;
@@ -749,8 +769,10 @@ function appendMessage(m, index, animate = true) {
     } else {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
-      if (m.content) el.append(h("div", { class: "body md", html: MD.render(m.content) }));
+      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
+      if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
+        if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
         const d = h("details", { class: "tool run" },
@@ -759,6 +781,7 @@ function appendMessage(m, index, animate = true) {
         S.toolEls.set(tc.id, d);
         el.append(d);
       }
+      if (!el.children.length) return;
       if (m.content && !(m.tool_calls || []).length) {
         el.append(h("div", { class: "meta" },
           h("span", {}, Models.pretty(m.model || "")),
@@ -784,14 +807,15 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
   if (n === "remember") return a.content || "";
   if (n === "use_skill") return "$" + (a.name || "");
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
-  if (n === "web_search") return a.query || "";
+  if (n === "web_search" || n === "search_project_files") return a.query || "";
+  if (n === "read_project_file") return a.name || "";
   if (n === "web_fetch") return a.url || "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
   return a.path || ".";
@@ -819,7 +843,7 @@ function renderLive() {
   if (!live || !S.live) return;
   S.live.raf = 0;
   const body = live.querySelector(".body");
-  body.innerHTML = MD.render(S.live.text);
+  mdBody(body, S.live.text, true);
   body.classList.toggle("caret", !!S.live.text);
   live.querySelector(".typing").classList.toggle("hidden", !!S.live.text);
   if (S.live.reasoning) {
@@ -911,22 +935,26 @@ on("tool.progress", d => {
   const el = S.toolEls && S.toolEls.get(d.callId);
   if (el && el.classList.contains("run")) el.querySelector(".ts").textContent = `${I18N.t(toolLabel(d.name))} : ${d.text || ""}`;
 });
-on("tool.approval", d => {
-  if (!S.cur || d.sessionId !== S.cur.id) { toast("Une conversation attend ton autorisation."); return; }
+function approvalCard(d) {
   const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
   const always = d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
-    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
-  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
-    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
+    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
+  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
       h("button", { class: "btn danger", onclick: () => decide("deny") }, "Refuser")));
+  return card;
+}
+on("tool.approval", d => {
+  if (!S.cur || d.sessionId !== S.cur.id) { toast("Une conversation attend ton autorisation."); return; }
+  const card = approvalCard(d);
   const live = $("#live");
   live ? $("#timeline").insertBefore(card, live) : $("#timeline").append(card);
   scrollBottom(true);
@@ -1224,6 +1252,20 @@ const MockMemory = {
   },
 };
 
+const MockSpaces = {
+  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [] }],
+  call(path, b) {
+    const sp = this.items.find(x => x.id === (b && (b.space || b.id)));
+    if (!b) return JSON.parse(JSON.stringify({ items: this.items, limits: { inline: 40000, file: 200000 } }));
+    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [] }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces/delete") this.items = this.items.filter(x => x !== sp);
+    if (path === "/api/spaces/file") sp.files.push({ id: Date.now(), name: b.name, size: b.text.length });
+    if (path === "/api/spaces/file/delete") sp.files = sp.files.filter(f => f.id !== b.id);
+    if (path === "/api/spaces/move") { for (const x of this.items) x.conversations = x.conversations.filter(c => c !== b.conversation); if (sp) sp.conversations.push(b.conversation); }
+    return { success: true };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1236,12 +1278,16 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
+      case "spaces.call": return MockSpaces.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
       case "doc.extract": return { text: "Texte de " + p.name, truncated: false };
       case "skills.call": return MockSkills.call(p.path, p.body);
       case "site.open": return true;
+      case "share.list": return { shares: Object.values(this.shares || {}).filter(x => x.source === p.id) };
+      case "share.create": { const ref = p.artifact?.id || "", id = p.id + "-" + (ref || "conversation"), url = "https://camra.fr/s/?id=" + id; this.sharedLast = p; this.shares = { ...this.shares, [id]: { id, url, ref, source: p.id, kind: ref ? "artifact" : "conversation", views: 0, created_at: new Date().toISOString() } }; return { id, url }; }
+      case "share.delete": delete this.shares[p.id]; return { success: true };
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
       case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, remote: !!c.url, signedIn: !!(this.signed || {})[c.name], status: !c.enabled ? "stopped" : c.url && !(this.signed || {})[c.name] ? "auth" : "ready", error: "", tools: c.enabled && !(c.url && !(this.signed || {})[c.name]) ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };

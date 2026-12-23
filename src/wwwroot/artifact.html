@@ -1,0 +1,61 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- Empty page that shows one artifact (assets/artifacts.js), always inside <iframe sandbox="allow-scripts allow-forms">.
+     The sandbox gives it an origin of its own: no cookies, no storage, no access to the page around it.
+     The policy below stays in force once the artifact is written here: its own code runs, but nothing leaves (no request, image, form or frame).
+     The same file is in camra-web (src/) and camraclient (src/wwwroot/): change both. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'">
+<title>CAMRA</title>
+</head>
+<body>
+<script>
+(function () {
+  // Opened on its own, or in a frame without the sandbox, this page would run the code it receives as camra.fr: it does nothing then.
+  if (window.parent === window || window.origin !== 'null') return;
+  var host = window.parent;
+
+  // Runs before the artifact's own code. Written as text because document.write() below replaces this page.
+  function boot() {
+    var host = window.parent, sent = 0;
+    function say(m) { if (sent++ < 20) host.postMessage({ camraArtifact: 'error', message: String(m).slice(0, 300) }, '*'); }
+    addEventListener('error', function (e) { if (e.message) say(e.message + (e.lineno ? ' (' + e.lineno + ')' : '')); });
+    addEventListener('unhandledrejection', function (e) { say((e.reason && e.reason.message) || e.reason); });
+    // the sandbox has no storage and reading it throws: a copy in memory keeps the many pages that use it working
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      var m = new Map();
+      var api = {
+        getItem: function (k) { k = String(k); return m.has(k) ? m.get(k) : null; },
+        setItem: function (k, v) { m.set(String(k), String(v)); },
+        removeItem: function (k) { m.delete(String(k)); },
+        clear: function () { m.clear(); },
+        key: function (i) { return Array.from(m.keys())[i] || null; }
+      };
+      Object.defineProperty(api, 'length', { get: function () { return m.size; } });
+      try { Object.defineProperty(window, name, { value: api, configurable: true }); } catch (e) { /* keep the browser's */ }
+    });
+    // a link to another page would replace the artifact with the browser's "blocked" page
+    addEventListener('click', function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (a && (a.getAttribute('href') || '').charAt(0) !== '#') e.preventDefault();
+    });
+    document.currentScript.remove();
+  }
+
+  addEventListener('message', function (e) {
+    if (e.source !== host || !e.data || typeof e.data.camraArtifact !== 'string') return;
+    var html = e.data.camraArtifact;
+    var head = /^\s*<!doctype[^>]*>/i.exec(html);
+    var start = head ? head[0] : '<!doctype html>';
+    document.open();
+    document.write(start + '<script>(' + boot + ')()<\/script>' + html.slice(head ? head[0].length : 0));
+    document.close();
+  });
+  host.postMessage({ camraArtifact: 'ready' }, '*');
+})();
+</script>
+</body>
+</html>

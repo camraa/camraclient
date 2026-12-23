@@ -250,6 +250,19 @@ public static class Features
     static readonly HttpClient Web = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true, MaxAutomaticRedirections = 5 })
     { Timeout = TimeSpan.FromSeconds(25) };
 
+    // pages: redirects are followed by hand, on the same site only (the user allowed that one)
+    static readonly HttpClient Pages = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false })
+    { Timeout = TimeSpan.FromSeconds(25) };
+
+    /// <summary>The site an address really goes to ("https://www.a.com/x" → "a.com"); "" when web_fetch would refuse the address.</summary>
+    public static string Site(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return "";
+        var host = u.IdnHost.ToLowerInvariant();
+        if (host.StartsWith("www.")) host = host[4..];
+        return u.IsDefaultPort ? host : host + ":" + u.Port;
+    }
+
     static HttpRequestMessage WebReq(string url)
     {
         var r = new HttpRequestMessage(HttpMethod.Get, url);
@@ -284,7 +297,17 @@ public static class Features
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https"))
             return "Erreur : URL invalide (http ou https uniquement).";
-        using var res = await Web.SendAsync(WebReq(u.ToString()), HttpCompletionOption.ResponseHeadersRead, ct);
+        var res = await Pages.SendAsync(WebReq(u.AbsoluteUri), HttpCompletionOption.ResponseHeadersRead, ct);
+        for (int hop = 0; hop < 5 && (int)res.StatusCode is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is { } to; hop++)
+        {
+            res.Dispose();
+            var next = new Uri(u, to);
+            if (Site(next.AbsoluteUri) != Site(u.AbsoluteUri) || (u.Scheme == "https" && next.Scheme != "https"))
+                return $"Cette page renvoie vers une autre adresse : {next.AbsoluteUri}\nPour la lire, appelle web_fetch avec cette adresse.";
+            u = next;
+            res = await Pages.SendAsync(WebReq(u.AbsoluteUri), HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+        using var _ = res;
         var type = res.Content.Headers.ContentType?.MediaType ?? "";
         if (!type.Contains("html") && !type.Contains("text") && !type.Contains("json") && !type.Contains("xml") && type != "")
             return $"{(int)res.StatusCode} — contenu non textuel ({type}), non lu.";

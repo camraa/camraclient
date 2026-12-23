@@ -988,33 +988,48 @@ function toHtml(s) {
   parts.push(`<footer>Conversation créée avec CAMRA — camra.fr</footer></body></html>`);
   return parts.join("\n");
 }
-function openShare() {
+/* Public link (camra.fr/s/?id=…) to the open conversation, or to one of its artifacts. One link each: sharing again updates it.
+   Only questions and answers leave the PC with it: no tool call, result, reasoning or image; the site also removes the files and skills. */
+function openShare(art) {
+  if (!art?.code) art = null;   // the menus and the header button call this without an artifact (or with their click event)
   if (!S.cur) return toast("Ouvre une conversation à partager.");
-  const s = S.cur;
-  const result = h("div", {});
-  const publish = h("button", { class: "btn primary" }, "Créer un lien public");
-  publish.onclick = async () => {
-    publish.disabled = true; publish.textContent = "Publication…";
-    try {
-      const r = await rpc("share.create", { id: s.id, markdown: toMarkdown(s) });
-      const inp = h("input", { type: "text", value: r.url, readonly: true });
-      result.innerHTML = "";
-      result.append(h("div", { class: "key-input", style: "margin-top:12px" }, inp,
-        h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: r.url }); toast("Lien copié ✓", "ok"); } }, "Copier"),
-        h("button", { class: "btn", onclick: () => rpc("open.external", { url: r.url }) }, "Ouvrir ↗")));
-      inp.select();
-      publish.textContent = "Lien créé ✓";
-    } catch (e) { result.innerHTML = ""; result.append(h("p", { style: "color:var(--err);margin-top:10px" }, e.message)); publish.disabled = false; publish.textContent = "Créer un lien public"; }
+  const s = S.cur, box = h("div", { style: "margin-top:12px" });
+  const messages = () => (s.messages || []).filter(m => m && (m.role === "user" || m.role === "assistant")).map(m => ({
+    role: m.role, model: m.model, error: m.error, shell: m.shell,
+    content: Array.isArray(m.content) ? m.content.map(p => p?.type === "image_url" ? { type: "image_url" } : p) : m.content }));
+  const publish = () => rpc("share.create", { id: s.id, ...(art ? { title: art.title, artifact: { id: art.id, type: art.type, code: art.code } } : { messages: messages() }) });
+  const btn = (label, cls, run) => {
+    const b = h("button", { class: cls }, label);
+    b.onclick = async () => { b.disabled = true; try { await run(); } catch (e) { toast(e.message, "err"); b.disabled = false; } };
+    return b;
   };
-  const dlg = h("div", { class: "dialog", style: "width:min(560px,94vw)" }, h("h3", {}, "Partager la conversation"),
-    h("p", {}, "Le lien public montre tes questions et les réponses (sans les fichiers, commandes ni résultats d'outils). Toute personne qui a le lien peut la lire."),
-    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, publish,
+  const copy = url => { rpc("clipboard.set", { text: url }); toast("Lien copié ✓", "ok"); };
+  const draw = async () => {
+    let l;
+    try { l = ((await rpc("share.list", { id: s.id })).shares || []).find(x => art ? x.kind === "artifact" && x.ref === art.id : x.kind === "conversation"); }
+    catch (e) { box.replaceChildren(h("p", { style: "color:var(--err)" }, e.message)); return; }
+    if (!l) return box.replaceChildren(btn("Créer un lien public", "btn primary", async () => { copy((await publish()).url); await draw(); }));
+    const inp = h("input", { type: "text", value: l.url, readonly: true, onfocus: e => e.target.select() });
+    box.replaceChildren(
+      h("div", { class: "key-input" }, inp, h("button", { class: "btn primary", onclick: () => copy(l.url) }, "Copier"), h("button", { class: "btn", onclick: () => rpc("open.external", { url: l.url }) }, "Ouvrir ↗")),
+      h("p", {}, I18N.f("Publié : {X} · vues : {X}", new Date(l.updated_at || l.created_at).toLocaleString(I18N.locale, { dateStyle: "medium", timeStyle: "short" }), l.views)),
+      h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+        btn("Mettre à jour", "btn", async () => { await publish(); toast("Le lien montre maintenant la dernière version.", "ok"); await draw(); }),
+        btn("Ne plus partager", "btn danger", async () => { await rpc("share.delete", { id: l.id }); toast("Le lien ne fonctionne plus.", "ok"); await draw(); })));
+  };
+  box.append(h("p", {}, "Chargement…"));
+  const dlg = h("div", { class: "dialog", style: "width:min(560px,94vw)" }, h("h3", {}, art ? "Partager l'artifact" : "Partager la conversation"),
+    h("p", {}, art ? "Toute personne qui a le lien peut utiliser cet artifact et voir son code, sans la conversation. C'est la version affichée qui est publiée."
+      : "Le lien public montre tes questions, les réponses et les artifacts (sans les fichiers joints, commandes ni résultats d'outils). Toute personne qui a le lien peut la lire."),
+    h("p", {}, "Vérifie qu'il n'y a ni mot de passe, ni clé API, ni donnée personnelle."),
+    box,
+    art ? null : h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:16px" },
       h("button", { class: "btn", onclick: async () => { try { const p = await rpc("session.export", { id: s.id, markdown: toHtml(s), ext: "html" }); if (p) toast("Exporté : " + p, "ok"); } catch (e) { toast(e.message, "err"); } } }, "Exporter en page web"),
       h("button", { class: "btn", onclick: exportCurrent }, "Exporter en Markdown"),
       h("button", { class: "btn", onclick: () => { rpc("clipboard.set", { text: toMarkdown(s) }); toast("Conversation copiée en Markdown ✓", "ok"); } }, "Copier en Markdown")),
-    result,
     h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Fermer")));
   const close = modal(dlg);
+  draw();
 }
 
 /* ------------------------------------------------------------------ 14. prompt templates on the home screen */
@@ -1114,7 +1129,7 @@ function prefExtras() {
   const last = cards[cards.length - 1];
   if (last) last.append(row("Modèles de demandes sur l'accueil", "Raccourcis « Expliquer du code », « Écrire un e-mail »… sous le champ de saisie", sw(!S.settings.hideTemplates, v => { saveSettings({ hideTemplates: !v }); renderTemplates(); })),
     row("Outils web pour l'agent", "Recherche web et lecture de pages en modes Agent et Plan", sw(S.settings.webTools, v => saveSettings({ webTools: v }))),
-    row("Demander avant d'aller sur le web", "Une autorisation à chaque recherche ou page lue", sw(S.settings.webApproval, v => saveSettings({ webApproval: v }))));
+    row("Demander avant d'aller sur le web", "Pour chaque recherche aussi. L'ouverture d'une page est déjà demandée, une fois par site.", sw(S.settings.webApproval, v => saveSettings({ webApproval: v }))));
 }
 
 const _appMenu = appMenu;

@@ -73,27 +73,22 @@ Ajouter aussi un bouton « Télécharger l'app de bureau » sur la page d'accuei
 ### Retour après paiement (v0.3)
 Quand l'app ouvre `/panel?tab=subscriptions` ou `/panel?tab=wallet`, elle ajoute `&from=app` et surveille le solde (`GET /v1/account` toutes les 15 s pendant 15 min, et au retour dans la fenêtre). Dès que le solde augmente, l'app affiche « Solde rechargé ✓ ». Côté site, **il suffit que le solde de `/v1/account` soit crédité dès la confirmation du paiement**. Optionnel : si `from=app`, la page de succès peut afficher « Tu peux retourner dans l'app CAMRA ».
 
-## 4. Partage de conversation (v0.3) — `POST /api/app/share`
+## 4. Liens publics : une conversation ou un artifact (camra-api, `shares.js`)
 
-Bouton « Partager » de l'app. Authentifié par la clé API du client :
+Toutes les routes utilisent `Authorization: Bearer <clé API camra>`, sauf la lecture publique.
 
-```
-POST https://camra.fr/api/app/share
-Authorization: Bearer <clé API camra du client>
-Content-Type: application/json
+| Route | Rôle |
+|---|---|
+| `POST /api/app/share` corps `{ "source": "<id de la conversation>", "model", "messages": [ { "role", "content", "model" } ] }` | Publie la conversation → `{ "id", "url": "https://camra.fr/s/?id=<id>" }`. Republier la même conversation met à jour son lien. |
+| `POST /api/app/share` corps `{ "source", "title", "artifact": { "id", "type": "html" ou "svg", "code" } }` | Publie un artifact seul (un lien par artifact). |
+| `GET /api/app/shares?source=<id>` | Liens déjà créés depuis cette conversation. |
+| `DELETE /api/app/shares/<id>` | Arrête le partage (404 ensuite). |
+| `GET /api/app/share/<id>` | Lecture publique (page `/s/`). |
 
-{ "title": "Titre de la conversation", "model": "camra-gpt", "markdown": "# Titre\n\n**Toi :** …\n\n**CAMRA GPT :** …" }
-```
-
-Réponse `200` : `{ "url": "https://camra.fr/s/<id>" }`.
-
-À faire côté site :
-- vérifier la clé (même table que l'API), lier le partage au compte ; limiter la taille (`markdown` ≤ 1 Mo) et le débit (ex. 30 partages / heure / compte) ;
-- stocker `title`, `model`, `markdown`, date ; id aléatoire non devinable (≥ 10 caractères) ;
-- page publique `GET /s/<id>` : rendu Markdown **assaini** (pas de HTML brut ni de scripts), `noindex`, titre, modèle, date, CTA « Essayer CAMRA » ;
-- dans le panel : liste « Mes partages » avec bouton Supprimer (→ 404 ensuite).
-
-Tant que la route renvoie 404/405, l'app affiche « Le partage n'est pas encore disponible » et propose l'export en page web.
+- L'app n'envoie ni appels d'outils, ni résultats, ni raisonnement, ni images. Le site retire aussi le contenu des fichiers joints et des skills : seul leur nombre est publié.
+- Limites : 1 Mo par lien, 200 liens et 50 Mo par compte, 30 partages par heure.
+- Supprimer la conversation supprime ses liens.
+- Les versions jusqu'à la 0.17 envoyaient `markdown`, qui contenait aussi les commandes, leurs résultats et le dossier du projet : le site les retire à la lecture.
 
 ## 6. Synchronisation des conversations (v0.4)
 
@@ -152,14 +147,17 @@ Tout ce document est implémenté côté site (camra-api `app-routes.js`, tests 
 Option « Piloter ce PC depuis camra.fr » (Réglages → Compte), désactivée par défaut. L'application ouvre une requête
 sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'a pas la 2FA ou moins de 50 € d'achats.
 
-- `POST /api/app/remote/poll` (clé) `{ device, name, version, folder }` → attend jusqu'à 25 s et renvoie `{ commands: [...] }` :
+- `POST /api/app/remote/poll` (clé) `{ device, name, version, folder, running, boot }` → attend jusqu'à 25 s et renvoie `{ boot, commands: [...] }`.
+  `running` = les conversations en cours ici : le site débloque les autres. `boot` = le démarrage du site que l'app connaît ; s'il a changé, le
+  site répond tout de suite et l'app renvoie les réponses en cours et les demandes d'accord en attente. Commandes :
   `{ type: "send", session, text, model? }`, `{ type: "stop", session }`, `{ type: "approve", session, call_id, decision: "allow"|"deny" }`.
   Erreurs : 403 `ERR_REMOTE_2FA`, 403 `ERR_WEB_LOCKED`.
 - `POST /api/app/remote/events` (clé) `{ device, events: [{ ev, data }] }` : les événements de l'interface
   (`turn.start`, `turn.end`, `msg.delta`, `msg.reasoning`, `msg.append`, `tool.approval`, `tool.running`, `notice`, `session.updated`),
-  envoyés par lots toutes les 400 ms, textes d'outils coupés à 4000 caractères, images retirées.
+  envoyés par lots toutes les 400 ms, renvoyés si l'envoi échoue, textes d'outils coupés à 4000 caractères, images retirées.
 - Un tour demandé depuis le web demande toujours l'autorisation pour `write_file`, `edit_file` et `run_command`, même si
   « Toujours autoriser » ou l'acceptation automatique sont actifs sur le PC. « Toujours autoriser » n'existe pas côté web.
+- Une conversation inconnue de ce PC est d'abord cherchée sur le compte (elle a pu commencer sur le web) avant d'être traitée comme nouvelle.
 - Une conversation nouvelle lancée depuis le web travaille dans `RemoteFolder` (refusée s'il n'est pas choisi).
 
 ### Appels directs (v0.14.0, `src/RemoteCalls.cs`)
@@ -183,3 +181,10 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Priorité des noms : skill de ce PC (`settings.skills`) > skill perso du compte > skill officiel > skill intégré.
 - MCP : un skill peut lister ses serveurs MCP (`mcp:` dans le front matter). La page Skills affiche ✓/✕ selon `mcpServers` activés, et l'envoi prévient s'il en manque.
 - Les skills officiels sont écrits par le staff dans camra.fr → Admin → Skills officiels.
+
+## Projets du compte (`src/Spaces.cs`, `src/wwwroot/spaces.js`, camra-api `spaces.js`)
+- Un projet = nom, consignes, fichiers (leur texte seulement) et conversations, communs à CAMRA Web et à l'app. Rien à voir avec les dossiers de travail (Réglages → Dossiers).
+- Le lien conversation → projet est gardé par le site, à part de la synchro : une conversation pas encore synchronisée peut être dans un projet, et une ancienne version de l'app ne l'efface pas.
+- À chaque tour, l'app appelle `GET /api/spaces/context?conversation=ID` → `{ space: null | { id, name, prompt, tools } }`. `prompt` s'ajoute aux instructions système. Hors ligne, la dernière réponse sert encore.
+- Jusqu'à 40 000 caractères au total, les fichiers sont dans `prompt`. Au-delà, le modèle reçoit leurs noms et deux outils, `search_project_files` et `read_project_file`, exécutés par le site (`POST /api/spaces/tool`). L'app n'accepte du site aucun autre nom d'outil.
+- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`.

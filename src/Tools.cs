@@ -29,19 +29,18 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "command_output", "stop_command" };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command" };
 
-    /// <summary>What a sub-agent may use: reading only, never something that needs an authorization.</summary>
-    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
+    /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
+    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search" };
 
-    /// <param name="remote">Turn asked from camra.fr: a page download could send files out, and nobody is asked inside a sub-agent.</param>
-    public static JsonArray SubAgentDefinitions(bool remote)
+    public static JsonArray SubAgentDefinitions()
     {
         var res = new JsonArray();
         foreach (var d in Definitions("agent"))
         {
             var n = d!["function"]!["name"]!.ToString();
-            if (SubAgent.Contains(n) && !RequiresApproval(n) && !(remote && n == "web_fetch")) res.Add(d.DeepClone());
+            if (SubAgent.Contains(n) && !RequiresApproval(n)) res.Add(d.DeepClone());
         }
         return res;
     }
@@ -118,7 +117,7 @@ public static class Tools
         Fn("command_output", "Read what a background command printed since the last reading, and whether it is still running.",
             new JsonObject { ["id"] = P("string", "Id returned by run_command"), ["wait_seconds"] = P("integer", "Wait for its end, at most this long (default 0, max 300)") }, "id"),
         Fn("stop_command", "Stop a background command.", new JsonObject { ["id"] = P("string", "Id returned by run_command") }, "id"),
-        Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
+        Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web search; it cannot open web pages) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
             new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }, "task")
     );
 
@@ -140,11 +139,11 @@ public static class Tools
         "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
-        "web_search" => Arg(args, "query"),
+        "web_search" or "search_project_files" => Arg(args, "query"),
         "web_fetch" => Arg(args, "url"),
         "run_subagent" => Arg(args, "title") is { Length: > 0 } tt ? tt : Arg(args, "task"),
         "remember" => Arg(args, "content"),
-        "use_skill" => Arg(args, "name"),
+        "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
         _ => args?.ToJsonString() ?? ""
     };
@@ -160,8 +159,9 @@ public static class Tools
             string P(string? path) => jail == null ? Resolve(cwd, path) : Confine(jail, Resolve(string.IsNullOrEmpty(cwd) ? jail : cwd, path));
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
-            if (s.Mode == "chat" && !AccountAi.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
+            if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
+            if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
             if (name == "stop_command") return await Background.Stop(Arg(args, "id"), s.Id);
@@ -173,13 +173,17 @@ public static class Tools
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
                 return "Refusé : le filtre de fichiers ne peut pas contenir de dossier ni « .. ».";
-            if (name is "write_file" or "edit_file") Changes.Record(s, P(Arg(args, "path")), name);
+            if (name is "write_file" or "edit_file")
+            {
+                var path = P(Arg(args, "path"));
+                Changes.Record(s, path, name);
+                try { return name == "write_file" ? WriteFile(path, Arg(args, "content")) : EditFile(path, Arg(args, "old_string"), Arg(args, "new_string")); }
+                finally { Changes.Done(s.Id, path); }
+            }
             return name switch
             {
                 "list_dir" => ListDir(P(Arg(args, "path"))),
                 "read_file" => ReadFile(P(Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
-                "write_file" => WriteFile(P(Arg(args, "path")), Arg(args, "content")),
-                "edit_file" => EditFile(P(Arg(args, "path")), Arg(args, "old_string"), Arg(args, "new_string")),
                 "search" => Search(P(Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob"), jail != null),
                 "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct, s.Id, "agent"),
                 _ => $"Erreur : outil inconnu « {name} »."

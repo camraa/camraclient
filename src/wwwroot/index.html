@@ -31,6 +31,7 @@
   <aside id="sidebar" class="hidden">
     <div class="side-head">
       <input id="side-filter" placeholder="Filtrer les conversations">
+      <select id="side-space" class="hidden" title="Projet"></select>
       <label class="chk"><input type="checkbox" id="side-archived"> Archivées</label>
     </div>
     <div id="side-list"></div>
@@ -56,6 +57,7 @@
     <!-- Conversation -->
     <section id="chat" class="view hidden">
       <div id="timeline-wrap"><div id="timeline"></div></div>
+      <div id="tasklist" class="hidden"></div>
       <div id="chat-composer-slot"></div>
     </section>
 
@@ -105,7 +107,8 @@
           <button data-page="models">Modèles</button>
           <button data-page="memory">Mémoire</button>
           <button data-page="extensions">Extensions</button>
-          <button data-page="projects">Projets</button>
+          <button data-page="spaces">Projets</button>
+          <button data-page="projects">Dossiers</button>
           <button data-page="tasks">Tâches programmées</button>
           <button data-page="server">Serveur</button>
           <button data-page="context">Contexte</button>
@@ -118,8 +121,9 @@
   </main>
   <aside id="rightpanel" class="hidden">
     <div class="rp-resize" id="rp-resize"></div>
-    <div class="rp-head"><div class="rp-tabs" id="rp-tabs"><button data-tab="changes" class="active">Modifications</button><button data-tab="git">Git</button><button data-tab="preview">Aperçu</button></div><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
+    <div class="rp-head"><div class="rp-tabs" id="rp-tabs"><button data-tab="changes" class="active">Modifications</button><button data-tab="git">Git</button><button data-tab="preview">Aperçu</button><button data-tab="artifact" class="hidden">Artifact</button></div><span class="spacer"></span><button class="icon-btn sm" id="rp-close" title="Fermer">✕</button></div>
     <div class="rp-body" id="rp-body"></div>
+    <div class="art" id="rp-art" hidden></div>
   </aside>
 </div>
 
@@ -175,6 +179,7 @@
 <div id="toasts"></div>
 
 <script src="md.js"></script>
+<script src="artifacts.js"></script>
 <script src="models.js"></script>
 <script src="i18n.js"></script>
 <script src="i18n-more.js"></script>
@@ -183,10 +188,14 @@
 <script src="app3.js"></script>
 <script src="app4.js"></script>
 <script src="app5.js"></script>
+<script src="undo.js"></script>
 <script src="app6.js"></script>
 <script src="app7.js"></script>
 <script src="app8.js"></script>
 <script src="app9.js"></script>
 <script src="app10.js"></script>
+<script src="app11.js"></script>
+<script src="app12.js"></script>
+<script src="spaces.js"></script>
 </body>
 </html>

@@ -28,7 +28,7 @@ public sealed class Bridge
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; });
         _sync = new SyncService(Emit, id => _agent.IsRunning(id));
-        _remote = new RemoteService(this, _agent, _scheduler);
+        _remote = new RemoteService(this, _agent, _scheduler, _sync);
         core.WebMessageReceived += (_, e) =>
         {
             JsonNode? msg;
@@ -213,7 +213,15 @@ public sealed class Bridge
             }
             case "changes.list": return Changes.List(S(p, "id"));
             case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
-            case "changes.revert": return Changes.RevertFrom(S(p, "id"), S(p, "changeId"));
+            case "changes.undoInfo": return Changes.UndoInfo(S(p, "id"), p["index"]!.GetValue<int>());
+            case "changes.revert": case "changes.undo": case "changes.redo":
+                if (_agent.IsRunning(S(p, "id"))) throw new Exception("Arrête d'abord la réponse en cours.");
+                return method switch
+                {
+                    "changes.revert" => Changes.RevertFrom(S(p, "id"), S(p, "changeId")),
+                    "changes.undo" => Changes.UndoAfter(S(p, "id"), p["index"]!.GetValue<int>()),
+                    _ => Changes.Redo(S(p, "id"), S(p, "undo"), p["force"]?.GetValue<bool>() == true),
+                };
 
             case "rea.status": return Rea.Status();
             case "rea.check": return await Rea.Check();
@@ -293,6 +301,20 @@ public sealed class Bridge
                 });
                 if (path == null) return false;
                 await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
+                return path;
+            }
+
+            case "artifact.save":
+            {
+                var file = Artifacts.FileName(S(p, "name"));
+                var ext = Path.GetExtension(file);
+                var path = await OnUi(() =>
+                {
+                    using var d = new SaveFileDialog { FileName = file, DefaultExt = ext, Filter = (ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html") };
+                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
+                });
+                if (path == null) return false;
+                await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
                 return path;
             }
 
@@ -464,6 +486,8 @@ public sealed class Bridge
                 if (p["body"] != null) AccountAi.Invalidate();
                 return r;
             }
+            case "spaces.call":
+                return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
             case "skills.builtin": // the app's own skills live in the page (translated): the agent needs them to pick one by itself
                 AccountAi.SetBuiltin((p["items"] as JsonArray ?? new JsonArray()).Deserialize<List<Skill>>(Store.Json) ?? new());
                 return true;
@@ -480,7 +504,11 @@ public sealed class Bridge
                 var s = Sess(p);
                 try
                 {
-                    var r = await SiteClient.Share(s.Title, S(p, "markdown"), s.Model, CancellationToken.None);
+                    // an artifact alone, or the messages of the conversation
+                    var body = new JsonObject { ["source"] = s.Id, ["model"] = s.Model, ["title"] = p?["artifact"] is JsonObject ? S(p, "title") : s.Title };
+                    if (p?["artifact"] is JsonObject art) body["artifact"] = art.DeepClone();
+                    else body["messages"] = p?["messages"]?.DeepClone();
+                    var r = await SiteClient.Share(body, CancellationToken.None);
                     var url = r?["url"]?.ToString() ?? throw new Exception("Réponse du site invalide.");
                     return new JsonObject { ["url"] = url };
                 }
@@ -489,6 +517,12 @@ public sealed class Bridge
                     throw new Exception("Le partage n'est pas encore disponible sur camra.fr. Utilise « Exporter en page web » en attendant.");
                 }
             }
+            case "share.list":
+                // a site without this route yet: no link to show, the button to make one stays
+                try { return await SiteClient.Shares(Sess(p).Id, CancellationToken.None); }
+                catch (ApiException ex) when (ex.Status == 404) { return new JsonObject { ["shares"] = new JsonArray() }; }
+            case "share.delete":
+                return await SiteClient.Unshare(S(p, "id"), CancellationToken.None);
             case "clipboard.set":
                 await OnUi(() => { Clipboard.SetText(S(p, "text")); return true; });
                 return true;
@@ -599,13 +633,14 @@ public sealed class Bridge
             {
                 var s = Sess(p);
                 if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
-                lock (s) { s.Messages = new JsonArray(); s.Summary = ""; s.SummaryUpTo = 0; }
+                Rewind.Clear(s);
                 store.SaveSession(s);
                 return Store.Summary(s);
             }
 
             case "session.delete":
                 _agent.Stop(S(p, "id"));
+                for (var i = 0; i < 50 && _agent.IsRunning(S(p, "id")); i++) await Task.Delay(100); // its last events come before the removal
                 store.DeleteSession(S(p, "id"));
                 _sync.MarkDeleted(S(p, "id"));
                 Background.StopSession(S(p, "id"));
@@ -652,6 +687,10 @@ public sealed class Bridge
 
             case "tool.approve":
                 _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"), S(p, "rule"));
+                return true;
+
+            case "tool.answer":
+                _agent.Answer(S(p, "id"), S(p, "callId"), p["answers"]?.DeepClone() as JsonArray);
                 return true;
 
             case "shell.run":
