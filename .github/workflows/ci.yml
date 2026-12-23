@@ -71,6 +71,27 @@ jobs:
           path: vscode/camra-vscode.vsix
           retention-days: 14
 
+      - name: Chrome extension (tests, then in a real Chromium)
+        shell: bash
+        working-directory: chrome
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npx playwright install chromium --no-shell
+          npm run test:browser
+
+      # the zip GitHub makes of it is the one the Chrome Web Store takes. Not in the releases: nothing publishes it yet.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-chrome-${{ github.sha }}
+          path: |
+            chrome/
+            !chrome/node_modules/**
+            !chrome/test/**
+            !chrome/package*.json
+            !chrome/README.md
+          retention-days: 14
+
       - name: Publish the single-file exe
         run: dotnet publish src/CamraClient.csproj -c Release -o dist
 

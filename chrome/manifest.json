@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_ext_name__",
+  "short_name": "CAMRA",
+  "description": "__MSG_ext_desc__",
+  "version": "0.1.0",
+  "default_locale": "en",
+  "minimum_chrome_version": "124",
+  "homepage_url": "https://camra.fr",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "CAMRA", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+C" } } },
+  "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage"],
+  "host_permissions": ["https://api.camra.fr/*", "https://camra.fr/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.camra.fr https://camra.fr; base-uri 'none'; form-action 'none'"
+  }
+}

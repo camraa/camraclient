@@ -118,6 +118,18 @@ npm run package         # camra-vscode.vsix
 
 Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
 
+## Extension Chrome
+
+Le dossier [`chrome/`](chrome/) contient l'extension Chrome : résumer ou expliquer la page ouverte et poser des questions dessus, dans le panneau latéral ([présentation](chrome/README.md)). Manifest V3, JavaScript sans dépendance ni compilation, version propre (`chrome/manifest.json`), même connexion « Se connecter avec camra.fr » que l'app.
+
+```
+cd chrome
+npm test                        # API, messages, traductions
+npm ci && npm run test:browser  # dans un vrai Chromium (npx playwright install chromium la première fois)
+```
+
+Pour l'essayer : `chrome://extensions`, activer le mode développeur, « Charger l'extension non empaquetée », choisir le dossier `chrome`. La CI garde le zip prêt pour le Chrome Web Store dans ses artifacts (`camra-chrome-…`) : **rien n'est publié**, ni sur camra.fr ni sur le Web Store. `chrome/lib/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
+
 ## Compiler
 
 Prérequis : SDK .NET 11.
@@ -175,4 +187,5 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
 | `vscode/` | Extension VS Code |
+| `chrome/` | Extension Chrome |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |
