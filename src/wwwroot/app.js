@@ -1289,12 +1289,27 @@ const MockMemory = {
   },
 };
 
+const MockTeam = {   // GET /api/team/shared*, see team.js
+  team: { name: "Studio Nova", people: 3 },
+  items: [{ id: "0123456789ab", title: "Plan du lancement", by: "Léa", mine: false, space: "def", can_remove: false, updated: new Date().toISOString(), model: "camra-arion",
+    messages: [{ role: "user", text: "Fais un plan de lancement sur 2 semaines.", files: 1 }, { role: "assistant", text: "**Semaine 1** : finir la page et la vidéo.\n\n**Semaine 2** : prévenir les clients, puis publier.", model: "camra-arion" }] }],
+  call(path, b) {
+    const id = path.split("/")[4], s = this.items.find(x => x.id === (b?.id || id));
+    if (!b) { if (id && !s) throw new Error("ERR_NOT_FOUND"); return JSON.parse(JSON.stringify(id ? s : { team: this.team, items: this.items })); }
+    if (id === "delete") { this.items = this.items.filter(x => x !== s); return { success: true }; }
+    const old = this.items.find(x => x.source === b.source), v = { ...b, by: "camra", mine: true, can_remove: true, space: null, updated: new Date().toISOString(), messages: b.messages.map(m => ({ role: m.role, text: msgText(m.content), model: m.model })) };
+    if (old) Object.assign(old, v); else this.items.unshift({ ...v, id: Date.now().toString(16).padStart(12, "0") });
+    return { id: (old || this.items[0]).id };
+  },
+};
 const MockSpaces = {
-  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [] }],
+  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [], mine: true, by: "camra", team: null, can_edit: true, can_stop: true, touched: false },
+    { id: "def", name: "Lancement", instructions: "Ton simple, phrases courtes.", updated: 1, files: [{ id: 2, name: "calendrier.xlsx", size: 2400 }], conversations: [], mine: false, by: "Léa", team: "read", can_edit: false, can_stop: false, touched: false }],
   call(path, b) {
     const sp = this.items.find(x => x.id === (b && (b.space || b.id)));
     if (!b) return JSON.parse(JSON.stringify({ items: this.items, limits: { inline: 40000, file: 200000 } }));
-    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [] }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [], mine: true, team: null, can_edit: true }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces/team") sp.team = b.share;
     if (path === "/api/spaces/delete") this.items = this.items.filter(x => x !== sp);
     if (path === "/api/spaces/file") sp.files.push({ id: Date.now(), name: b.name, size: b.text.length });
     if (path === "/api/spaces/file/delete") sp.files = sp.files.filter(f => f.id !== b.id);
@@ -1363,7 +1378,7 @@ const Mock = {
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
-      case "spaces.call": return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
+      case "spaces.call": if (p.path.startsWith("/api/team/")) return MockTeam.call(p.path, p.body); return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
       case "styles.call": return MockStyles.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});

@@ -34,6 +34,16 @@ public class ImportTests
     }
 
     [Fact]
+    public void A_copy_from_the_team_keeps_its_mark()
+    {
+        var id = NewId();
+        Assert.Equal("added", Result(Import.Add("team", One(id)), id));
+        var s = Store.Instance.Peek(id)!;
+        Assert.All(s.Messages, m => Assert.Equal("team", m!["via"]!.ToString()));
+        Assert.True(Spaces.Foreign(s));
+    }
+
+    [Fact]
     public void Importing_again_makes_no_copy_and_a_newer_archive_updates()
     {
         var id = NewId();

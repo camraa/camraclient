@@ -916,3 +916,20 @@ body.resizing #rp-art iframe{pointer-events:none}
 .private-draft #home-private{display:block}
 .private-draft :is(.brand,#home-banner,#home-project,#home-space,#home-assistant,#home-templates,#home-recent){display:none}
 #chat.private .chat-head button{display:none}
+
+/* partage en équipe (team.js, spaces.js) */
+#side-team{display:flex;align-items:center;gap:8px;width:100%}
+#side-team.hidden{display:none}
+#side-team span:nth-child(2){flex:1;text-align:left}
+.tm-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px 14px;margin-top:14px}
+.tm-card p{margin:0}
+.tm-who{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tm-read{width:min(760px,94vw);max-height:90vh;display:flex;flex-direction:column}
+.tm-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:4px 2px}
+.tm-msg{display:flex;flex-direction:column;gap:4px;min-width:0;user-select:text}
+.tm-user{align-self:flex-end;max-width:85%;padding:10px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line2)}
+.tm-ask{white-space:pre-wrap;overflow-wrap:anywhere}
+.tm-share{margin-top:14px}
+.tm-share h4{margin:14px 0 6px}
+.tm-who select{background:var(--surface);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:6px 10px;max-width:100%}
+.dialog .tm-list .md p{color:var(--text)}
