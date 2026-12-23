@@ -23,6 +23,8 @@ public sealed class BrowserWindow : Form, IBrowserPage
     volatile bool _loading;
     volatile string _url = "";
 
+    /// <summary>For the tests only: gives made-up names to a local site.</summary>
+    internal static string TestArguments = "";
     static string Folder => Path.Combine(Store.Instance.DataDir, "browser");
 
     BrowserWindow(Action<string> stopAgent)
@@ -71,7 +73,7 @@ public sealed class BrowserWindow : Form, IBrowserPage
         try
         {
             w.Show();
-            await w._web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Folder));
+            await w._web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Folder, new CoreWebView2EnvironmentOptions(TestArguments)));
             w.Setup(w._web.CoreWebView2);
             return w;
         }

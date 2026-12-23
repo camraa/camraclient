@@ -11,8 +11,7 @@ public class BrowserPageTests
     public async Task The_real_window_reads_acts_and_refuses()
     {
         using var site = new TrapSite();
-        // read by WebView2 when it starts its processes
-        Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $"--host-resolver-rules=\"MAP *.test 127.0.0.1:{site.Port}\"");
+        BrowserWindow.TestArguments = $"--host-resolver-rules=\"MAP *.test 127.0.0.1:{site.Port}\"";
         var ready = new TaskCompletionSource<Control>();
         var ui = new Thread(() =>
         {
@@ -38,7 +37,7 @@ public class BrowserPageTests
         finally
         {
             control.Invoke(() => { window?.Dispose(); Application.ExitThread(); });
-            Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null);
+            BrowserWindow.TestArguments = "";
         }
     }
 }
