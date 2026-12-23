@@ -55,6 +55,9 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
+- **Ouvrir une page web demande l'accord** (`web_fetch`), une fois par site et par conversation : une adresse peut emporter le contenu d'un fichier. Une redirection vers un autre site est rendue à l'agent, qui doit redemander. Les sous-agents cherchent sur le web mais n'ouvrent plus de page. « Accepter automatiquement » et les tâches programmées réglées pour agir seules ne demandent toujours rien.
+- **Réponse interrompue gardée** : le texte reçu avant Arrêter ou une coupure réseau reste dans la conversation.
+- **Pilotage** : seules les conversations du dossier de pilotage (et les chats synchronisés) sont envoyées à camra.fr.
 
 ### Nouveautés v0.16
 

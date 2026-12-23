@@ -111,7 +111,7 @@ public class ProjectMapTests : IDisposable
         }
         finally { Store.Instance.Settings.ProjectMap = true; }
         Assert.Contains(ProjectMap.Tool, Tools.Definitions("plan").ToJsonString());
-        Assert.Contains(ProjectMap.Tool, Tools.SubAgentDefinitions(true).ToJsonString());
+        Assert.Contains(ProjectMap.Tool, Tools.SubAgentDefinitions().ToJsonString());
     }
 
     [Fact]

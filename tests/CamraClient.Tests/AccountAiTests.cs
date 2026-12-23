@@ -32,11 +32,10 @@ public class AccountAiTests
     [Fact]
     public void A_sub_agent_only_reads()
     {
-        static string Names(bool remote) => string.Join(",", Tools.SubAgentDefinitions(remote).Select(d => d!["function"]!["name"]));
-        Assert.Equal("list_dir,read_file,search,project_map,web_search,web_fetch", Names(false));
-        Assert.Equal("list_dir,read_file,search,project_map,web_search", Names(true));
+        static string Names() => string.Join(",", Tools.SubAgentDefinitions().Select(d => d!["function"]!["name"]));
+        Assert.Equal("list_dir,read_file,search,project_map,web_search", Names()); // no web_fetch: nobody is asked in there
         Store.Instance.Settings.WebApproval = true;
-        Assert.Equal("list_dir,read_file,search,project_map", Names(false));
+        Assert.Equal("list_dir,read_file,search,project_map", Names());
         Store.Instance.Settings.WebApproval = false;
     }
 
