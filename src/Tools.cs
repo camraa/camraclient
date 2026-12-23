@@ -29,10 +29,10 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command" };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
-    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search" };
+    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
 
     public static JsonArray SubAgentDefinitions()
     {
@@ -64,6 +64,7 @@ public static class Tools
         if (mode == "chat") { var few = new JsonArray(); AddAccount(few); return few; }
         var all = Definitions();
         AddAccount(all);
+        if (ProjectMap.On) all.Add(ProjectMap.Definition());
         if (Store.Instance.Settings.WebTools)
         {
             all.Add(Fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets.",
@@ -139,6 +140,7 @@ public static class Tools
         "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
+        ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
         "web_search" or "search_project_files" => Arg(args, "query"),
         "web_fetch" or "browser_open" => Arg(args, "url"),
         "browser_click" => $"[{Arg(args, "ref")}]",
@@ -173,6 +175,8 @@ public static class Tools
                 return await Background.Start(Arg(args, "command"), Resolve(cwd, null), s.Id, ct);
             if (name == "read_file" && DocText.IsDoc(Arg(args, "path")) && P(Arg(args, "path")) is var doc && File.Exists(doc))
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
+            if (name == ProjectMap.Tool)
+                return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
@@ -238,7 +242,7 @@ public static class Tools
         return full;
     }
 
-    static bool IsLink(string p)
+    internal static bool IsLink(string p)
     {
         try
         {
@@ -321,7 +325,7 @@ public static class Tools
         return hits == 0 ? "Aucun résultat." : Trunc(sb.ToString());
     }
 
-    static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
+    internal static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
     {
         var stack = new Stack<string>();
         stack.Push(dir);

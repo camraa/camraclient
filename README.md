@@ -89,6 +89,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **PDF, Word, Excel, PowerPoint** : joints à un message ou lus par l'agent (`read_file`), le texte est extrait sur le PC (`src/DocText.cs`). Un PDF scanné ou protégé par mot de passe est signalé.
 - **Mémoire entre conversations** : l'agent retient et oublie des informations (`remember`, `forget`), les mêmes que dans CAMRA Web. Réglages → Mémoire pour tout voir, corriger, supprimer ou couper.
 - **Skills automatiques** : le modèle reçoit seulement le nom et la description des skills, et charge le bon avec `use_skill` sans qu'on tape `$nom`.
+- **Carte du projet** (`project_map`, `src/ProjectMap.cs`) : sur un projet d'au moins 20 fichiers de code, l'agent reçoit un court extrait des fichiers principaux et de ce qu'ils définissent, puis demande le plan d'un fichier ou l'endroit où un symbole est défini et utilisé, au lieu de lire des fichiers entiers. Faite sur le PC, en mémoire, sans envoi à part ; respecte `.gitignore`. Réglages → Préférences pour la couper.
 - **Sous-agents** (`run_subagent`) : l'agent confie des recherches à des sous-agents en lecture seule (4 en même temps au plus) et ne garde que leur résumé.
 - **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive. Gmail et Drive demandent un identifiant client Google créé par l'utilisateur.
 - **Commandes en arrière-plan** : `run_command` avec `background`, puis `command_output` et `stop_command`. Elles s'arrêtent avec l'app.
@@ -192,6 +193,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Search.cs` | Recherche dans les messages des conversations du PC |
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
+| `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |

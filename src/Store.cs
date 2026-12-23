@@ -71,6 +71,7 @@ public sealed class Settings
     public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
     public string DictationLang { get; set; } = "";         // "" = interface language
     public bool WebTools { get; set; } = true;
+    public bool ProjectMap { get; set; } = true;
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)
     public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
