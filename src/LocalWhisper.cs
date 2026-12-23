@@ -62,21 +62,12 @@ public static class LocalWhisper
             if (File.Exists(path)) return path;
             Directory.CreateDirectory(ModelsDir);
             var tmp = path + ".part";
-            using (var res = await GetModel($"{ModelBaseUrl}/{m.File}", ct))
+            for (int i = 1; ; i++)
             {
-                if (!res.IsSuccessStatusCode) throw new Exception($"Téléchargement du modèle de dictée impossible (HTTP {(int)res.StatusCode}).");
-                var total = res.Content.Headers.ContentLength ?? m.SizeMb * 1_000_000L;
-                await using var src = await res.Content.ReadAsStreamAsync(ct);
-                await using var dst = File.Create(tmp);
-                var buf = new byte[1 << 16];
-                long done = 0, lastTick = 0; int n;
-                while ((n = await src.ReadAsync(buf, ct)) > 0)
-                {
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                    done += n;
-                    if (done - lastTick > 2_000_000) { lastTick = done; progress?.Invoke(Math.Min(1, (double)done / total)); }
-                }
-                if (done < 1_000_000) throw new Exception("Le modèle de dictée téléchargé est incomplet.");
+                try { await Download(m, tmp, progress, ct); break; }
+                // the host sometimes answers 502 or 504, or cuts the download: up to three tries
+                catch (Exception ex) when (i < 3 && !ct.IsCancellationRequested && ex is (HttpRequestException or IOException)) { await Task.Delay(TimeSpan.FromSeconds(3 * i), ct); }
+                catch (HttpRequestException ex) when (ex.StatusCode != null) { throw new Exception($"Téléchargement du modèle de dictée impossible (HTTP {(int)ex.StatusCode})."); }
             }
             string hash;
             await using (var fs = File.OpenRead(tmp))
@@ -93,18 +84,25 @@ public static class LocalWhisper
         finally { Gate.Release(); }
     }
 
-    /// <summary>The host of the models sometimes answers 502, 503 or 504 for a moment: up to three tries.</summary>
-    static async Task<HttpResponseMessage> GetModel(string url, CancellationToken ct)
+    static async Task Download(Model m, string tmp, Action<double>? progress, CancellationToken ct)
     {
-        for (int i = 1; ; i++)
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{ModelBaseUrl}/{m.File}");
+        req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
+        using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if ((int)res.StatusCode >= 500) throw new HttpRequestException(null, null, res.StatusCode);
+        if (!res.IsSuccessStatusCode) throw new Exception($"Téléchargement du modèle de dictée impossible (HTTP {(int)res.StatusCode}).");
+        var total = res.Content.Headers.ContentLength ?? m.SizeMb * 1_000_000L;
+        await using var src = await res.Content.ReadAsStreamAsync(ct);
+        await using var dst = File.Create(tmp);
+        var buf = new byte[1 << 16];
+        long done = 0, lastTick = 0; int n;
+        while ((n = await src.ReadAsync(buf, ct)) > 0)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
-            var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            if ((int)res.StatusCode < 500 || i == 3) return res;
-            res.Dispose();
-            await Task.Delay(TimeSpan.FromSeconds(3 * i), ct);
+            await dst.WriteAsync(buf.AsMemory(0, n), ct);
+            done += n;
+            if (done - lastTick > 2_000_000) { lastTick = done; progress?.Invoke(Math.Min(1, (double)done / total)); }
         }
+        if (done < 1_000_000) throw new Exception("Le modèle de dictée téléchargé est incomplet.");
     }
 
     /// <summary>Extracts the embedded whisper.cpp DLLs to Root/&lt;version&gt;/runtimes/win-x64 and points Whisper.net at them.</summary>

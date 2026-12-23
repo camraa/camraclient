@@ -43,23 +43,9 @@ public class WhisperTests
         Assert.Contains("whisper/whisper.dll", names);
         Assert.Contains("whisper/ggml-cpu-whisper.dll", names);
     }
-}
-
-public class UpdaterTests
-{
-    [Fact]
-    public void Download_urls_put_camra_first_then_mirrors_without_duplicates()
-    {
-        var info = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""
-            { "url": "https://camra.fr/download/CamraClient-0.6.0.exe",
-              "mirrors": ["https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe", "https://camra.fr/download/CamraClient-0.6.0.exe", 3] }
-            """)!;
-        Assert.Equal(new[] { "https://camra.fr/download/CamraClient-0.6.0.exe", "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe" },
-            Updater.DownloadUrls(info));
-    }
 
     [Fact]
-    public async Task A_passing_server_error_does_not_stop_the_download()
+    public async Task A_cut_or_a_passing_server_error_does_not_stop_the_download()
     {
         var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         probe.Start();
@@ -75,7 +61,8 @@ public class UpdaterTests
             {
                 System.Net.HttpListenerContext c;
                 try { c = await http.GetContextAsync(); } catch { return; }
-                c.Response.StatusCode = ++calls == 1 ? 504 : 404;
+                if (++calls == 1) { c.Response.ContentLength64 = 5000; c.Response.OutputStream.Write(new byte[10]); c.Response.Abort(); continue; } // cut
+                c.Response.StatusCode = calls == 2 ? 504 : 404;
                 c.Response.Close();
             }
         });
@@ -85,8 +72,22 @@ public class UpdaterTests
         {
             var ex = await Assert.ThrowsAsync<Exception>(() => LocalWhisper.EnsureModel("turbo", null, CancellationToken.None));
             Assert.Contains("404", ex.Message);
-            Assert.Equal(2, calls);
+            Assert.Equal(3, calls);
         }
         finally { Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", old); http.Stop(); }
+    }
+}
+
+public class UpdaterTests
+{
+    [Fact]
+    public void Download_urls_put_camra_first_then_mirrors_without_duplicates()
+    {
+        var info = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""
+            { "url": "https://camra.fr/download/CamraClient-0.6.0.exe",
+              "mirrors": ["https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe", "https://camra.fr/download/CamraClient-0.6.0.exe", 3] }
+            """)!;
+        Assert.Equal(new[] { "https://camra.fr/download/CamraClient-0.6.0.exe", "https://github.com/camraa/camraclient/releases/download/v0.6.0/CamraClient.exe" },
+            Updater.DownloadUrls(info));
     }
 }
