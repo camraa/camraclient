@@ -101,12 +101,17 @@ public sealed class RemoteService
     public void OnEmit(string ev, JsonNode? data)
     {
         if (_cts == null || _state != "online" || !Forward.Contains(ev)) return;
+        if (!Forwarded(data)) return;
         JsonNode? d;
         try { d = data?.DeepClone(); } catch { return; }
         if (d is JsonObject o) Trim(o);
         _out.Enqueue(new JsonObject { ["ev"] = ev, ["data"] = d });
         if (_out.Count > 5000) _out.TryDequeue(out _);
     }
+
+    /// <summary>Only the conversations that the web may open: the others stay on this PC.</summary>
+    internal static bool Forwarded(JsonNode? data) =>
+        ((string?)data?["sessionId"] ?? (string?)data?["id"]) is { } id && Store.Instance.GetSession(id) is { } s && RemoteCalls.Visible(s.Mode, s.Cwd);
 
     /// <summary>Keeps the web view light: long tool results and file contents are cut.</summary>
     public static void Trim(JsonObject o)
