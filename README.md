@@ -94,6 +94,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Mémoire entre conversations** : l'agent retient et oublie des informations (`remember`, `forget`), les mêmes que dans CAMRA Web. Réglages → Mémoire pour tout voir, corriger, supprimer ou couper.
 - **Skills automatiques** : le modèle reçoit seulement le nom et la description des skills, et charge le bon avec `use_skill` sans qu'on tape `$nom`.
 - **Carte du projet** (`project_map`, `src/ProjectMap.cs`) : sur un projet d'au moins 20 fichiers de code, l'agent reçoit un court extrait des fichiers principaux et de ce qu'ils définissent, puis demande le plan d'un fichier ou l'endroit où un symbole est défini et utilisé, au lieu de lire des fichiers entiers. Faite sur le PC, en mémoire, sans envoi à part ; respecte `.gitignore`. Réglages → Préférences pour la couper.
+- **Recherche approfondie** (`/recherche` ou bouton +) : un rapport long avec ses sources à partir d'une question. L'app lit 10 ou 20 pages elle-même et n'appelle le modèle que 2 ou 3 fois ; le coût estimé est affiché avant de lancer. Même fonctionnement que Camra Web.
 - **Sous-agents** (`run_subagent`) : l'agent confie des recherches à des sous-agents en lecture seule (4 en même temps au plus) et ne garde que leur résumé.
 - **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive. Gmail et Drive demandent un identifiant client Google créé par l'utilisateur.
 - **Commandes en arrière-plan** : `run_command` avec `background`, puis `command_output` et `stop_command`. Elles s'arrêtent avec l'app.
@@ -260,6 +261,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
 | `src/Rewind.cs` | « Revenir ici » et branches d'une conversation |
+| `src/Research.cs` | Recherche approfondie : plan, recherches, lecture des pages, rapport (interface : `wwwroot/research.js`) |
 | `src/Search.cs` | Recherche dans les messages des conversations du PC |
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |

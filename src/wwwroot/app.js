@@ -430,6 +430,7 @@ function bindComposer(c) {
     showMenu(r.left, r.top, [
       { label: "Images et fichiers", key: "Ctrl+U", run: () => pickFiles(false) },
       { label: "Bibliothèque de prompts", run: () => openPrompts() },
+      { label: "Recherche approfondie", run: () => openResearch() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
