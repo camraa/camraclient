@@ -1,14 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Web.WebView2.Core;
 
 namespace CamraClient;
 
-/// <summary>JSON-RPC bridge between the WebView UI and the .NET backend.</summary>
+/// <summary>JSON-RPC bridge between the WebView UI and the .NET backend. The window itself is MainForm: src/Program.cs and
+/// src/Native.cs on Windows, desktop/Program.cs on macOS and Linux.</summary>
 public sealed class Bridge
 {
     readonly MainForm _form;
-    readonly CoreWebView2 _core;
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
@@ -16,23 +15,22 @@ public sealed class Bridge
     readonly RemoteService _remote;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
-    public Bridge(MainForm form, CoreWebView2 core)
+    public Bridge(MainForm form)
     {
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
-        _core = core;
         _agent = new Agent(this);
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; });
         _sync = new SyncService(Emit, id => _agent.IsRunning(id));
         _remote = new RemoteService(this, _agent, _scheduler);
-        core.WebMessageReceived += (_, e) =>
+        form.OnMessage = json =>
         {
             JsonNode? msg;
-            try { msg = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+            try { msg = JsonNode.Parse(json); } catch { return; }
             _ = Task.Run(() => Handle(msg));
         };
     }
@@ -40,8 +38,7 @@ public sealed class Bridge
     void Post(JsonNode n)
     {
         var json = n.ToJsonString();
-        if (_form.IsDisposed) return;
-        try { _form.BeginInvoke(() => { try { _core.PostWebMessageAsJson(json); } catch { } }); } catch { }
+        _form.PostJson(json);
     }
 
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
@@ -207,8 +204,7 @@ public sealed class Bridge
             {
                 var cwd = S(p, "cwd");
                 if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", $"-d \"{cwd}\"") { UseShellExecute = true }); }
-                catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = cwd, UseShellExecute = true }); }
+                Platform.OpenTerminal(cwd);
                 return true;
             }
             case "changes.list": return Changes.List(S(p, "id"));
@@ -268,10 +264,8 @@ public sealed class Bridge
                 McpConfig.Ensure();
                 var file = McpConfig.FilePath;
                 if (p["folder"]?.GetValue<bool>() == true)
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
-                else
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true }); }
-                    catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{file}\"") { UseShellExecute = true }); }
+                    Platform.RevealFile(file);
+                else Platform.EditFile(file);
                 return file;
             }
 
@@ -296,8 +290,7 @@ public sealed class Bridge
                 var path = await OnUi(() =>
                 {
                     var html = S(p, "ext") == "html";
-                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? L.T("Page web") + "|*.html" : "Markdown|*.md|" + L.T("Texte") + "|*.txt", Title = L.T("Exporter la conversation") };
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
+                    return _form.AskSave(name + (html ? ".html" : ".md"), "", html ? L.T("Page web") + "|*.html" : "Markdown|*.md|" + L.T("Texte") + "|*.txt", L.T("Exporter la conversation"));
                 });
                 if (path == null) return false;
                 await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
@@ -308,11 +301,7 @@ public sealed class Bridge
             {
                 var file = Artifacts.FileName(S(p, "name"));
                 var ext = Path.GetExtension(file);
-                var path = await OnUi(() =>
-                {
-                    using var d = new SaveFileDialog { FileName = file, DefaultExt = ext, Filter = (ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html") };
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
-                });
+                var path = await OnUi(() => _form.AskSave(file, ext, ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html", ""));
                 if (path == null) return false;
                 await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
                 return path;
@@ -330,7 +319,7 @@ public sealed class Bridge
                 await OnUi(() => { _form.ToggleFullscreen(); return true; });
                 return true;
             case "window.minimize":
-                await OnUi(() => { _form.WindowState = FormWindowState.Minimized; return true; });
+                await OnUi(() => { _form.Minimize(); return true; });
                 return true;
             case "window.hotkey":
                 return await OnUi(() => _form.ApplyHotkey());
@@ -342,10 +331,10 @@ public sealed class Bridge
                 var title = S(p, "title"); var text = S(p, "text");
                 await OnUi(() =>
                 {
-                    if (Form.ActiveForm != _form || !_form.Visible)
+                    if (!_form.IsActive || !_form.Visible)
                     {
                         _form.Balloon(title, text);
-                        FlashWindow.Flash(_form);
+                        _form.Flash();
                     }
                     return true;
                 });
@@ -466,7 +455,9 @@ public sealed class Bridge
             case "dictation.engines":
             {
                 var arr = new JsonArray();
+#if WINDOWS
                 try { foreach (var r in System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()) arr.Add(r.Culture.Name); } catch { }
+#endif
                 return new JsonObject { ["windows"] = arr, ["local"] = LocalWhisper.Status(store.Settings.WhisperModel) };
             }
             case "dictation.warmup":
@@ -524,7 +515,7 @@ public sealed class Bridge
             case "share.delete":
                 return await SiteClient.Unshare(S(p, "id"), CancellationToken.None);
             case "clipboard.set":
-                await OnUi(() => { Clipboard.SetText(S(p, "text")); return true; });
+                await OnUi(() => { _form.SetClipboard(S(p, "text")); return true; });
                 return true;
 
             case "tasks.list": return TasksJson();
@@ -700,25 +691,13 @@ public sealed class Bridge
             }
 
             case "dialog.folder":
-                return await OnUi(() =>
-                {
-                    using var d = new FolderBrowserDialog { Description = L.T("Choisir le dossier du projet"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
-                    var init = S(p, "initial");
-                    if (Directory.Exists(init)) d.InitialDirectory = init;
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.SelectedPath : null;
-                });
+                return await OnUi(() => _form.AskFolder(L.T("Choisir le dossier du projet"), S(p, "initial")));
 
             case "dialog.files":
             {
                 var images = p["images"]?.GetValue<bool>() == true;
-                var paths = await OnUi(() =>
-                {
-                    using var d = new OpenFileDialog { Multiselect = true, Title = images ? L.T("Ajouter des images") : L.T("Ajouter des fichiers") };
-                    if (images) d.Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|" + L.T("Tous les fichiers") + "|*.*";
-                    var init = S(p, "initial");
-                    if (Directory.Exists(init)) d.InitialDirectory = init;
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileNames : null;
-                });
+                var paths = await OnUi(() => _form.AskFiles(images ? L.T("Ajouter des images") : L.T("Ajouter des fichiers"),
+                    images ? "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|" + L.T("Tous les fichiers") + "|*.*" : "", S(p, "initial")));
                 var arr = new JsonArray();
                 if (paths == null) return arr;
                 foreach (var f in paths)
@@ -758,12 +737,12 @@ public sealed class Bridge
             {
                 var path = S(p, "path");
                 if (path == "") path = store.DataDir;
-                if (Directory.Exists(path)) System.Diagnostics.Process.Start("explorer.exe", $"\"{path}\"");
+                if (Directory.Exists(path)) Platform.OpenFolder(path);
                 return true;
             }
 
             case "devtools":
-                await OnUi(() => { _core.OpenDevToolsWindow(); return true; });
+                await OnUi(() => { _form.OpenDevTools(); return true; });
                 return true;
 
             case "window.title":
@@ -771,7 +750,7 @@ public sealed class Bridge
                 return true;
 
             case "notify":
-                await OnUi(() => { if (Form.ActiveForm != _form) FlashWindow.Flash(_form); return true; });
+                await OnUi(() => { if (!_form.IsActive) _form.Flash(); return true; });
                 return true;
 
             default:
@@ -826,19 +805,5 @@ public sealed class Bridge
         var tcs = new TaskCompletionSource<T>();
         _form.BeginInvoke(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } });
         return tcs.Task;
-    }
-}
-
-static class FlashWindow
-{
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
-    public static void Flash(Form f)
-    {
-        var fi = new FLASHWINFO { hwnd = f.Handle, dwFlags = 3 | 12, uCount = 3, dwTimeout = 0 };
-        fi.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(fi);
-        FlashWindowEx(ref fi);
     }
 }

@@ -37,6 +37,7 @@ public class WhisperTests
     [Fact]
     public void Native_dlls_are_embedded()
     {
+        if (!OperatingSystem.IsWindows()) return; // next to the program on macOS and Linux (desktop/)
         var names = typeof(LocalWhisper).Assembly.GetManifestResourceNames();
         Assert.Contains("whisper/whisper.dll", names);
         Assert.Contains("whisper/ggml-cpu-whisper.dll", names);

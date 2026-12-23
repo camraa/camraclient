@@ -108,10 +108,10 @@ public static class Tools
                 ["path"] = P("string", "Directory to search (default project folder)"),
                 ["glob"] = P("string", "File name filter, e.g. *.cs"),
             }, "pattern"),
-        Fn("run_command", "Run a PowerShell command in the project folder and return its output.",
+        Fn("run_command", $"Run a {Platform.Shell} command in the project folder and return its output.",
             new JsonObject
             {
-                ["command"] = P("string", "PowerShell command"),
+                ["command"] = P("string", Platform.Shell + " command"),
                 ["timeout_seconds"] = P("integer", "Timeout (default 120, max 600)"),
                 ["background"] = P("boolean", "true = leave it running (dev server, watch, long build) and return an id at once"),
             }, "command"),
@@ -406,11 +406,11 @@ public static class Tools
         return true;
     }
 
-    /// <summary>How a PowerShell command is started. A missing folder becomes the user's one.</summary>
+    /// <summary>How a command is started: PowerShell on Windows, zsh on macOS, bash on Linux. A missing folder becomes the user's one.</summary>
     internal static ProcessStartInfo ShellInfo(string command, ref string cwd)
     {
         if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var psi = new ProcessStartInfo(Shell)
+        var psi = new ProcessStartInfo(OperatingSystem.IsWindows() ? Shell : Platform.UnixShell)
         {
             WorkingDirectory = cwd,
             RedirectStandardOutput = true,
@@ -421,6 +421,12 @@ public static class Tools
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        if (!OperatingSystem.IsWindows())
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(command);
+            return psi;
+        }
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-Command");

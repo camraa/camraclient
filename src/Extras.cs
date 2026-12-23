@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 
 namespace CamraClient;
 
@@ -150,6 +152,7 @@ public sealed class Scheduler
     }
 }
 
+#if WINDOWS // macOS and Linux: desktop/System.cs
 /// <summary>Per-user install (no admin): %LOCALAPPDATA%\Programs\CAMRA, Start menu shortcut, uninstall entry, autostart.</summary>
 public static class Installer
 {
@@ -279,3 +282,4 @@ public static class SingleInstance
         new Thread(() => { while (true) { _show.WaitOne(); try { onShow(); } catch { } } }) { IsBackground = true }.Start();
     }
 }
+#endif

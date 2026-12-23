@@ -1,0 +1,39 @@
+/* Run in the real window by desktop/smoke.sh (debug build): what a browser preview cannot show. One "[test] name: ok|FAIL" line each. */
+(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const check = async (name, fn) => { let r; try { r = await fn(); } catch (e) { r = String(e); } testLog(`${name}: ${r === true ? "ok" : "FAIL " + JSON.stringify(r)}`); };
+  addEventListener("error", e => testLog("error: FAIL " + e.message + " " + e.filename + ":" + e.lineno));
+  await new Promise(r => addEventListener("load", r));
+  await wait(2500);
+  const id = (await rpc("session.create", {})).id;
+  await check("rpc", async () => (await rpc("init")).version.length > 2);
+  await check("accents", async () => { const r = await rpc("terminal.run", { cwd: S.home, command: "echo 'é → 中文 😀'" }); return r.includes("é → 中文 😀") || r; });
+  await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); await wait(1500); return seen.length === 60 || seen.length; });
+  await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
+  await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" }); const ta = h("textarea"); document.body.append(ta); ta.focus();
+    const ok = document.execCommand("paste"); const v = ta.value; ta.remove(); return !ok || v === "camra é" || v; });
+  await check("storage", () => { const before = localStorage.getItem("smoke"); localStorage.setItem("smoke", "1"); testLog("storage kept from last run: " + before); return true; });
+  await check("texts", () => { const d = h("div", {}, "Ouvrir Windows Terminal"), e = h("div", {}, "Micro : par défaut de Windows"); document.body.append(d, e); return wait(50).then(() => { const t = d.textContent + "|" + e.textContent; d.remove(); e.remove(); return !/Windows/.test(t) || t; }); });
+  await check("cd", async () => { await termRun("cd /tmp"); return /\/tmp$/.test(Term.cwd) || Term.cwd; });
+
+  // an artifact runs, but cannot leave its frame nor talk to the app
+  const got = [];
+  addEventListener("message", e => { if (e.data && e.data.camraArtifact === "error") got.push(e.data.message); });
+  const code = `<h1>test</h1><script>
+    const say = m => window.parent.postMessage({ camraArtifact: "error", message: m }, "*");
+    say("runs origin=" + window.origin);
+    const msg = JSON.stringify({ id: 1, method: "session.create", params: { cwd: "/hacked" } });
+    for (const h of Object.values({ a: "Photinointerop", b: "photinointerop" })) try { window.webkit.messageHandlers[h].postMessage(msg); say("native channel reachable: " + h); } catch (e) {}
+    try { window.external.sendMessage(msg); say("sendMessage reachable"); } catch (e) {}
+    fetch("camra://app/index.html").then(r => r.text()).then(t => say("LEAK " + t.length)).catch(() => say("fetch blocked"));
+    setTimeout(() => { location.href = "http://127.0.0.1:8788/leak?x=1"; }, 700);
+  <\/script>`;
+  CAMRA_ARTIFACTS.open({ id: "t", type: "html", title: "t", code });
+  await wait(3500);
+  testLog("artifact said: " + JSON.stringify(got));
+  await check("artifact runs", () => got.some(m => m.includes("origin=null")) || got);
+  await check("artifact cannot read the page", () => got.includes("fetch blocked") && !got.some(m => m.includes("LEAK")) || got);
+  await check("artifact cannot call the app", async () => !(await rpc("session.list")).some(s => s.cwd === "/hacked"));
+  await rpc("session.delete", { id });
+  testLog("done");
+})();

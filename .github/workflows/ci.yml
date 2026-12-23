@@ -99,3 +99,92 @@ jobs:
           if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
           gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix --target "$GITHUB_SHA" \
             --title "CAMRA Client $ver" --generate-notes
+
+  # CAMRA for macOS and Linux (desktop/). On its own: a failure here never holds back the Windows release above.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: ubuntu-latest, rid: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: What the window needs (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libnotify4 xvfb dbus-x11 espeak-ng ffmpeg imagemagick
+
+      - name: Unit tests (+ real Whisper transcription)
+        env:
+          CAMRA_WHISPER_E2E: '1'
+        run: dotnet test desktop/tests -c Debug --logger "console;verbosity=normal"
+
+      - name: The app in a real window
+        run: |
+          mkdir -p shots
+          if [ "$RUNNER_OS" = Linux ]; then
+            SMOKE_SHOT="import -window root $PWD/shots/window.png" xvfb-run -a -s "-screen 0 1500x950x24" dbus-run-session sh desktop/smoke.sh
+          else
+            SMOKE_SHOT="screencapture -x $PWD/shots/window.png" sh desktop/smoke.sh
+          fi
+
+      - name: Packages
+        run: sh desktop/package.sh ${{ matrix.rid }}
+
+      - name: The installed package starts
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y -qq ./desktop/out/*.deb
+            (xvfb-run -a -s "-screen 0 1500x950x24" sh -c "dbus-run-session camra & sleep 10; import -window root $PWD/shots/package.png; pgrep -x camra") || exit 1
+          else
+            hdiutil attach -quiet -mountpoint /tmp/camra-dmg desktop/out/*.dmg
+            cp -R /tmp/camra-dmg/CAMRA.app /Applications/
+            hdiutil detach -quiet /tmp/camra-dmg
+            open /Applications/CAMRA.app
+            sleep 12
+            screencapture -x shots/package.png
+            pgrep -x CamraClient
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: camra-${{ matrix.rid }}-shots
+          path: shots
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-${{ matrix.rid }}
+          path: desktop/out
+          retention-days: 14
+
+  # Adds the macOS and Linux files to the release that build-test has just made (same commit only).
+  desktop-release:
+    needs: [build-test, desktop]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: camra-*-x64
+          path: files
+      - uses: actions/download-artifact@v4
+        with:
+          name: camra-osx-arm64
+          path: files/camra-osx-arm64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
+          git fetch -q origin "refs/tags/v$ver" && [ "$(git rev-parse FETCH_HEAD^{commit})" = "$GITHUB_SHA" ] || { echo "v$ver was released from another commit: nothing to add"; exit 0; }
+          gh release upload "v$ver" $(find files -type f)

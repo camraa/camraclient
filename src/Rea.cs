@@ -33,7 +33,7 @@ public static class Rea
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient", "rea");
     static string PkgDir => Path.Combine(Root, "pkg");
     static string NodeDir => Path.Combine(Root, "node");
-    static string PrivateNode => Path.Combine(NodeDir, "node.exe");
+    static string PrivateNode => OperatingSystem.IsWindows() ? Path.Combine(NodeDir, "node.exe") : Path.Combine(NodeDir, "bin", "node");
     public static string Script => Path.Combine(PkgDir, "node_modules", "rea-agents", "scripts", "rea.mjs");
 
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
@@ -67,13 +67,17 @@ public static class Rea
     {
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var node = McpConfig.Find("node", Path.Combine(pf, "nodejs", "node.exe"));
-        if (node == null || !node.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (node == null || OperatingSystem.IsWindows() && !node.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
         return NodeOk(await NodeVersionOf(node)) ? node : null;
     }
 
     static string? NpmCli(string node)
     {
-        var p = Path.Combine(Path.GetDirectoryName(node)!, "node_modules", "npm", "bin", "npm-cli.js");
+        var dir = Path.GetDirectoryName(node)!;
+        if (!OperatingSystem.IsWindows())
+            return new[] { Path.Combine(dir, "..", "lib", "node_modules"), "/usr/share/nodejs" }
+                .Select(d => Path.GetFullPath(Path.Combine(d, "npm", "bin", "npm-cli.js"))).FirstOrDefault(File.Exists);
+        var p = Path.Combine(dir, "node_modules", "npm", "bin", "npm-cli.js");
         return File.Exists(p) ? p : null;
     }
 
@@ -197,11 +201,24 @@ public static class Rea
         finally { Installing = false; InstallLock.Release(); }
     }
 
+    /// <summary>The build of Node for this computer, with its SHA-256 (nodejs.org, SHASUMS256.txt).</summary>
+    static (string System, string Sha256) NodeBuild() =>
+        OperatingSystem.IsWindows() ? ("win-x64", NodeZipSha256)
+        : (OperatingSystem.IsMacOS(), System.Runtime.InteropServices.RuntimeInformation.OSArchitecture) switch
+        {
+            (true, System.Runtime.InteropServices.Architecture.Arm64) => ("darwin-arm64", "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"),
+            (true, _) => ("darwin-x64", "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272"),
+            (false, System.Runtime.InteropServices.Architecture.X64) => ("linux-x64", "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"),
+            _ => throw new Exception("Installe Node 24 (https://nodejs.org), puis réessaie."),
+        };
+
     static async Task DownloadNode(Action<string> progress, CancellationToken ct)
     {
-        var name = $"node-v{NodeVersion}-win-x64";
-        var url = $"https://nodejs.org/dist/v{NodeVersion}/{name}.zip";
-        var zip = Path.Combine(Root, name + ".zip");
+        var (system, expected) = NodeBuild();
+        var name = $"node-v{NodeVersion}-{system}";
+        var ext = OperatingSystem.IsWindows() ? ".zip" : ".tar.gz";
+        var url = $"https://nodejs.org/dist/v{NodeVersion}/{name}{ext}";
+        var zip = Path.Combine(Root, name + ext);
         progress($"Téléchargement de Node {NodeVersion}…");
         using (var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
@@ -211,11 +228,17 @@ public static class Rea
         }
         string hash;
         await using (var fs = File.OpenRead(zip)) hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
-        if (hash != NodeZipSha256) { File.Delete(zip); throw new Exception("Node téléchargé ne correspond pas (SHA-256)."); }
+        if (hash != expected) { File.Delete(zip); throw new Exception("Node téléchargé ne correspond pas (SHA-256)."); }
         progress("Extraction de Node…");
         var tmp = Path.Combine(Root, "node.tmp");
         if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
-        ZipFile.ExtractToDirectory(zip, tmp);
+        if (OperatingSystem.IsWindows()) ZipFile.ExtractToDirectory(zip, tmp);
+        else
+        {
+            Directory.CreateDirectory(tmp);
+            await using var gz = new GZipStream(File.OpenRead(zip), CompressionMode.Decompress);
+            await System.Formats.Tar.TarFile.ExtractToDirectoryAsync(gz, tmp, false, ct); // keeps the links and the execute bits
+        }
         File.Delete(zip);
         if (Directory.Exists(NodeDir)) Directory.Delete(NodeDir, true);
         Directory.Move(Path.Combine(tmp, name), NodeDir);
@@ -261,7 +284,7 @@ public static class Rea
         foreach (var a in args) psi.ArgumentList.Add(a);
         // npm and REA find the private Node first
         var dir = Path.GetDirectoryName(exe)!;
-        psi.Environment["PATH"] = dir + ";" + (Environment.GetEnvironmentVariable("PATH") ?? "");
+        psi.Environment["PATH"] = dir + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? "");
         using var p = Process.Start(psi)!;
         var o = p.StandardOutput.ReadToEndAsync();
         var er = p.StandardError.ReadToEndAsync();

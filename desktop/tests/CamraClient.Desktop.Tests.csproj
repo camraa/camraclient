@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The tests of ../../tests, run on macOS or Linux against the desktop project, and the ones of this folder. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="../CamraClient.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- LauncherTests: replacing the .exe; WhisperE2ETests: a voice made by Windows (DesktopTests has the same with say / espeak-ng) -->
+    <Compile Include="../../tests/CamraClient.Tests/*.cs" Exclude="../../tests/CamraClient.Tests/LauncherTests.cs;../../tests/CamraClient.Tests/WhisperE2ETests.cs" LinkBase="shared" />
+  </ItemGroup>
+</Project>

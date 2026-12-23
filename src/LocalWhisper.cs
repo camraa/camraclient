@@ -99,6 +99,12 @@ public static class LocalWhisper
     static void EnsureNative()
     {
         if (_nativeReady) return;
+#if !WINDOWS
+        // the libraries sit next to the program (runtimes/<system>), nothing to extract
+        RuntimeOptions.LibraryPath = Path.Combine(AppContext.BaseDirectory, "whisper");
+        RuntimeOptions.RuntimeLibraryOrder = [RuntimeLibrary.Cpu];
+        _nativeReady = true;
+#else
         var baseDir = Path.Combine(Root, RuntimeVersion);
         var dir = Path.Combine(baseDir, "runtimes", "win-x64");
         Directory.CreateDirectory(dir);
@@ -115,6 +121,7 @@ public static class LocalWhisper
         RuntimeOptions.LibraryPath = Path.Combine(baseDir, "whisper.dll"); // Whisper.net searches <dir of this path>/runtimes/win-x64
         RuntimeOptions.RuntimeLibraryOrder = [RuntimeLibrary.Cpu];
         _nativeReady = true;
+#endif
     }
 
     /// <summary>Whisper encodes a 30 s window (1500 frames) whatever the length. For a live preview of a few seconds,

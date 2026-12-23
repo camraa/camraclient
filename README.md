@@ -100,6 +100,23 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Modèles de demandes** sur l'écran d'accueil.
 - **Installation** : bandeau « Installer CAMRA » (dans `%LOCALAPPDATA%\Programs\CAMRA`, sans droits admin), raccourci menu Démarrer (+ Bureau en option), désinstallation depuis Paramètres Windows → Applications, une seule instance à la fois.
 
+## Mac et Linux
+
+Le dossier [`desktop/`](desktop/) contient la version macOS (14 et plus, Apple Silicon et Intel) et Linux (x64). Elle compile les fichiers de `src/` et la même interface, avec une autre fenêtre : [Photino](https://github.com/tryphotino/photino.NET) (WKWebView sur macOS, WebKitGTK sur Linux) à la place de WinForms et WebView2. L'app Windows n'utilise rien de ce dossier.
+
+- `desktop/Program.cs` : la fenêtre (mêmes membres que `src/Native.cs`). `desktop/System.cs` : clé API, instance unique, mise à jour, démarrage à l'ouverture de session. `desktop/wwwroot/os.js` : ce que l'interface dit ou fait autrement. `src/Platform.cs` : les différences entre systèmes hors de la fenêtre.
+- **Quand tu ajoutes une fonction** : un appel propre à Windows dans `src/` va dans `src/Native.cs` ou `src/Platform.cs`, sinon la CI Mac et Linux échoue. Un texte qui dit « Windows » ou « PowerShell » est adapté tout seul s'il est dans `i18n-more.js`.
+- **Pas de zone de notification ni de raccourci global** sur ces systèmes, et la dictée utilise seulement Whisper.
+- **Clé API** : chiffrée avec une clé gardée dans le dossier de données, fermé aux autres utilisateurs (pas de DPAPI). Dossier : `~/Library/Application Support/CamraClient` ou `~/.config/CamraClient`.
+- **Mise à jour** : proposée en bas de la fenêtre. Le manifeste a une partie `platforms` par système ; sans elle, ces apps ne voient pas de mise à jour. Le `.deb` se met à jour en réinstallant le nouveau.
+- **Mac sans signature payante** : au premier lancement, macOS bloque l'app. Il faut aller dans Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ». Une mise à jour faite par l'app elle-même ne redemande rien.
+
+```sh
+dotnet test desktop/tests                         # tests
+dotnet build desktop -c Debug && sh desktop/smoke.sh   # l'app dans une vraie fenêtre, avec une fausse API
+sh desktop/package.sh osx-arm64                   # ou osx-x64, linux-x64 : paquets dans desktop/out/
+```
+
 ## Données locales
 
 `%APPDATA%\CamraClient\` : `settings.json` (réglages, clé chiffrée), `sessions\*.json` (une conversation par fichier) et `changes\` (copies des fichiers avant modification par l'agent, pour pouvoir annuler).

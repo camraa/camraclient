@@ -39,7 +39,7 @@ public class PermissionsTests
         Store.Instance.Settings.CommandRules.Clear();
         Assert.False(Permissions.Add("C:\\p", "npm *", "npm run build"));
         Assert.True(Permissions.Add("C:\\p", "npm run *", "npm run build"));
-        Assert.True(Permissions.Allowed("c:\\P\\", "npm run test"));
+        if (!OperatingSystem.IsLinux()) Assert.True(Permissions.Allowed("c:\\P\\", "npm run test")); // on Linux, two different folders
         Assert.False(Permissions.Allowed("C:\\other", "npm run test"));
         Assert.False(Permissions.Allowed("C:\\p", "npm test"));
         Store.Instance.Settings.CommandRules.Clear();

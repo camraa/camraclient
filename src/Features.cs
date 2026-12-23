@@ -62,7 +62,7 @@ public static class Features
         psi.Environment["GIT_EDITOR"] = "true";
         Process p;
         try { p = Process.Start(psi)!; }
-        catch (Exception ex) { return (-1, "git introuvable : installe Git pour Windows (https://git-scm.com). " + ex.Message); }
+        catch (Exception ex) { return (-1, (OperatingSystem.IsWindows() ? "git introuvable : installe Git pour Windows (https://git-scm.com). " : "git introuvable : installe Git (https://git-scm.com). ") + ex.Message); }
         using (p)
         {
             var o = p.StandardOutput.ReadToEndAsync();
@@ -368,6 +368,7 @@ public static class Features
             }
             catch (Exception ex) when (engine == "auto") { firstError = ex.Message; }
         }
+#if WINDOWS
         try
         {
             var text = await Task.Run(() => WindowsSpeech(wav, culture));
@@ -377,8 +378,12 @@ public static class Features
         {
             throw new Exception(firstError != null ? $"Transcription impossible. Whisper : {firstError} — Windows : {ex.Message}" : ex.Message);
         }
+#else
+        throw new Exception("Transcription impossible. Whisper : " + (firstError ?? "moteur non choisi"));
+#endif
     }
 
+#if WINDOWS
     static string WindowsSpeech(byte[] wav, string culture)
     {
         var recs = System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers();
@@ -398,4 +403,5 @@ public static class Features
         if (!done.Wait(TimeSpan.FromSeconds(120))) eng.RecognizeAsyncCancel();
         return sb.ToString().Trim();
     }
+#endif
 }
