@@ -743,7 +743,7 @@ async function dictStop(cancel) {
       if (t) Dict.committed = (Dict.committed + " " + t).trim();
     }
     Dict.partial = "";
-    if (!Dict.committed) { restore(); toast("Je n'ai rien entendu. Parle plus près du micro ?"); }
+    if (!Dict.committed) { restore(); if (!Dict.quiet) toast("Je n'ai rien entendu. Parle plus près du micro ?"); }
     else {
       dictShow(true);
       if (!Dict.target && (Dict.sendAfter || localStorage.getItem("camra.dictSend") === "1")) { Dict.sendAfter = false; dictBar(false); dictRelease(); submit(); }
