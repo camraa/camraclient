@@ -1,0 +1,48 @@
+# Tests the `camra` command (cli/) on Linux and Windows, and attaches its npm package to the run. Publishes nothing.
+name: CLI
+
+on:
+  push:
+    branches: [main]
+    paths: ['cli/**', 'vscode/lib/**', '.github/workflows/cli.yml']
+  pull_request:
+    paths: ['cli/**', 'vscode/lib/**', '.github/workflows/cli.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 20 }
+          - { os: windows-latest, node: 22 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: The package installs and starts
+        run: |
+          npm pack
+          npm install -g ./camra-*.tgz
+          camra --help
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: camra-cli-${{ github.sha }}
+          path: cli/camra-*.tgz
+          retention-days: 14

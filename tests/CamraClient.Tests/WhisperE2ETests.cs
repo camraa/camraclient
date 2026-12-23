@@ -7,6 +7,7 @@ namespace CamraClient.Tests;
 /// Real transcription with the embedded whisper.cpp DLLs and the "base" model (downloaded, ~60 MB).
 /// Runs only when CAMRA_WHISPER_E2E=1 (set in CI), so local test runs stay offline.
 /// </summary>
+[Collection("whisper")]
 public class WhisperE2ETests
 {
     [Fact]

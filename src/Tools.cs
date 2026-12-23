@@ -29,10 +29,10 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command" };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
-    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search" };
+    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
 
     public static JsonArray SubAgentDefinitions()
     {
@@ -64,6 +64,7 @@ public static class Tools
         if (mode == "chat") { var few = new JsonArray(); AddAccount(few); return few; }
         var all = Definitions();
         AddAccount(all);
+        if (ProjectMap.On) all.Add(ProjectMap.Definition());
         if (Store.Instance.Settings.WebTools)
         {
             all.Add(Fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets.",
@@ -107,10 +108,10 @@ public static class Tools
                 ["path"] = P("string", "Directory to search (default project folder)"),
                 ["glob"] = P("string", "File name filter, e.g. *.cs"),
             }, "pattern"),
-        Fn("run_command", "Run a PowerShell command in the project folder and return its output.",
+        Fn("run_command", $"Run a {Platform.Shell} command in the project folder and return its output.",
             new JsonObject
             {
-                ["command"] = P("string", "PowerShell command"),
+                ["command"] = P("string", Platform.Shell + " command"),
                 ["timeout_seconds"] = P("integer", "Timeout (default 120, max 600)"),
                 ["background"] = P("boolean", "true = leave it running (dev server, watch, long build) and return an id at once"),
             }, "command"),
@@ -139,12 +140,16 @@ public static class Tools
         "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
+        ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
         "web_search" or "search_project_files" => Arg(args, "query"),
-        "web_fetch" => Arg(args, "url"),
+        "web_fetch" or "browser_open" => Arg(args, "url"),
+        "browser_click" => $"[{Arg(args, "ref")}]",
+        "browser_type" => $"[{Arg(args, "ref")}] {Arg(args, "text")}",
         "run_subagent" => Arg(args, "title") is { Length: > 0 } tt ? tt : Arg(args, "task"),
         "remember" => Arg(args, "content"),
         "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
+        Schedule.Tool => Arg(args, "name"),
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -162,6 +167,7 @@ public static class Tools
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
+            if (name is "remember" or "forget" && Spaces.Foreign(s)) return "Refusé : un assistant ou un skill créé par une autre personne n'a pas accès à la mémoire.";
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
             if (name == "stop_command") return await Background.Stop(Arg(args, "id"), s.Id);
@@ -169,6 +175,8 @@ public static class Tools
                 return await Background.Start(Arg(args, "command"), Resolve(cwd, null), s.Id, ct);
             if (name == "read_file" && DocText.IsDoc(Arg(args, "path")) && P(Arg(args, "path")) is var doc && File.Exists(doc))
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
+            if (name == ProjectMap.Tool)
+                return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
@@ -234,7 +242,7 @@ public static class Tools
         return full;
     }
 
-    static bool IsLink(string p)
+    internal static bool IsLink(string p)
     {
         try
         {
@@ -317,7 +325,7 @@ public static class Tools
         return hits == 0 ? "Aucun résultat." : Trunc(sb.ToString());
     }
 
-    static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
+    internal static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
     {
         var stack = new Stack<string>();
         stack.Push(dir);
@@ -377,6 +385,8 @@ public static class Tools
     }
 
     static string? _shell;
+    /// <summary>No PowerShell 7 on this PC: the one of Windows, where scripts (npm.ps1) are refused by default.</summary>
+    internal static bool WindowsPowerShell => Shell == "powershell.exe";
     static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
 
     static string? FindPwsh()
@@ -405,11 +415,11 @@ public static class Tools
         return true;
     }
 
-    /// <summary>How a PowerShell command is started. A missing folder becomes the user's one.</summary>
+    /// <summary>How a command is started: PowerShell on Windows, zsh on macOS, bash on Linux. A missing folder becomes the user's one.</summary>
     internal static ProcessStartInfo ShellInfo(string command, ref string cwd)
     {
         if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var psi = new ProcessStartInfo(Shell)
+        var psi = new ProcessStartInfo(OperatingSystem.IsWindows() ? Shell : Platform.UnixShell)
         {
             WorkingDirectory = cwd,
             RedirectStandardOutput = true,
@@ -420,6 +430,12 @@ public static class Tools
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        if (!OperatingSystem.IsWindows())
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(command);
+            return psi;
+        }
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-Command");
@@ -443,12 +459,30 @@ public static class Tools
 
     public static async Task<string> Run(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId = null, string source = "shell")
     {
+        var (text, exit) = await Capture(command, cwd, timeoutSec, ct, sessionId, source);
+        return exit is int e ? Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {e}]")
+            : Trunc(text + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+    }
+
+    /// <param name="tests">A test run: its end matters more than its start, and it must neither watch files nor draw colors.</param>
+    /// <returns>The output, and the exit code (null = stopped after the time limit).</returns>
+    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false)
+    {
         var psi = ShellInfo(command, ref cwd);
+        if (tests) { psi.Environment["CI"] = "true"; psi.Environment["NO_COLOR"] = "1"; }
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();
-        // only the start is ever shown (Trunc): stop keeping text past a few times that, so a very chatty command cannot fill the memory
+        // only the start is ever shown (Trunc), or the end for tests: stop keeping text past a few times that, so a very chatty command cannot fill the memory
         var dropped = false;
-        void Add(string? line) { if (line == null) return; lock (output) { if (output.Length < MaxOutput * 4) output.Append(line).Append('\n'); else dropped = true; } }
+        void Add(string? line)
+        {
+            if (line == null) return;
+            lock (output)
+            {
+                if (tests && output.Length > MaxOutput * 4) output.Remove(0, output.Length - MaxOutput);
+                if (output.Length < MaxOutput * 4 || tests) output.Append(line).Append('\n'); else dropped = true;
+            }
+        }
         p.OutputDataReceived += (_, e) => Add(e.Data);
         p.ErrorDataReceived += (_, e) => Add(e.Data);
         p.Start();
@@ -465,7 +499,7 @@ public static class Tools
             {
                 try { p.Kill(true); } catch { }
                 if (ct.IsCancellationRequested) throw;
-                lock (output) return Trunc(output + $"\n[délai dépassé après {timeoutSec} s, processus arrêté]");
+                lock (output) return (output.ToString(), null);
             }
             p.WaitForExit();
         }
@@ -473,8 +507,6 @@ public static class Tools
         {
             Unregister(id);
         }
-        string text;
-        lock (output) text = output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : "");
-        return Trunc((text.Length == 0 ? "(aucune sortie)\n" : text) + $"[code de sortie {p.ExitCode}]");
+        lock (output) return (output.ToString() + (dropped ? "… [sortie trop longue, la suite n'a pas été gardée]\n" : ""), p.ExitCode);
     }
 }

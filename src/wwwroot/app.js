@@ -129,6 +129,9 @@ function applyAppearance() {
 function findBalance(o, depth = 0) {
   if (!o || typeof o !== "object" || depth > 4) return null;
   const keys = Object.keys(o);
+  // /v1/account: { remaining_tokens, "…Tokens": { remaining } }. The object is the balance Camra's models use;
+  // remaining_tokens is the old Regular balance, 0 for a customer who only bought today's packs.
+  for (const k of keys) if (/tokens$/i.test(k) && o[k] && typeof o[k].remaining === "number") return { key: k, value: o[k].remaining };
   const pref = ["remaining_tokens", "tokens_remaining", "token_balance", "balance", "remaining", "available", "credits", "tokens"];
   for (const k of pref) if (typeof o[k] === "number") return { key: k, value: o[k] };
   for (const k of keys) if (typeof o[k] === "number" && /balance|remain|credit|avail|left/i.test(k)) return { key: k, value: o[k] };
@@ -249,18 +252,17 @@ function renderSidebar() {
   const arch = $("#side-archived").checked;
   const list = $("#side-list");
   list.innerHTML = "";
-  const items = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
-    .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
+  const items = sideItems(q, arch);
   let group = null;
   for (const s of items) {
-    const g = s.pinned ? "Épinglées" : groupOf(s.updatedAt);
+    const g = isPinned(s) ? "Épinglées" : groupOf(s.updatedAt);
     if (g !== group) { list.append(h("div", { class: "side-group" }, g)); group = g; }
     const el = h("div", { class: "side-item" + (S.active === s.id ? " active" : "") },
       h("div", { class: "t" }, (S.running.has(s.id) ? "● " : "") + s.title),
       h("div", { class: "m" }, `${Models.pretty(s.model)}${s.cwd ? " · " + baseName(s.cwd) : ""} · ${timeAgo(s.updatedAt)}`));
     el.onclick = () => activate(s.id);
     el.oncontextmenu = e => { e.preventDefault(); sessionMenu(s.id, e.clientX, e.clientY); };
-    list.append(el);
+    list.append(el, ...sideExtras(el, s));
   }
   if (!items.length) list.append(h("div", { class: "empty" }, arch ? "Aucune conversation archivée" : "Aucune conversation"));
 }
@@ -275,10 +277,12 @@ function sessionMenu(id, x, y) {
   if (!s) return;
   showMenu(x, y, [
     { label: "Renommer", run: () => renameSession(id) },
-    { label: s.pinned ? "Désépingler" : "Épingler", run: () => updateSession(id, { pinned: !s.pinned }) },
+    { label: isPinned(s) ? "Désépingler" : "Épingler", run: () => togglePin(id) },
+    ...libraryMenu(id),
     { label: s.archived ? "Désarchiver" : "Archiver", run: async () => { await updateSession(id, { archived: !s.archived }); if (!s.archived) closeTab(id); } },
     { label: "Ouvrir le dossier du projet", disabled: !s.cwd, run: () => rpc("open.folder", { path: s.cwd }) },
     { label: "Mettre dans un projet…", disabled: !S.settings.hasKey, run: () => moveToSpace(id) },
+    { label: "Exporter", sub: exportItems(id) },
     "-",
     { label: "Supprimer", danger: true, run: () => deleteSession(id) },
   ]);
@@ -425,6 +429,7 @@ function bindComposer(c) {
     const r = e.currentTarget.getBoundingClientRect();
     showMenu(r.left, r.top, [
       { label: "Images et fichiers", key: "Ctrl+U", run: () => pickFiles(false) },
+      { label: "Bibliothèque de prompts", run: () => openPrompts() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
@@ -531,7 +536,7 @@ async function ensureSession() {
   if (S.cur) return S.cur.id;
   const sum = await rpc("session.create", { cwd: S.draft.cwd, model: S.draft.model, mode: S.draft.mode });
   S.sessions.set(sum.id, sum);
-  await joinSpace(sum.id);   // before the first message: the agent asks for the project when its turn starts
+  await Promise.all([joinSpace(sum.id), joinAssistant(sum.id)]);   // before the first message: the agent asks for them when its turn starts
   if (S.draft.effort !== "default") await rpc("session.update", { id: sum.id, effort: S.draft.effort });
   S.tabs.push(sum.id);
   await activate(sum.id);
@@ -773,6 +778,7 @@ function appendMessage(m, index, animate = true) {
       if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
+        if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
         const d = h("details", { class: "tool run" },
@@ -806,23 +812,29 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", stop_command: "Arrêter la commande" }[n] || n);
+const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
   if (n === "remember") return a.content || "";
   if (n === "use_skill") return "$" + (a.name || "");
+  if (n === "schedule_task") return a.name || "";
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
   if (n === "web_search" || n === "search_project_files") return a.query || "";
   if (n === "read_project_file") return a.name || "";
-  if (n === "web_fetch") return a.url || "";
+  if (n === "web_fetch" || n === "browser_open") return a.url || "";
+  if (n === "browser_click") return `[${a.ref}]`;
+  if (n === "browser_type") return `[${a.ref}] ${a.text || ""}`;
+  if (n === "browser_read") return "";
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
+  if (n === "project_map") return [a.symbol, a.path].filter(Boolean).join("  dans ") || ".";
   return a.path || ".";
 }
 function toolDetail(n, a) {
   if (n === "write_file") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
   if (n === "run_subagent") return a.task || "";
+  if (n === "schedule_task") return toolTaskText(a);
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
   return "";
 }
@@ -904,7 +916,9 @@ on("session.updated", sum => {
     S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
     rpc("window.title", { title: `${sum.title} — CAMRA` }).catch(() => {});
   }
-  renderTabs(); renderSidebar();
+  // the sync can announce hundreds of them at once: draw once
+  clearTimeout(S.drawing);
+  S.drawing = setTimeout(() => { renderTabs(); renderSidebar(); }, 30);
 });
 on("session.compacted", d => {
   if (S.cur && d.sessionId === S.cur.id) {
@@ -938,14 +952,15 @@ on("tool.progress", d => {
 function approvalCard(d) {
   const decide = (decision, rule) => { rpc("tool.approve", { id: d.sessionId, callId: d.callId, decision, rule }); card.remove(); };
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
-  const always = d.name === "run_command"
+  const always = d.once ? [] : d.name === "schedule_task" ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
     : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
-  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
+    d.once ? h("p", { class: "muted" }, "Cette conversation suit un assistant ou un skill écrit par une autre personne : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
@@ -994,7 +1009,7 @@ function confirmDialog(title, sub, ok = "Confirmer") {
 function openPalette() {
   const input = h("input", { placeholder: "Rechercher des conversations, commandes…" });
   const list = h("div", { class: "list" });
-  let sel = 0, items = [];
+  let sel = 0, items = [], found = [], timer = 0;
   const render = () => {
     const q = input.value.toLowerCase().trim();
     list.innerHTML = "";
@@ -1002,7 +1017,7 @@ function openPalette() {
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
     const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
-    items = [...cmds, ...sess];
+    items = [...cmds, ...sess, ...found];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
       const el = h("div", { class: "pi" + (i === sel ? " sel" : "") }, h("span", { class: "t" }, it.t), h("span", { class: "m" }, it.m));
@@ -1011,7 +1026,18 @@ function openPalette() {
     });
     if (!items.length) list.append(h("div", { class: "empty" }, "Aucun résultat"));
   };
-  input.oninput = () => { sel = 0; render(); };
+  input.oninput = () => {
+    sel = 0; found = []; render();
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {                                  // then the messages themselves
+      const r = await rpc("search.sessions", { q }).catch(() => null);
+      if (!r || input.value.trim() !== q) return;
+      found = r.items.filter(x => x.hits.length).map(x => ({ t: x.title, m: x.hits[0].parts.map(p => p[0]).join(""), run: () => openAt(x.id, x.hits[0].index) }));
+      render();
+    }, 250);
+  };
   input.onkeydown = e => {
     if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(sel + 1, items.length - 1); render(); }
     if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(sel - 1, 0); render(); }
@@ -1083,8 +1109,8 @@ function closeSettings(silent) {
 }
 
 const sw = (on, fn) => { const b = h("button", { class: "switch" + (on ? " on" : "") }); b.onclick = () => { b.classList.toggle("on"); fn(b.classList.contains("on")); }; return b; };
-const row = (title, sub, control) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), sub ? h("span", {}, sub) : null), control);
-const sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of opts) s.append(h("option", { value: v, selected: v === value }, l)); s.onchange = () => fn(s.value); return s; };
+let row = (title, sub, control) => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), sub ? h("span", {}, sub) : null), control);
+let sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of opts) s.append(h("option", { value: v, selected: v === value }, l)); s.onchange = () => fn(s.value); return s; };
 
 /* renderSettings: see app2.js */
 
@@ -1228,8 +1254,9 @@ const MockSkills = {
   items: { "driver-kmdf": { name: "driver-kmdf", description: "Écrire un pilote KMDF propre", content: "# Pilote KMDF\nSuis le modèle KMDF, gère chaque IRQL…", mcp: ["github"], scope: "official", updated: 1 } },
   call(path, body) {
     const it = Object.values(this.items);
-    if (path === "/api/skills") return { items: it.map(({ content, ...x }) => x) };
-    if (path.startsWith("/api/skills/item/")) { const s = this.items[path.slice(17)]; if (!s) throw new Error("ERR_NOT_FOUND"); return s; }
+    if (path === "/api/skills?shared=1") return { items: it.map(({ content, ...x }) => x) };
+    if (path === "/api/shop/install") { for (const [n, s] of Object.entries(this.items)) if (s.shop === body.id) delete this.items[n]; return { success: true }; }
+    if (path.startsWith("/api/skills/item/")) { const s = this.items[path.slice(17).replace("?shared=1", "")]; if (!s) throw new Error("ERR_NOT_FOUND"); return s; }
     if (path === "/api/skills/mine") { this.items[body.name] = { ...body, scope: "mine", updated: Date.now() }; return { success: true, name: body.name }; }
     if (path === "/api/skills/mine/delete") { delete this.items[body.name]; return { success: true }; }
     if (path === "/api/skills/import") return { name: "pdf", description: "Lire et remplir des PDF", content: "# PDF\nUtilise pypdf…", mcp: [], source: body.url || null, valid: true };
@@ -1266,6 +1293,43 @@ const MockSpaces = {
   },
 };
 
+const MockAccount = {
+  assistants: [
+    { id: "as1", mine: true, name: "Prof de C++", icon: "🎓", description: "Explique le C++ pas à pas, avec des exercices", instructions: "Tu es un professeur de C++ patient.\nPose des questions pour guider, ne donne la solution que si on la demande deux fois.", starters: ["Interroge-moi sur les pointeurs", "Relis mon exercice"], files: [{ id: 1, name: "cours.md", size: 5200 }], conversations: [], share: null },
+    { id: "as2", mine: false, name: "Relecteur de README", icon: "📖", description: "Rend un README clair", instructions: "Relis le README et propose une version plus claire.", starters: ["Relis ce README"], files: [], conversations: [], share: null },
+  ],
+  mine: [{ id: 1, title: "Point du jour", text: "Résume ma journée : «ce que j'ai fait»" }],
+  library: [{ id: "explain", cat: "code", icon: "💻", title: "Expliquer du code", text: "Explique ce que fait ce code : d'abord en deux phrases, puis bloc par bloc.\n\n«colle ton code»" },
+    { id: "mail", cat: "write", icon: "✉️", title: "Écrire un e-mail", text: "Écris un e-mail à «destinataire» pour «objet»." }],
+  call(path, b) {
+    const a = this.assistants.find(x => x.id === (b && (b.space || b.id || b.assistant)));
+    const id = b?.id || "n" + Date.now();
+    if (path.startsWith("/api/prompts?")) return JSON.parse(JSON.stringify({ library: this.library, mine: this.mine }));
+    if (path === "/api/prompts/mine") this.mine = [{ id, title: b.title, text: b.text }, ...this.mine.filter(x => x.id !== id)];
+    if (path === "/api/prompts/mine/delete") this.mine = this.mine.filter(x => x.id !== b.id);
+    if (path.startsWith("/api/app/share/")) return { kind: "assistant", title: "Coach sportif", assistant: { icon: "🏃", description: "Prépare un trail", instructions: "Tu es un coach de trail.", starters: ["Prépare mes 100 km"], files: 0 } };
+    if (path === "/api/assistants" && !b) return JSON.parse(JSON.stringify({ items: this.assistants, limits: {} }));
+    if (path === "/api/assistants") { const v = { ...b, starters: b.starters.filter(Boolean) }; if (a) Object.assign(a, v); else this.assistants.unshift({ files: [], conversations: [], share: null, mine: true, ...v, id }); }
+    if (path === "/api/assistants/add") this.assistants.unshift({ id, mine: false, name: "Coach sportif", icon: "🏃", description: "Prépare un trail", instructions: "Tu es un coach de trail.", starters: ["Prépare mes 100 km"], files: [], conversations: [], share: null });
+    if (path === "/api/assistants/delete") this.assistants = this.assistants.filter(x => x !== a);
+    if (path === "/api/assistants/share") return { share: a.share = b.on ? { id: "abcdefghijklmnop", url: "https://camra.fr/s/?id=abcdefghijklmnop", views: 0 } : null };
+    if (path === "/api/assistants/use" && a) a.conversations.push(b.conversation);
+    return { success: true, id };
+  },
+};
+
+const MockLibrary = {
+  folders: [], marks: {},
+  call(path, b) {
+    if (!b) return JSON.parse(JSON.stringify({ folders: this.folders, marks: Object.values(this.marks), limits: { folders: 100, name: 60 } }));
+    if (path === "/api/library/folder") { const f = this.folders.find(x => x.id === b.id); if (f) f.name = b.name; else this.folders.push({ id: b.id = "f" + Date.now(), name: b.name }); return { success: true, id: b.id }; }
+    if (path === "/api/library/folder/delete") { this.folders = this.folders.filter(f => f.id !== b.id); for (const m of Object.values(this.marks)) if (m.folder === b.id) m.folder = null; }
+    if (path === "/api/library/file") for (const id of b.conversations) this.marks[id] = { id, pinned: false, favorite: false, ...this.marks[id], folder: this.marks[id]?.folder || b.folder };
+    if (path === "/api/library/mark") { const { conversation: id, ...c } = b; this.marks[id] = { id, folder: null, pinned: false, favorite: false, ...this.marks[id], ...c }; }
+    return { success: true };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {},
@@ -1276,9 +1340,9 @@ const Mock = {
       case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo" };
       case "settings.get": return this.settings;
       case "settings.save": Object.assign(this.settings, p); return this.settings;
-      case "account.get": return { object: "account", balance: 1250000, currency: "tokens" };
+      case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
-      case "spaces.call": return MockSpaces.call(p.path, p.body);
+      case "spaces.call": return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
@@ -1294,6 +1358,16 @@ const Mock = {
       case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
+      case "library.call": return MockLibrary.call(p.path, p.body);
+      case "session.delete": delete this.sessions[p.id]; return true;
+      case "session.import": { const r = { results: {}, sessions: [] }; for (const s of p.sessions) { const old = this.sessions[s.id]; r.results[s.id] = old ? "kept" : "added"; if (!old) r.sessions.push(this.sessions[s.id] = { mode: "chat", model: "camra-gpt", cwd: "", effort: "default", summary: "", summaryUpTo: 0, ...s }); } return r; }
+      case "session.branch": { const s = this.sessions[p.id], b = { ...s, id: "s" + now, branchOf: s.id, title: p.index ? "⑂ " + s.title.replace(/^⑂ /, "") : "New conversation", messages: s.messages.slice(0, p.index), updatedAt: now }; this.sessions[b.id] = b; return b; }
+      case "session.export": this.exported = p; return "C:\\Users\\demo\\essai." + p.ext;
+      case "search.sessions": return { items: Object.values(this.sessions).flatMap(s => {
+        const hits = s.messages.flatMap((m, index) => { const text = msgText(m.content), at = text.toLowerCase().indexOf(p.q.toLowerCase()), end = at + p.q.length; return at < 0 ? [] : [{ index, parts: [[text.slice(Math.max(0, at - 50), at), false], [text.slice(at, end), true], [text.slice(end, at + 120), false]] }]; }).slice(0, 2);
+        return hits.length ? [{ id: s.id, title: s.title, hits }] : []; }) };
+      case "compare.start": p.models.forEach((model, i) => setTimeout(() => dispatch({ event: "cmp.done", data: { runId: "r", model, content: "Réponse de **" + model + "**.", ms: 1200 + i * 400, firstMs: 300, prompt: 40, completion: 60 } }), 200 * (i + 1))); return "r";
+      case "compare.keep": { const s = { id: "s" + now, title: p.text.slice(0, 48), model: p.model, mode: "agent", cwd: p.cwd, effort: "default", messages: [{ role: "user", content: p.text }, { role: "assistant", content: p.answer, model: p.model, usage: { prompt: p.prompt, completion: p.completion } }], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.list": return Object.values(this.sessions);
       case "chat.send": {
         const s = this.sessions[p.id];

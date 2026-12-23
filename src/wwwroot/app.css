@@ -49,6 +49,10 @@ svg{width:18px;height:18px;flex:none}
 .balance-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
 .balance-pill.ok .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
 .balance-pill.bad .dot{background:var(--err)}
+.balance-pill.low{border-color:#f5a52480;color:#f5a524}
+.balance-pill.low .dot{background:#f5a524;box-shadow:0 0 6px #f5a524}
+#balance-topup{margin-right:6px}
+#sb-cost{cursor:pointer}
 
 /* ---------- layout ---------- */
 #app{position:relative;z-index:1;display:flex;height:calc(100% - 42px)}
@@ -482,6 +486,25 @@ body.resizing{cursor:col-resize;user-select:none}body.resizing iframe{pointer-ev
 .icon-btn.mic.rec{color:#fff;background:var(--err);box-shadow:0 0 0 calc(3px + var(--lvl,0)*10px) rgba(248,113,113,.28);transition:box-shadow .08s}
 .icon-btn.mic.busy{color:var(--accent);animation:micpulse 1s infinite}
 @keyframes micpulse{50%{opacity:.4}}
+/* voice conversation (voice.js) */
+#btn-voice[aria-pressed="true"]{color:var(--accent-ink);background:var(--accent)}
+.vo-bar{display:flex;flex-direction:column;gap:6px;padding:4px 4px 10px;margin-bottom:6px;border-bottom:1px solid var(--line);font-size:13px}
+.vo-line,.vo-opts{display:flex;align-items:center;gap:10px;min-width:0}
+.vo-orb{flex:none;width:12px;height:12px;border-radius:50%;background:var(--dim)}
+.vo-bar[data-state="listen"] .vo-orb{background:var(--err);animation:vo-pulse 1.4s ease-in-out infinite}
+.vo-bar[data-state="think"] .vo-orb{background:var(--amber);animation:vo-pulse 1s ease-in-out infinite}
+.vo-bar[data-state="speak"] .vo-orb{background:var(--accent);animation:vo-pulse .7s ease-in-out infinite}
+@keyframes vo-pulse{50%{transform:scale(1.45);opacity:.65}}
+@media (prefers-reduced-motion:reduce){.vo-bar .vo-orb{animation:none!important}}
+.vo-state{flex:none;font-weight:600}
+.vo-text{flex:1;min-width:0;overflow:hidden;color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.vo-act,.vo-quit{flex:none;height:28px;border:0;border-radius:8px;cursor:pointer;font:600 12px inherit}
+.vo-act{padding:0 12px;background:var(--accent);color:var(--accent-ink)}
+.vo-act[hidden]{display:none}
+.vo-quit{width:28px;background:transparent;color:var(--text);font-size:18px}
+.vo-quit:hover{background:var(--surface3)}
+.vo-sel{height:26px;min-width:0;max-width:260px;padding:0 6px;border:1px solid var(--line2);border-radius:7px;background:var(--surface3);color:var(--text);font-size:12px}
+.vo-rate{flex:none}
 body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .dict-bar{display:flex;align-items:center;gap:10px;padding:2px 4px 6px;font-size:12px;color:var(--muted)}
 .dict-dot{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none;animation:micpulse 1.2s infinite}
@@ -675,3 +698,56 @@ body.resizing #rp-art iframe{pointer-events:none}
 .sp-link:hover{color:var(--accent)}
 .sp-badge{font-size:11.5px;color:var(--muted);padding:3px 8px;border-radius:99px;background:var(--surface);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-badge:hover{color:var(--text)}
+.approval .ask-note{margin:0 0 8px;font-size:12.5px;color:var(--muted)}
+.approval .ask-note.warn{color:#f5a524}
+/* assistants (assistants.js), prompts (prompts.js) */
+.as-form{width:min(640px,92vw)}
+.as-form .sp-instr{margin-bottom:12px}
+.pr-cats{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.pr-list{height:min(46vh,420px);overflow-y:auto}
+.pr-use{flex:1;min-width:0;display:grid;grid-template-columns:26px 1fr;gap:2px 10px;text-align:left;align-items:center}
+.pr-use i{grid-row:span 2;font-style:normal;font-size:18px}
+.pr-use small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-use:hover b{color:var(--accent)}
+
+/* folders, search in the messages, branches (library.js) */
+#side-lib{display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow-y:auto}
+#side-lib.hidden{display:none}
+.lib-chip{max-width:100%;padding:3px 10px;border-radius:99px;background:var(--surface);color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-chip:hover{color:var(--text)}
+.lib-chip[aria-pressed="true"]{background:var(--accent);color:#fff}
+.lib-acts{flex-basis:100%;display:flex;gap:12px;padding:0 4px;font-size:12px}
+.lib-acts button{color:var(--dim)} .lib-acts button:hover{color:var(--text)}
+.lib-star{color:var(--amber)}
+.lib-hit{display:block;width:calc(100% - 14px);margin:0 0 4px 12px;padding:4px 8px;border-left:2px solid var(--line2);color:var(--dim);font-size:11.5px;line-height:1.4;text-align:left;overflow-wrap:anywhere}
+.lib-hit:hover{color:var(--text);border-color:var(--accent)}
+.lib-hit mark{background:none;color:var(--accent);font-weight:600}
+.lib-flash{animation:lib-flash 2s ease-out;border-radius:10px}
+@keyframes lib-flash{0%,50%{background:var(--surface2);box-shadow:0 0 0 6px var(--surface2)}}
+.rw-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+
+/* import ChatGPT / Claude (import-ui.js) */
+.lib-older{display:block;margin:8px auto}
+.im-dialog{width:min(640px,94vw);max-height:90vh;overflow-y:auto}
+.im-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.im-top h3{margin:0}
+.im-body{display:flex;flex-direction:column;gap:12px}
+.im-body p{margin:0}
+.im-body progress{width:100%;accent-color:var(--accent)}
+.im-hows{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.im-how{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px 14px;margin:0}
+.im-how p{flex:1;font-size:12.5px}
+.im-drop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px;border:1.5px dashed var(--accent);border-radius:12px;background:var(--surface)}
+.im-drop:hover,.im-drop.over{border-style:solid}
+.im-note{font-size:12.5px}
+.im-state{text-align:center;font-weight:600;color:var(--text)!important}
+.im-err{color:var(--err)}
+.im-list{max-height:40vh;overflow-y:auto;border:1px solid var(--line2);border-radius:10px}
+.im-list>.im-note{padding:10px 12px}
+.im-row,.im-check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.im-row{padding:8px 12px;border-bottom:1px solid var(--line)}
+.im-row:last-child{border-bottom:0}
+.im-row>span{display:flex;flex-direction:column;min-width:0;font-size:12px}
+.im-row b{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.im-row input,.im-check input{accent-color:var(--accent);margin-top:2px}
+.im-check{padding:0 12px}

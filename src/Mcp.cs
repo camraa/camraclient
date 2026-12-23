@@ -119,8 +119,8 @@ public sealed class Mcp
         if (cfg.Url != "") { await StartRemote(c); return; }
         try
         {
-            // an absolute .exe (e.g. C:\Users\x\.bun\bin\bunx.exe) runs directly: cmd /c mangles quoted paths
-            var direct = Path.IsPathRooted(cfg.Command) && cfg.Command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(cfg.Command);
+            // macOS and Linux start any command directly. On Windows, an absolute .exe (e.g. C:\Users\x\.bun\bin\bunx.exe) runs directly: cmd /c mangles quoted paths
+            var direct = !OperatingSystem.IsWindows() || Path.IsPathRooted(cfg.Command) && cfg.Command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(cfg.Command);
             var psi = new ProcessStartInfo(direct ? cfg.Command : "cmd.exe")
             {
                 RedirectStandardInput = true,

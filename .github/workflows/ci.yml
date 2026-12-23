@@ -19,9 +19,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  github-agent:
+    runs-on: ubuntu-latest   # the action only runs on Linux, with Docker
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: GitHub agent action (tests, with real containers)
+        run: node --test agent/test/agent.test.js
+
   build-test:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +52,8 @@ jobs:
 
       - name: Build (Release)
         run: dotnet build src/CamraClient.csproj -c Release
+
+      - uses: ./.github/actions/dictation-model
 
       - name: Unit tests (+ real Whisper transcription)
         env:
@@ -65,11 +80,40 @@ jobs:
           npm run test:vscode
           npm run package
 
+      - name: GitHub review action (tests)
+        run: node --test review/test/review.test.js
+
       - uses: actions/upload-artifact@v4
         with:
           name: camra-vscode-${{ github.sha }}
           path: vscode/camra-vscode.vsix
           retention-days: 14
+
+      - name: Chrome extension (tests, then in a real Chromium)
+        shell: bash
+        working-directory: chrome
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npx playwright install chromium --no-shell
+          npm run test:browser
+
+      # the zip GitHub makes of it is the one the Chrome Web Store takes. Not in the releases: nothing publishes it yet.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-chrome-${{ github.sha }}
+          path: |
+            chrome/
+            !chrome/node_modules/**
+            !chrome/test/**
+            !chrome/package*.json
+            !chrome/README.md
+          retention-days: 14
+
+      - name: camra command (cli/)
+        shell: bash
+        working-directory: cli
+        run: npm pack && mv camra-*.tgz camra-cli.tgz
 
       - name: Publish the single-file exe
         run: dotnet publish src/CamraClient.csproj -c Release -o dist
@@ -86,7 +130,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe vscode/camra-vscode.vsix --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/CamraClient.exe vscode/camra-vscode.vsix cli/camra-cli.tgz --verify-tag \
             --title "CAMRA Client ${GITHUB_REF_NAME#v}" --generate-notes
 
       - name: GitHub release when main has a new <Version> (no tag needed)
@@ -97,5 +141,159 @@ jobs:
         run: |
           ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
           if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
-          gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix --target "$GITHUB_SHA" \
+          gh release create "v$ver" dist/CamraClient.exe vscode/camra-vscode.vsix cli/camra-cli.tgz --target "$GITHUB_SHA" \
             --title "CAMRA Client $ver" --generate-notes
+
+  # CAMRA for macOS and Linux (desktop/). On its own: a failure here never holds back the Windows release above.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+          - { os: ubuntu-latest, rid: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: What the window needs (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libnotify4 xvfb dbus-x11 espeak-ng ffmpeg imagemagick
+
+      - uses: ./.github/actions/dictation-model
+
+      - name: Unit tests (+ real Whisper transcription)
+        env:
+          CAMRA_WHISPER_E2E: '1'
+        run: dotnet test desktop/tests -c Debug --logger "console;verbosity=normal"
+
+      - name: The app in a real window
+        run: |
+          mkdir -p shots
+          if [ "$RUNNER_OS" = Linux ]; then
+            SMOKE_SHOT="import -window root $PWD/shots/window.png" xvfb-run -a -s "-screen 0 1500x950x24" dbus-run-session sh desktop/smoke.sh
+          else
+            SMOKE_SHOT="screencapture -x $PWD/shots/window.png" sh desktop/smoke.sh
+          fi
+
+      - name: Packages
+        run: sh desktop/package.sh ${{ matrix.rid }}
+
+      - name: The installed package starts
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y -qq ./desktop/out/*.deb
+            (xvfb-run -a -s "-screen 0 1500x950x24" sh -c "dbus-run-session camra & sleep 10; import -window root $PWD/shots/package.png; pgrep -x camra") || exit 1
+          else
+            hdiutil attach -quiet -mountpoint /tmp/camra-dmg desktop/out/*.dmg
+            cp -R /tmp/camra-dmg/CAMRA.app /Applications/
+            hdiutil detach -quiet /tmp/camra-dmg
+            open /Applications/CAMRA.app
+            sleep 12
+            screencapture -x shots/package.png
+            pgrep -x CamraClient
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: camra-${{ matrix.rid }}-shots
+          path: shots
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-${{ matrix.rid }}
+          path: desktop/out
+          retention-days: 14
+
+  # Adds the macOS and Linux files to the release that build-test has just made (same commit only).
+  desktop-release:
+    needs: [build-test, desktop]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: camra-*-x64
+          path: files
+      - uses: actions/download-artifact@v4
+        with:
+          name: camra-osx-arm64
+          path: files/camra-osx-arm64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)
+          git fetch -q origin "refs/tags/v$ver" && [ "$(git rev-parse FETCH_HEAD^{commit})" = "$GITHUB_SHA" ] || { echo "v$ver was released from another commit: nothing to add"; exit 0; }
+          gh release upload "v$ver" $(find files -type f)
+
+  jetbrains:   # plugin for the JetBrains IDEs, on Windows like most users
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: jetbrains
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests (IntelliJ 2024.3), then camra-jetbrains.zip
+        run: ./gradlew test buildPlugin --console=plain
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jetbrains-tests-${{ github.sha }}
+          path: jetbrains/build/reports/tests
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-jetbrains-${{ github.sha }}
+          path: jetbrains/build/distributions/camra-jetbrains.zip
+          retention-days: 14
+
+  jetbrains-verify:   # looks for what the plugin uses and the newer IDEs no longer have
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compatibility with the JetBrains IDEs from 2024.3 to the latest
+        working-directory: jetbrains
+        run: ./gradlew verifyPlugin --console=plain
+
+  jetbrains-release:   # adds the plugin to the release that build-test has just created from this commit
+    needs: [build-test, jetbrains]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: camra-jetbrains-${{ github.sha }}
+      - run: |
+          tag="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"
+          elif [ "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" != "$GITHUB_SHA" ]; then echo "$tag comes from another commit"; exit 0; fi
+          gh release upload "$tag" camra-jetbrains.zip --clobber

@@ -46,11 +46,25 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Raccourcis modifiables** (Réglages → Raccourcis).
 - **8 langues** : français, anglais, espagnol, allemand, portugais, italien, chinois, russe.
 - **Export Markdown** d'une conversation (Ctrl+Shift+E).
-- **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut) pour poser une question depuis n'importe où.
+- **Zone de notification** : fermer dans la barre des tâches, raccourci global (Ctrl+Alt+Espace par défaut, modifiable).
 - **Mises à jour automatiques** depuis camra.fr (`https://camra.fr/download/version.json`, vérification SHA-256), GitHub en secours.
 - **Dictée vocale hors ligne** avec Whisper (whisper.cpp) : le modèle (60 à 575 Mo) est téléchargé une fois dans `%LOCALAPPDATA%\CamraClient\whisper`, la reconnaissance Windows sert de secours.
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
+
+### Nouveautés v0.18
+
+- **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
+  - Chaque nouveau site demande ton accord, pour la conversation en cours. Un clic ou une saisie aussi, sauf si tu fais confiance au site ; payer, envoyer ou supprimer est redemandé à chaque fois (reconnu aux mots du bouton : une aide, pas une garantie). « Accepter automatiquement » ne compte que pour un site local (`localhost`).
+  - L'agent ne lit ni n'écrit les mots de passe, cartes bancaires et codes, n'envoie pas de fichier, ne télécharge rien, et ne suit pas un lien vers un autre site sans ton accord.
+  - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes, les fichiers, les outils MCP ni `web_fetch` dans cette conversation.
+- **Dossiers, épingles et favoris** (clic droit sur une conversation) : ceux du compte, les mêmes que dans CAMRA Web. Sans compte, seule l'épingle marche.
+- **Recherche dans les messages** (historique et Ctrl+K) : sur le PC, sans tenir compte des accents ni des majuscules. Un clic ouvre la conversation au bon message.
+- **Importer de ChatGPT ou Claude** (menu Fichier, ou `/importer`) : à partir du fichier d'export de ces services, lu sur le PC. Dates gardées, rien en double, sans les images.
+- **Branches** : « Modifier dans une branche » sur un message, « Repartir d'ici » sur une réponse. La conversation d'origine ne change pas, les fichiers du projet non plus.
+- **Export PDF et Word**, en plus de Markdown et de la page web. Le PDF est fait par WebView2, le Word par `docx.js`, le même fichier que dans camra-web : modifier les deux.
+- **Comparer des modèles** : « Continuer avec ce modèle » garde la question et la réponse, sans la redemander ni la payer à nouveau.
+- **Conversation vocale** (bouton onde du champ de saisie, ou Ctrl+Shift+Y) : tu parles, le message part après un silence, Camra répond à voix haute, puis t'écoute de nouveau. L'écoute est celle de la dictée (Whisper sur le PC, puis Windows), la voix est une de celles installées dans Windows : rien à payer. Voix et vitesse au choix dans la barre. Le code n'est pas lu, et les autorisations de l'agent se donnent toujours à l'écran. `src/wwwroot/voice.js` est commun avec CAMRA Web, `app13.js` fait le lien avec l'app.
 
 ### Nouveautés v0.17
 
@@ -70,6 +84,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **PDF, Word, Excel, PowerPoint** : joints à un message ou lus par l'agent (`read_file`), le texte est extrait sur le PC (`src/DocText.cs`). Un PDF scanné ou protégé par mot de passe est signalé.
 - **Mémoire entre conversations** : l'agent retient et oublie des informations (`remember`, `forget`), les mêmes que dans CAMRA Web. Réglages → Mémoire pour tout voir, corriger, supprimer ou couper.
 - **Skills automatiques** : le modèle reçoit seulement le nom et la description des skills, et charge le bon avec `use_skill` sans qu'on tape `$nom`.
+- **Carte du projet** (`project_map`, `src/ProjectMap.cs`) : sur un projet d'au moins 20 fichiers de code, l'agent reçoit un court extrait des fichiers principaux et de ce qu'ils définissent, puis demande le plan d'un fichier ou l'endroit où un symbole est défini et utilisé, au lieu de lire des fichiers entiers. Faite sur le PC, en mémoire, sans envoi à part ; respecte `.gitignore`. Réglages → Préférences pour la couper.
 - **Sous-agents** (`run_subagent`) : l'agent confie des recherches à des sous-agents en lecture seule (4 en même temps au plus) et ne garde que leur résumé.
 - **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive. Gmail et Drive demandent un identifiant client Google créé par l'utilisateur.
 - **Commandes en arrière-plan** : `run_command` avec `background`, puis `command_output` et `stop_command`. Elles s'arrêtent avec l'app.
@@ -92,16 +107,37 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
-- **Agents en parallèle** (`/parallel`) : plusieurs agents sur la même tâche, chacun dans sa copie du projet (git worktree + branche) ; **« Garder cette version »** fusionne le meilleur résultat et supprime les autres copies.
 - **Panneau Git** : statut, diff par fichier, message de commit généré par l'IA, commit, branches, initialisation du dépôt.
 - **Aperçu web** : navigateur intégré pour un site local (détection des serveurs de dev sur les ports courants).
 - **Outils web pour l'agent** : `web_search` et `web_fetch` (désactivables, autorisation optionnelle).
 - **Consommation** : graphique sur 30 jours, détail par modèle et par conversation, estimation des jours restants avec le solde actuel.
 - **Recharge depuis l'app** : après « Acheter des tokens », l'app surveille le solde et confirme dès que le paiement est arrivé.
-- **Tâches programmées** : prompts lancés tous les jours, en semaine ou toutes les N heures (CAMRA doit être ouvert ; option « Lancer au démarrage de Windows »).
+- **Plan à valider** : en mode Plan, l'agent explore sans rien modifier puis présente son plan (`submit_plan`, `src/Plan.cs`). Tu le valides, tu le corriges à la main ou tu demandes des changements ; une fois validé, il l'exécute dans la foulée.
+- **Tester et corriger seul** (`src/AutoTest.cs`) : quand l'agent termine après avoir modifié du code, CAMRA lance les tests du projet, lui renvoie les échecs, et recommence (3 corrections au plus). La commande est détectée (npm, pnpm, yarn, bun, dotnet, cargo, go, pytest, Gradle, Maven, composer) ou choisie avec `/tests`. Le premier lancement demande l'autorisation, comme toute commande. Réglages → Préférences pour couper.
+- **Tâches programmées** : prompts lancés tous les jours, en semaine, certains jours, à une date précise ou toutes les N heures (CAMRA doit être ouvert ; un bouton active le lancement avec Windows et la fermeture dans la zone de notification). L'agent peut en créer une à ta demande (`schedule_task`, `src/Schedule.cs`) : il demande toujours l'autorisation, et la tâche n'agit jamais sans demander tant que tu ne l'as pas permis dans les Réglages.
+- **Agents en parallèle** (`/parallel`) : jusqu'à 4 agents, chacun dans sa copie du projet (git worktree), avec une tâche chacun ou la même pour tous. Une barre montre où en est chacun et ce qu'il a changé (`src/ParallelAgents.cs`).
+- **Commit et pull request** : panneau Git, `/commit` et `/pr` (`src/GitPublish.cs`). Branche, messages et description sont écrits par CAMRA. La pull request est créée avec `gh` s'il est installé et connecté, sinon la page GitHub, GitLab ou Bitbucket s'ouvre déjà remplie. Jamais d'envoi forcé ; les nouveaux fichiers qui ressemblent à des secrets (`.env`, clés…) sont laissés de côté.
+- **Question rapide** : le raccourci global (Ctrl+Alt+Espace) ouvre une petite fenêtre par-dessus les autres applications (`src/QuickWindow.cs`, `wwwroot/quick.html`). Le presse-papiers n'est envoyé que si tu cliques sur son bouton. Réglages → Préférences pour rouvrir plutôt CAMRA en entier.
 - **Partager une conversation** : lien public sur camra.fr, ou export en page web autonome / Markdown.
 - **Modèles de demandes** sur l'écran d'accueil.
 - **Installation** : bandeau « Installer CAMRA » (dans `%LOCALAPPDATA%\Programs\CAMRA`, sans droits admin), raccourci menu Démarrer (+ Bureau en option), désinstallation depuis Paramètres Windows → Applications, une seule instance à la fois.
+
+## Mac et Linux
+
+Le dossier [`desktop/`](desktop/) contient la version macOS (14 et plus, Apple Silicon et Intel) et Linux (x64). Elle compile les fichiers de `src/` et la même interface, avec une autre fenêtre : [Photino](https://github.com/tryphotino/photino.NET) (WKWebView sur macOS, WebKitGTK sur Linux) à la place de WinForms et WebView2. L'app Windows n'utilise rien de ce dossier.
+
+- `desktop/Program.cs` : la fenêtre (mêmes membres que `src/Native.cs`). `desktop/System.cs` : clé API, instance unique, mise à jour, démarrage à l'ouverture de session. `desktop/wwwroot/os.js` : ce que l'interface dit ou fait autrement. `src/Platform.cs` : les différences entre systèmes hors de la fenêtre.
+- **Quand tu ajoutes une fonction** : un appel propre à Windows dans `src/` va dans `src/Native.cs` ou `src/Platform.cs`, sinon la CI Mac et Linux échoue. Un texte qui dit « Windows » ou « PowerShell » est adapté tout seul s'il est dans `i18n-more.js`.
+- **Pas de zone de notification ni de raccourci global** sur ces systèmes, et la dictée utilise seulement Whisper.
+- **Clé API** : chiffrée avec une clé gardée dans le dossier de données, fermé aux autres utilisateurs (pas de DPAPI). Dossier : `~/Library/Application Support/CamraClient` ou `~/.config/CamraClient`.
+- **Mise à jour** : proposée en bas de la fenêtre. Le manifeste a une partie `platforms` par système ; sans elle, ces apps ne voient pas de mise à jour. Le `.deb` se met à jour en réinstallant le nouveau.
+- **Mac sans signature payante** : au premier lancement, macOS bloque l'app. Il faut aller dans Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ». Une mise à jour faite par l'app elle-même ne redemande rien.
+
+```sh
+dotnet test desktop/tests                         # tests
+dotnet build desktop -c Debug && sh desktop/smoke.sh   # l'app dans une vraie fenêtre, avec une fausse API
+sh desktop/package.sh osx-arm64                   # ou osx-x64, linux-x64 : paquets dans desktop/out/
+```
 
 ## Données locales
 
@@ -120,6 +156,54 @@ npm run package         # camra-vscode.vsix
 ```
 
 Pour l'essayer : `code --install-extension camra-vscode.vsix`. La CI joint le `.vsix` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-vscode.vsix`. `vscode/media/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
+
+## Extension JetBrains
+
+Le dossier [`jetbrains/`](jetbrains/) contient la même extension pour IntelliJ IDEA, PyCharm, WebStorm, Rider, etc. (2024.3 ou plus récent), en Kotlin, avec sa propre version (`jetbrains/build.gradle.kts`). Sa page de chat et ses traductions sont celles de `vscode/`, copiées à la compilation : une modification de `vscode/media` ou de `vscode/l10n` change les deux extensions.
+
+```powershell
+cd jetbrains
+./gradlew test          # tests, avec une fausse API, dans un projet ouvert par l'IDE
+./gradlew runIde        # ouvre un IDE avec l'extension
+./gradlew buildPlugin   # build/distributions/camra-jetbrains.zip
+```
+
+Pour l'essayer : Settings, Plugins, roue dentée, *Install Plugin from Disk…*. La CI joint `camra-jetbrains.zip` à la release GitHub, et `tools/publish-update.ps1` le met sur `https://camra.fr/download/camra-jetbrains.zip`.
+
+## Extension Chrome
+
+Le dossier [`chrome/`](chrome/) contient l'extension Chrome : résumer ou expliquer la page ouverte et poser des questions dessus, dans le panneau latéral ([présentation](chrome/README.md)). Manifest V3, JavaScript sans dépendance ni compilation, version propre (`chrome/manifest.json`), même connexion « Se connecter avec camra.fr » que l'app.
+
+```
+cd chrome
+npm test                        # API, messages, traductions
+npm ci && npm run test:browser  # dans un vrai Chromium (npx playwright install chromium la première fois)
+```
+
+Pour l'essayer : `chrome://extensions`, activer le mode développeur, « Charger l'extension non empaquetée », choisir le dossier `chrome`. La CI garde le zip prêt pour le Chrome Web Store dans ses artifacts (`camra-chrome-…`) : **rien n'est publié**, ni sur camra.fr ni sur le Web Store. `chrome/lib/md.js` est une copie de `src/wwwroot/md.js` (un test vérifie qu'elles sont identiques).
+
+## CAMRA en ligne de commande
+
+Le dossier [`cli/`](cli/) contient la commande `camra` : conversation et agent dans un terminal (Windows, Mac, Linux), en JavaScript sans dépendance, avec Node 20 ou plus. Elle a sa propre version (`cli/package.json`). L'agent, l'API et la connexion à camra.fr sont ceux de l'extension (`vscode/lib`) : `npm pack` en met une copie dans le paquet.
+
+```powershell
+cd cli
+npm test                # avec une fausse API
+npm pack                # camra-0.1.0.tgz
+npm install -g ./camra-0.1.0.tgz
+```
+
+Elle n'est publiée nulle part pour l'instant (`"private": true` empêche un `npm publish` par erreur). La CI (`cli.yml`) joint le paquet à chaque exécution. Mode d'emploi : [`cli/README.md`](cli/README.md).
+
+## Relecture des pull requests sur GitHub
+
+Le dossier [`review/`](review/) est une action GitHub : le client l'ajoute à son dépôt avec sa clé CAMRA en secret, et Camra commente ses pull requests ([mode d'emploi](review/README.md)). JavaScript sans dépendance, l'appel au modèle est celui de l'extension (`vscode/lib/api.js`). Tests : `node --test review/test/review.test.js`.
+
+Les clients utilisent le tag `review-v1` : **rien n'est en ligne tant qu'il n'existe pas**. Le créer, ou le déplacer après une correction (il ne déclenche pas de release de l'app) :
+
+```
+git tag -f review-v1 origin/main && git push -f origin review-v1
+```
 
 ## Compiler
 
@@ -162,7 +246,15 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Bridge.cs` | Pont JSON-RPC entre l'interface et .NET (réglages, sessions, dialogues, chat) |
 | `src/Agent.cs` | Boucle de l'agent : appels streamés, outils, autorisations, compaction |
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
+| `src/Browser.cs` | Navigateur de l'agent : outils, autorisations, règles de sécurité (`wwwroot/browser-page.js` : lecture de la page, `wwwroot/browser.js` : demandes et réglage) |
+| `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
+| `src/Rewind.cs` | « Revenir ici » et branches d'une conversation |
+| `src/Search.cs` | Recherche dans les messages des conversations du PC |
+| `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
+| `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
+| `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
+| `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
@@ -178,4 +270,8 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
 | `src/wwwroot/` | Interface (HTML/CSS/JS sans dépendance) |
 | `vscode/` | Extension VS Code |
+| `jetbrains/` | Extension JetBrains |
+| `chrome/` | Extension Chrome |
+| `cli/` | Commande `camra` pour le terminal |
+| `review/` | Action GitHub : relecture des pull requests |
 | `tools/` | Générateur d'icône, fausse API et serveur MCP de test |

@@ -67,16 +67,19 @@ class Api {
     /** Token balance, or null when the API does not give one. */
     async balance() {
         const j = await (await this.request('/account', { signal: AbortSignal.timeout(20000) })).json();
-        return typeof j.balance === 'number' ? j.balance : null;
+        // { remaining_tokens, "…Tokens": { remaining } }: the object is the balance Camra's models use, remaining_tokens the old Regular one
+        const own = Object.entries(j).find(([k, v]) => /tokens$/i.test(k) && typeof v?.remaining === 'number');
+        return own ? own[1].remaining : [j.remaining_tokens, j.balance].find((v) => typeof v === 'number') ?? null;
     }
 
     /**
      * Streams one answer. Returns { content, toolCalls: [{id, name, args}] }.
-     * @param {{model: string, messages: object[], tools?: object[], effort?: string}} req
+     * @param {{model: string, messages: object[], tools?: object[], effort?: string, maxTokens?: number}} req
      */
-    async chat(req, { onText = () => {}, onReasoning = () => {}, signal } = {}) {
+    async chat(req, { onText = () => {}, onReasoning = () => {}, onUsage = () => {}, signal } = {}) {
         const payload = { model: req.model, messages: req.messages, stream: true, stream_options: { include_usage: true } };
-        if (req.model === 'camra-beast') payload.max_tokens = MAX_OUTPUT;
+        if (req.maxTokens) payload.max_tokens = req.maxTokens;
+        else if (req.model === 'camra-beast') payload.max_tokens = MAX_OUTPUT;
         if (req.tools?.length) payload.tools = req.tools;
         if (req.effort) payload.reasoning_effort = req.effort;
         const res = await this.request('/chat/completions', { method: 'POST', body: JSON.stringify(payload), signal });
@@ -101,8 +104,13 @@ class Api {
             for await (const chunk of sse(res.body)) {
                 if (chunk.error) throw new ApiError(500, chunk.error.message || JSON.stringify(chunk.error));
                 read(chunk.choices?.[0]?.delta);
+                if (chunk.usage) onUsage(chunk.usage);
             }
-        } else read((await res.json()).choices?.[0]?.message);
+        } else {
+            const body = await res.json();
+            read(body.choices?.[0]?.message);
+            if (body.usage) onUsage(body.usage);
+        }
 
         const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c).filter((c) => c.name);
         toolCalls.forEach((c, i) => { c.id ||= `call_${Date.now()}_${i}`; c.args ||= '{}'; });
@@ -127,9 +135,9 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
  * "Sign in with camra.fr": same code flow as the desktop app (docs/SITE_INTEGRATION.md, section 1).
  * Returns { status: 'approved', api_key, user } or { status: 'denied' | 'expired' }.
  */
-async function link(siteUrl, { version, device, onCode, signal }) {
+async function link(siteUrl, { client = 'camra-vscode', version, device, onCode, signal }) {
     const site = trimUrl(siteUrl);
-    const start = await post(`${site}/api/app/link/start`, { client: 'camra-vscode', version, device_name: device }, signal);
+    const start = await post(`${site}/api/app/link/start`, { client, version, device_name: device }, signal);
     await onCode({ userCode: start.user_code, url: start.verify_url || `${site}/app/link/?code=${start.user_code}` });
     const end = Date.now() + (start.expires_in || 600) * 1000;
     while (Date.now() < end) {

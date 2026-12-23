@@ -1,0 +1,28 @@
+name: Camra review
+description: Camra reads the pull request and comments on the lines that look wrong. Uses the tokens of your camra.fr account.
+author: Camra
+branding:
+  icon: check-circle
+  color: purple
+inputs:
+  api-key:
+    description: Your Camra API key, from a repository secret. Never write it in the workflow file.
+    required: true
+  model:
+    description: camra-gpt, camra-arion or camra-beast
+    default: camra-gpt
+  language:
+    description: Language of the review, for example "French". Empty = the language of the pull request.
+    default: ''
+  instructions:
+    description: What matters in this project (rules, parts to watch, things to ignore).
+    default: ''
+  max-diff:
+    description: Most characters of changes sent to the model. 120000 is about 40,000 tokens before the rate of the model.
+    default: '120000'
+  github-token:
+    description: Token that posts the review. The default one is enough, with "pull-requests write".
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: index.js

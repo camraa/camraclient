@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:">
+<title>CAMRA</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="quick.css">
+</head>
+<body class="quick">
+<div id="q">
+  <div class="q-bar">
+    <span class="q-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+    <textarea id="q-input" rows="1" placeholder="Pose ta question…" autofocus></textarea>
+    <button class="icon-btn" id="q-stop" title="Arrêter" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+    <button class="icon-btn" id="q-close" title="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <div id="q-log" hidden></div>
+  <div class="q-foot"><button class="q-chip" id="q-clip" aria-pressed="false" hidden></button><span class="spacer"></span><span id="q-acts"></span><select id="q-model" title="Modèle"></select></div>
+</div>
+<script src="md.js"></script>
+<script src="artifacts.js"></script>
+<script src="models.js"></script>
+<script src="i18n.js"></script>
+<script src="i18n-more.js"></script>
+<script src="i18n-autonomy.js"></script>
+<script src="quick.js"></script>
+</body>
+</html>

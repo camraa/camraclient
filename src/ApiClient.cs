@@ -227,9 +227,12 @@ public static class SiteClient
     }
 
     // Skills of the customer's account ("$name"): official ones from camra.fr Admin and the account's own. See camra-api skills.js.
+    // shared=1: those of the shop too, whose instructions this app limits (Spaces.Foreign). See camra-api shop.js.
     // Only these paths are reachable from the page, always with the linked key.
     static readonly System.Text.RegularExpressions.Regex SkillPath =
-        new(@"^/api/skills(/item/[a-z0-9_-]{1,40}|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?$");
+        new(@"^/api/(skills(\?shared=1|/item/[a-z0-9_-]{1,40}(\?shared=1)?|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?|shop/install)\z");
+
+    internal static bool IsSkillPath(string path) => SkillPath.IsMatch(path);
 
     public static async Task<JsonNode?> Skills(string path, JsonObject? body, CancellationToken ct)
     {
@@ -250,18 +253,33 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
-    // Projects (instructions, files, conversations), shared with CAMRA Web. See camra-api spaces.js.
-    static readonly System.Text.RegularExpressions.Regex SpacePath = new("^/api/spaces(/delete|/file|/file/delete|/move)?$");
+    // Projects (instructions, files, conversations), assistants and prompts, shared with CAMRA Web. See camra-api spaces.js,
+    // assistants.js and prompts.js. The last path reads a shared assistant before it is added.
+    static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(/delete|/file|/file/delete|/move)?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");
+
+    internal static bool IsSpacePath(string path) => SpacePath.IsMatch(path);
 
     public static async Task<JsonNode?> Spaces(string path, JsonObject? body, CancellationToken ct)
     {
-        if (!SpacePath.IsMatch(path)) throw new ArgumentException("Chemin de projet invalide.");
+        if (!IsSpacePath(path)) throw new ArgumentException("Chemin de projet invalide.");
         var key = Store.Instance.ApiKey;
         if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les projets.");
         return await Account(path, body, ct, key);
     }
-    public static Task<JsonNode?> SpaceContext(string sessionId, CancellationToken ct) => Account("/api/spaces/context?conversation=" + Uri.EscapeDataString(sessionId), null, ct, Store.Instance.ApiKey);
+    /// <summary>shared=1: this version limits what somebody else's assistant can do (Agent.cs), so the site may send its instructions.</summary>
+    public static Task<JsonNode?> SpaceContext(string sessionId, CancellationToken ct) => Account("/api/spaces/context?shared=1&conversation=" + Uri.EscapeDataString(sessionId), null, ct, Store.Instance.ApiKey);
     public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
+
+    // Folders, pins and favourites, shared with CAMRA Web. See camra-api library.js. (The search stays on the PC: Search.cs)
+    static readonly System.Text.RegularExpressions.Regex LibraryPath = new("^/api/library(/folder|/folder/delete|/mark|/file)?$");
+
+    public static async Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!LibraryPath.IsMatch(path)) throw new ArgumentException("Chemin de dossier invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les dossiers et les favoris.");
+        return await Account(path, body, ct, key);
+    }
 
     /// <summary>A request to camra.fr with the account's key: POST with a body, GET (or `method`) without.</summary>
     static async Task<JsonNode?> Account(string path, JsonObject? body, CancellationToken ct, string key, HttpMethod? method = null)

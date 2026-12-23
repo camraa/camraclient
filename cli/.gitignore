@@ -1,0 +1,5 @@
+node_modules/
+*.tgz
+lib/core/
+# the root .gitignore leaves out every bin/ (.NET builds)
+!bin/

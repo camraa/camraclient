@@ -4,3 +4,4 @@ dist/
 *.user
 .vs/
 __pycache__/
+desktop/out/

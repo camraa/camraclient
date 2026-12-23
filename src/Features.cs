@@ -45,9 +45,20 @@ public static class Features
     }
 
     // ------------------------------------------------------------------ git
-    public static async Task<(int code, string output)> Git(string cwd, params string[] args)
+    public static Task<(int code, string output)> Git(string cwd, params string[] args) => Git(cwd, TimeSpan.FromSeconds(90), args);
+
+    public static async Task<(int code, string output)> Git(string cwd, TimeSpan max, params string[] args)
     {
-        var psi = new ProcessStartInfo("git")
+        var (code, output) = await Exec("git", cwd, max, args);
+        return code != NotFound ? (code, output) : (-1, (OperatingSystem.IsWindows() ? "git introuvable : installe Git pour Windows (https://git-scm.com). " : "git introuvable : installe Git (https://git-scm.com). ") + output);
+    }
+
+    const int NotFound = int.MinValue;
+
+    /// <summary>Runs git or gh without a window and without ever waiting for an answer typed in a console.</summary>
+    public static async Task<(int code, string output)> Exec(string exe, string cwd, TimeSpan max, params string[] args)
+    {
+        var psi = new ProcessStartInfo(exe)
         {
             WorkingDirectory = cwd,
             RedirectStandardOutput = true,
@@ -60,16 +71,17 @@ public static class Features
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_EDITOR"] = "true";
+        psi.Environment["GH_PROMPT_DISABLED"] = "1";
         Process p;
         try { p = Process.Start(psi)!; }
-        catch (Exception ex) { return (-1, "git introuvable : installe Git pour Windows (https://git-scm.com). " + ex.Message); }
+        catch (Exception ex) { return (NotFound, ex.Message); }
         using (p)
         {
             var o = p.StandardOutput.ReadToEndAsync();
             var e = p.StandardError.ReadToEndAsync();
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            using var cts = new CancellationTokenSource(max);
             try { await p.WaitForExitAsync(cts.Token); }
-            catch (OperationCanceledException) { try { p.Kill(true); } catch { } return (-1, "git : délai dépassé."); }
+            catch (OperationCanceledException) { try { p.Kill(true); } catch { } return (-1, exe + " : délai dépassé."); }
             return (p.ExitCode, (await o) + (await e));
         }
     }
@@ -101,13 +113,15 @@ public static class Features
             var f = l.Split('\u001f');
             if (f.Length == 3) commits.Add(new JsonObject { ["hash"] = f[0], ["subject"] = f[1], ["when"] = f[2].Trim() });
         }
-        return new JsonObject { ["repo"] = true, ["branch"] = branch, ["tracking"] = tracking, ["root"] = root.Trim().Replace('/', '\\'), ["files"] = files, ["commits"] = commits };
+        return new JsonObject { ["repo"] = true, ["branch"] = branch, ["tracking"] = tracking, ["root"] = root.Trim().Replace('/', Path.DirectorySeparatorChar), ["files"] = files, ["commits"] = commits };
     }
 
-    public static async Task<string> GitDiff(string cwd, string? path)
+    /// <param name="from">Compare with this commit instead of the last one.</param>
+    /// <param name="skip">New files to leave out.</param>
+    public static async Task<string> GitDiff(string cwd, string? path, string? from = null, List<string>? skip = null)
     {
         RequireDir(cwd);
-        var args = new List<string> { "diff", "HEAD", "--no-color", "--no-ext-diff" };
+        var args = new List<string> { "diff", from ?? "HEAD", "--no-color", "--no-ext-diff" };
         if (!string.IsNullOrEmpty(path)) { args.Add("--"); args.Add(path); }
         var (code, d) = await Git(cwd, args.ToArray());
         if (code != 0)
@@ -117,11 +131,12 @@ public static class Features
             (code, d) = await Git(cwd, args.ToArray());
         }
         // untracked files are shown as new files
-        var (_, untracked) = await Git(cwd, "ls-files", "--others", "--exclude-standard");
+        var (_, untracked) = await Git(cwd, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard");
         var sb = new StringBuilder(d);
         foreach (var f in untracked.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(50))
         {
             if (!string.IsNullOrEmpty(path) && !f.Trim().Equals(path, StringComparison.OrdinalIgnoreCase)) continue;
+            if (skip != null && skip.Contains(f.Trim())) continue;
             var full = Path.Combine(cwd, f.Trim());
             try
             {
@@ -164,7 +179,9 @@ public static class Features
 
     public static async Task<string> CommitMessage(string cwd, string model)
     {
-        var diff = await GitDiff(cwd, null);
+        var (_, root) = await Git(cwd, "rev-parse", "--show-toplevel");
+        if (Directory.Exists(root.Trim())) cwd = root.Trim(); // the commit takes the whole repository
+        var diff = await GitDiff(cwd, null, null, await GitPublish.Secrets(cwd)); // a new .env never goes to the model
         if (diff.Trim() == "") throw new Exception("Aucune modification à décrire.");
         if (diff.Length > 30000) diff = diff[..30000] + "\n… (tronqué)";
         return await ApiClient.Complete(model,
@@ -180,8 +197,8 @@ public static class Features
         RequireDir(cwd);
         var (c, root) = await Git(cwd, "rev-parse", "--show-toplevel");
         if (c != 0) throw new Exception("Ce dossier n'est pas un dépôt git. Initialise-le (git init + un premier commit) pour lancer des agents en parallèle.");
-        root = root.Trim().Replace('/', '\\');
-        var (ch, _) = await Git(root, "rev-parse", "--verify", "HEAD");
+        root = root.Trim().Replace('/', Path.DirectorySeparatorChar);
+        var (ch, head) = await Git(root, "rev-parse", "--verify", "HEAD");
         if (ch != 0) throw new Exception("Le dépôt n'a encore aucun commit. Fais un premier commit avant de lancer des agents en parallèle.");
         var safe = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9-]+", "-").Trim('-');
         if (safe == "") safe = "agent";
@@ -192,7 +209,7 @@ public static class Features
         var (cw, ow) = await Git(root, "worktree", "add", "-b", branch, dir, "HEAD");
         if (cw != 0) throw new Exception(ow.Trim());
         // carry over uncommitted work? no: each agent starts from the last commit, which keeps results comparable.
-        return new JsonObject { ["path"] = dir, ["branch"] = branch, ["root"] = root };
+        return new JsonObject { ["path"] = dir, ["branch"] = branch, ["root"] = root, ["base"] = head.Trim() };
     }
 
     /// <summary>Commits the worktree's changes and merges its branch into the original repository's current branch.</summary>
@@ -391,6 +408,7 @@ public static class Features
             }
             catch (Exception ex) when (engine == "auto") { firstError = ex.Message; }
         }
+#if WINDOWS
         try
         {
             var text = await Task.Run(() => WindowsSpeech(wav, culture));
@@ -400,8 +418,12 @@ public static class Features
         {
             throw new Exception(firstError != null ? $"Transcription impossible. Whisper : {firstError} — Windows : {ex.Message}" : ex.Message);
         }
+#else
+        throw new Exception("Transcription impossible. Whisper : " + (firstError ?? "moteur non choisi"));
+#endif
     }
 
+#if WINDOWS
     static string WindowsSpeech(byte[] wav, string culture)
     {
         var recs = System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers();
@@ -421,4 +443,5 @@ public static class Features
         if (!done.Wait(TimeSpan.FromSeconds(120))) eng.RecognizeAsyncCancel();
         return sb.ToString().Trim();
     }
+#endif
 }

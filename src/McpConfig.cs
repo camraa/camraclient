@@ -165,8 +165,8 @@ public static class McpConfig
     /// <summary>Is a program installed? Looks in PATH (process and user) and in the usual install folders.</summary>
     public static string? Find(string exe, params string[] extra)
     {
-        var path = (Environment.GetEnvironmentVariable("PATH") ?? "") + ";" + (Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? "");
-        foreach (var dir in path.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        var path = (Environment.GetEnvironmentVariable("PATH") ?? "") + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? "");
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             foreach (var ext in new[] { ".exe", ".cmd", "" })
                 try { var p = Path.Combine(Environment.ExpandEnvironmentVariables(dir.Trim()), exe + ext); if (File.Exists(p)) return p; } catch { }
         foreach (var p in extra) if (p != "" && File.Exists(p)) return p;
@@ -185,11 +185,12 @@ public static class McpConfig
             ["path"] = FilePath,
             ["dir"] = Dir,
             ["error"] = LastError,
-            ["bun"] = Find("bunx", Path.Combine(bunBin, "bunx.exe")) ?? Find("bun", Path.Combine(bunBin, "bun.exe")),
+            ["bun"] = Find("bunx", Path.Combine(bunBin, OperatingSystem.IsWindows() ? "bunx.exe" : "bunx")) ?? Find("bun", Path.Combine(bunBin, OperatingSystem.IsWindows() ? "bun.exe" : "bun")),
             ["chrome"] = Find("chrome", chromeEnv,
                 Path.Combine(pf, "Google", "Chrome", "Application", "chrome.exe"),
                 Path.Combine(pf86, "Google", "Chrome", "Application", "chrome.exe"),
-                Path.Combine(local, "Google", "Chrome", "Application", "chrome.exe")),
+                Path.Combine(local, "Google", "Chrome", "Application", "chrome.exe"),
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"),
         };
     }
 }

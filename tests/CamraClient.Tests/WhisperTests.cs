@@ -1,5 +1,6 @@
 namespace CamraClient.Tests;
 
+[Collection("whisper")] // CAMRA_WHISPER_URL is shared
 public class WhisperTests
 {
     [Theory]
@@ -37,9 +38,43 @@ public class WhisperTests
     [Fact]
     public void Native_dlls_are_embedded()
     {
+        if (!OperatingSystem.IsWindows()) return; // next to the program on macOS and Linux (desktop/)
         var names = typeof(LocalWhisper).Assembly.GetManifestResourceNames();
         Assert.Contains("whisper/whisper.dll", names);
         Assert.Contains("whisper/ggml-cpu-whisper.dll", names);
+    }
+
+    [Fact]
+    public async Task A_cut_or_a_passing_server_error_does_not_stop_the_download()
+    {
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/";
+        probe.Stop();
+        using var http = new System.Net.HttpListener();
+        http.Prefixes.Add(url);
+        http.Start();
+        var calls = 0;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                System.Net.HttpListenerContext c;
+                try { c = await http.GetContextAsync(); } catch { return; }
+                if (++calls == 1) { c.Response.ContentLength64 = 5000; c.Response.OutputStream.Write(new byte[10]); c.Response.Abort(); continue; } // cut
+                c.Response.StatusCode = calls == 2 ? 504 : 404;
+                c.Response.Close();
+            }
+        });
+        var old = Environment.GetEnvironmentVariable("CAMRA_WHISPER_URL");
+        Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", url);
+        try
+        {
+            var ex = await Assert.ThrowsAsync<Exception>(() => LocalWhisper.EnsureModel("turbo", null, CancellationToken.None));
+            Assert.Contains("404", ex.Message);
+            Assert.Equal(3, calls);
+        }
+        finally { Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", old); http.Stop(); }
     }
 }
 

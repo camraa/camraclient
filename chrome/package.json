@@ -1,0 +1,10 @@
+{
+  "name": "camra-chrome",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "test:browser": "node --test test/browser.test.js"
+  },
+  "devDependencies": { "playwright": "1.63.0" }
+}

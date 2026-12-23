@@ -60,6 +60,7 @@ public sealed class Settings
     public bool CloseToTray { get; set; }
     public bool HotkeyEnabled { get; set; } = true;
     public string Hotkey { get; set; } = "Ctrl+Alt+Space";
+    public string HotkeyAction { get; set; } = "quick";  // quick (small window over the other apps) | window
     public long LowBalanceAlert { get; set; } = 100000;
     public bool AutoUpdate { get; set; } = true;
     public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)
@@ -70,9 +71,11 @@ public sealed class Settings
     public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
     public string DictationLang { get; set; } = "";         // "" = interface language
     public bool WebTools { get; set; } = true;
+    public bool ProjectMap { get; set; } = true;
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)
     public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
+    public bool BrowserControl { get; set; }          // the agent may drive its own browser window (Browser.cs), off by default
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
     public bool RemoteTerminal { get; set; }          // commands typed on camra.fr/app/ may run in that folder: only switched on this PC
@@ -85,6 +88,8 @@ public sealed class Settings
 
     // ---- v0.15 ----
     public List<CommandRule> CommandRules { get; set; } = new();
+    public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
+    public List<ProjectTests> ProjectTests { get; set; } = new();
 }
 
 public sealed class ScheduledTask
@@ -95,8 +100,10 @@ public sealed class ScheduledTask
     public string Cwd { get; set; } = "";
     public string Model { get; set; } = "";
     public string Mode { get; set; } = "agent";
-    public string Kind { get; set; } = "daily";   // daily | weekdays | interval
+    public string Kind { get; set; } = "daily";   // daily | weekdays | weekly (Days) | once (Date) | interval
     public string Time { get; set; } = "08:00";
+    public List<int> Days { get; set; } = new();   // 0 = Sunday … 6 = Saturday
+    public string Date { get; set; } = "";         // yyyy-MM-dd
     public int EveryHours { get; set; } = 4;
     public bool Enabled { get; set; } = true;
     public bool AutoApprove { get; set; }
@@ -118,6 +125,14 @@ public sealed class CommandRule
 {
     public string Cwd { get; set; } = "";
     public string Rule { get; set; } = "";      // exact command, or "npm run *"
+}
+
+/// <summary>The user's choice for the tests of one project folder (AutoTest.cs).</summary>
+public sealed class ProjectTests
+{
+    public string Cwd { get; set; } = "";
+    public string Command { get; set; } = "";   // "" = detected
+    public bool Off { get; set; }
 }
 
 public sealed class McpServerConfig
@@ -156,8 +171,12 @@ public sealed class Session
     public string Worktree { get; set; } = "";         // parallel agents: worktree path
     public string WorktreeBranch { get; set; } = "";
     public string WorktreeRoot { get; set; } = "";     // original repository
+    public string WorktreeBase { get; set; } = "";     // commit it started from
+    public string ParallelId { get; set; } = "";       // agents started together (ParallelAgents.cs)
+    public bool ParallelSplit { get; set; }            // each has its own task: keeping one never removes the others
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
+    public string BranchOf { get; set; } = "";          // conversation this one was branched from (Rewind.Branch, CAMRA Web)
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public JsonArray Messages { get; set; } = new();
 }
@@ -376,6 +395,8 @@ public sealed class Store
         ["worktree"] = s.Worktree,
         ["worktreeBranch"] = s.WorktreeBranch,
         ["worktreeRoot"] = s.WorktreeRoot,
+        ["parallelId"] = s.ParallelId,
+        ["parallelSplit"] = s.ParallelSplit,
         ["taskId"] = s.TaskId,
     };
 }

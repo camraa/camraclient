@@ -101,7 +101,7 @@ Table conseillée `app_conversations` : `account_id`, `id` (≤ 32 caractères a
 | `GET /api/app/sync/status` | `{ "account": "<id stable du compte>", "total": <conversations non supprimées>, "rev": <rev max> }` |
 | `GET /api/app/sync/changes?since=<rev>&limit=200` | `{ "items": [ { "id", "rev", "updated_at", "deleted", "title" } ], "rev": <rev du dernier item renvoyé, ou since>, "more": <bool>, "total": <int> }` — items avec `rev > since`, triés par `rev` croissant, `data` non inclus. |
 | `GET /api/app/sync/sessions/<id>` | `{ "id", "updated_at", "rev", "data": { …conversation… } }` ; 404 si inconnue ou supprimée. |
-| `PUT /api/app/sync/sessions/<id>` corps `{ "updated_at", "title", "model", "device", "data" }` | Si la version stockée a un `updated_at` **plus grand** : ne rien écrire, `{ "ok": true, "stored": false, "rev": <rev actuel> }`. Sinon écrire avec `rev = rev_max_du_compte + 1` (et `deleted = false`) → `{ "ok": true, "stored": true, "rev": <nouveau rev> }`. |
+| `PUT /api/app/sync/sessions/<id>` corps `{ "updated_at", "title", "model", "device", "data" }` | Si la version stockée a un `updated_at` **plus grand** : ne rien écrire, `{ "ok": true, "stored": false, "rev": <rev actuel> }` (avec `"deleted": true` si cette version est une suppression). Sinon écrire avec `rev = rev_max_du_compte + 1` (et `deleted = false`) → `{ "ok": true, "stored": true, "rev": <nouveau rev> }`. |
 | `DELETE /api/app/sync/sessions/<id>` | Marque supprimée (tombstone, garder la ligne, `data = null`, `updated_at = now`, nouveau `rev`) → `{ "ok": true, "rev": … }`. Purger les tombstones après 90 jours. |
 
 Règles :
@@ -109,6 +109,7 @@ Règles :
 - Réponses d'erreur en JSON `{ "error": "message lisible" }` : 401 clé invalide, 413 trop gros, 429 trop de requêtes. Sans route (404 sans JSON), l'app considère que la synchro n'est pas encore en ligne et réessaie toutes les 30 min.
 - Limites conseillées : 8 Mo par conversation, 200 Mo par compte (valeur en ligne, `MAX_ACCOUNT` de camra-api ; au-delà : 413, l'app arrête d'envoyer pendant 1 h ou jusqu'à « Synchroniser »), 120 requêtes / minute / compte. L'app synchronise toutes les 45 s, après chaque réponse, au retour sur la fenêtre et sur demande.
 - Conflits (v0.11.1) : si une conversation a changé sur ce PC **et** ailleurs depuis la dernière synchro, l'app garde les deux versions ; la plus ancienne devient une nouvelle conversation « (autre version) ». Une conversation où l'agent travaille n'est jamais sautée pour de bon : l'app y revient au passage suivant.
+- Import de ChatGPT ou Claude : chaque message importé porte `via` = `chatgpt` ou `claude`. Le site importe par `POST /api/web/import`, l'app sur le PC (`Import.cs`) puis par la synchro. Une 429 n'est pas une erreur : l'app continue au passage suivant. `POST /api/library/file` `{ conversations: [200 id au plus], folder }` range en une fois celles qui n'ont pas encore de dossier.
 - Ne jamais renvoyer les conversations d'un autre compte. L'app, de son côté, n'envoie jamais à un compte les conversations venues d'un autre compte.
 - Format de `data` : la conversation telle que l'app la stocke. Champs utiles pour l'affichage web : `title`, `model`, `createdAt`, `updatedAt` et `messages[]`. Chaque message a `role` (`user` | `assistant` | `tool`) et `content`, qui est soit une chaîne Markdown, soit un tableau de parts `{type:"text",text}` / `{type:"image_url",image_url:{url}}`. Les messages `assistant` peuvent avoir `tool_calls` ; les messages `tool` sont des résultats d'outils, à replier ou masquer.
 
@@ -187,4 +188,19 @@ sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'
 - Le lien conversation → projet est gardé par le site, à part de la synchro : une conversation pas encore synchronisée peut être dans un projet, et une ancienne version de l'app ne l'efface pas.
 - À chaque tour, l'app appelle `GET /api/spaces/context?conversation=ID` → `{ space: null | { id, name, prompt, tools } }`. `prompt` s'ajoute aux instructions système. Hors ligne, la dernière réponse sert encore.
 - Jusqu'à 40 000 caractères au total, les fichiers sont dans `prompt`. Au-delà, le modèle reçoit leurs noms et deux outils, `search_project_files` et `read_project_file`, exécutés par le site (`POST /api/spaces/tool`). L'app n'accepte du site aucun autre nom d'outil.
-- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`.
+- La page passe par le bridge `spaces.call` (`SiteClient.Spaces`), qui n'accepte que `/api/spaces`, `/delete`, `/file`, `/file/delete` et `/move`, plus les chemins des assistants et des prompts ci-dessous.
+
+## Assistants et prompts du compte (`src/wwwroot/assistants.js`, `prompts.js`, camra-api `assistants.js`, `prompts.js`)
+
+- Un assistant = nom, émoji, description, consignes, 4 messages de départ au plus et fichiers (par `/api/spaces/file*`, avec `space` = id de l'assistant). Une conversation peut avoir un projet et un assistant.
+- `GET /api/assistants` liste ceux du compte et ceux ajoutés par un lien (`mine: false`). `POST /api/assistants` (créer, modifier), `/delete`, `/share {id, on}`, `/add {share}`, `/use {conversation, assistant}`. L'aperçu avant ajout lit `GET /api/app/share/ID`.
+- `GET /api/spaces/context?shared=1&conversation=ID` donne aussi les consignes de l'assistant. `shared=1` annonce que l'app limite l'assistant d'une autre personne ; sans lui, le site ne donne pas ses consignes (app 0.17 et avant).
+- `foreign: true` = assistant écrit par une autre personne. L'agent demande alors l'accord avant chaque action et chaque page web, quels que soient les réglages et les « Toujours autoriser ». Il ne reçoit pas la mémoire, et ses sous-agents ne lisent pas de page web.
+- `GET /api/prompts?lang=fr` → `{ library, mine }`, `POST /api/prompts/mine`, `/mine/delete`. Un prompt est placé dans la zone de message, jamais envoyé.
+
+## Boutique de skills et d'assistants (camra-api `shop.js`, page camra.fr/boutique/)
+
+- La page du site sert à chercher, lire, ajouter et publier. L'app l'ouvre dans le navigateur ; ce qui est ajouté au compte arrive dans l'app par les listes habituelles.
+- Skills : `GET /api/skills?shared=1` et `/api/skills/item/NOM?shared=1` donnent aussi ceux de la boutique (`scope: "shop"`, `shop` = id de la publication). Sans `shared=1`, le site ne les donne pas (app 0.17 et avant). `POST /api/shop/install {id, on: false}` retire un skill.
+- Le contenu d'un skill de la boutique commence par une ligne `[Boutique Camra : …]`. `Spaces.Foreign` la cherche dans les messages : la conversation suit alors les mêmes règles qu'avec l'assistant d'une autre personne (accord avant chaque action, pas de mémoire), jusqu'à sa fin. Le modèle ne choisit jamais un skill de la boutique tout seul.
+- Assistants : ceux de la boutique sont dans `GET /api/assistants` avec `mine: false` et `shop`, et `foreign: true` dans le contexte.

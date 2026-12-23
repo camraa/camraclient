@@ -69,7 +69,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.endswith("/models"):
             return self._json(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]})
         if self.path.endswith("/account"):
-            return self._json(200, {"object": "account", "balance": 1_234_567, "used": 42_000, "status": "active"})
+            return self._json(200, {"name": "demo", "remaining_tokens": 0, "camraTokens": {"limit": 1_276_567, "used": 42_000, "reserved": 0, "remaining": 1_234_567}})
         if self.path.endswith("/_log"):
             return self._json(200, LOG)
         self._json(404, {"error": {"message": "not found"}})
@@ -106,7 +106,7 @@ class H(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length", 0))
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if cur and cur["updated_at"] > body.get("updated_at", 0):
-                    return self._json(200, {"ok": True, "stored": False, "rev": cur["rev"]})
+                    return self._json(200, {"ok": True, "stored": False, "rev": cur["rev"], "deleted": cur["deleted"]})
                 REV += 1
                 store[sid] = {"id": sid, "rev": REV, "updated_at": body.get("updated_at", 0), "deleted": False, "title": body.get("title", ""), "data": body.get("data")}
                 LOG.append({"sync_put": sid, "device": self.headers.get("X-Camra-Device")})

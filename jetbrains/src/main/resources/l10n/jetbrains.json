@@ -1,0 +1,15 @@
+{
+  "Language of CAMRA": { "fr": "Langue de CAMRA", "es": "Idioma de CAMRA", "de": "Sprache von CAMRA", "pt-br": "Idioma do CAMRA", "it": "Lingua di CAMRA", "zh-cn": "CAMRA 的语言", "ru": "Язык CAMRA" },
+  "Automatic": { "fr": "Automatique", "es": "Automático", "de": "Automatisch", "pt-br": "Automático", "it": "Automatico", "zh-cn": "自动", "ru": "Автоматически" },
+  "Settings…": { "fr": "Réglages…", "es": "Ajustes…", "de": "Einstellungen…", "pt-br": "Configurações…", "it": "Impostazioni…", "zh-cn": "设置…", "ru": "Настройки…" },
+  "Cancel": { "fr": "Annuler", "es": "Cancelar", "de": "Abbrechen", "pt-br": "Cancelar", "it": "Annulla", "zh-cn": "取消", "ru": "Отмена" },
+  "This IDE has no embedded browser (JCEF), CAMRA needs it. Use the JetBrains runtime with JCEF: Help, Find Action, \"Choose Boot Java Runtime\".": {
+    "fr": "Cet IDE n'a pas de navigateur intégré (JCEF), CAMRA en a besoin. Utilise le runtime JetBrains avec JCEF : Help, Find Action, « Choose Boot Java Runtime ».",
+    "es": "Este IDE no tiene navegador integrado (JCEF) y CAMRA lo necesita. Usa el runtime de JetBrains con JCEF: Help, Find Action, «Choose Boot Java Runtime».",
+    "de": "Dieser IDE fehlt der eingebaute Browser (JCEF), den CAMRA braucht. Nimm die JetBrains-Laufzeit mit JCEF: Help, Find Action, „Choose Boot Java Runtime“.",
+    "pt-br": "Este IDE não tem navegador integrado (JCEF), e o CAMRA precisa dele. Use o runtime JetBrains com JCEF: Help, Find Action, “Choose Boot Java Runtime”.",
+    "it": "Questo IDE non ha un browser integrato (JCEF), necessario a CAMRA. Usa il runtime JetBrains con JCEF: Help, Find Action, «Choose Boot Java Runtime».",
+    "zh-cn": "此 IDE 没有内置浏览器（JCEF），而 CAMRA 需要它。请使用带 JCEF 的 JetBrains 运行时：Help、Find Action、“Choose Boot Java Runtime”。",
+    "ru": "В этой IDE нет встроенного браузера (JCEF), а он нужен CAMRA. Используйте JetBrains Runtime с JCEF: Help, Find Action, «Choose Boot Java Runtime»."
+  }
+}

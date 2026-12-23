@@ -27,6 +27,23 @@ public static class Updater
         catch { }
     }
 
+    /// <summary>
+    /// The part of the manifest for this system. Windows reads the top of it, as always; macOS and Linux read
+    /// platforms["osx-arm64" | "osx-x64" | "linux-x64"] { url, sha256, mirrors? } and see no update when theirs is not published.
+    /// </summary>
+    internal static JsonObject ForSystem(JsonObject m, string? rid)
+    {
+        if (rid == null) return m;
+        var o = m["platforms"]?[rid]?.DeepClone() as JsonObject ?? new JsonObject();
+        o["version"] = o["url"] == null ? Bridge.Version : m["version"]?.DeepClone();
+        o["notes"] = m["notes"]?.DeepClone();
+        o["source"] = m["source"]?.DeepClone();
+        return o;
+    }
+
+    static string? Rid => OperatingSystem.IsWindows() ? null
+        : (OperatingSystem.IsMacOS() ? "osx-" : "linux-") + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+
     static async Task<JsonObject> Manifest(TimeSpan timeout, CancellationToken ct)
     {
         var errors = new List<string>();
@@ -59,7 +76,7 @@ public static class Updater
 
     public static async Task<JsonObject> Check(TimeSpan timeout, CancellationToken ct)
     {
-        var m = await Manifest(timeout, ct);
+        var m = ForSystem(await Manifest(timeout, ct), Rid);
         var latest = m["version"]?.ToString() ?? "0.0.0";
         return new JsonObject
         {
@@ -90,12 +107,18 @@ public static class Updater
     {
         var info = await Check();
         if (info["available"]?.GetValue<bool>() != true) return false;
+#if !WINDOWS
+        await AppFolder.Update(info, progress, CancellationToken.None); // desktop/System.cs
+        AppFolder.Restart();
+        return true;
+#else
         await Apply(info, progress, CancellationToken.None);
         // this process still holds the single-instance lock: the new one waits for it to quit (Program.Main)
         var psi = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath)! };
         psi.ArgumentList.Add(SingleInstance.AfterUpdate);
         Process.Start(psi);
         return true;
+#endif
     }
 
     /// <summary>
@@ -105,14 +128,30 @@ public static class Updater
     /// </summary>
     public static async Task Apply(JsonObject info, Action<double>? progress, CancellationToken ct, string? exe = null)
     {
+        exe ??= Environment.ProcessPath!;
+        var dir = Path.GetDirectoryName(exe)!;
+        var tmp = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".new.exe");
+        await Fetch(info, tmp, progress, ct);
+        var old = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".old.exe");
+        if (File.Exists(old)) File.Delete(old);
+        File.Move(exe, old);
+        try { File.Move(tmp, exe); }
+        catch
+        {
+            File.Move(old, exe); // put the working version back
+            try { File.Delete(tmp); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>Downloads the file described by <paramref name="info"/> to <paramref name="tmp"/> and checks its SHA-256.</summary>
+    internal static async Task Fetch(JsonObject info, string tmp, Action<double>? progress, CancellationToken ct)
+    {
         var urls = DownloadUrls(info);
         if (urls.Count == 0) throw new Exception("URL de mise à jour manquante.");
         var expected = info["sha256"]?.ToString()?.Trim().ToLowerInvariant() ?? "";
         // never install an exe that cannot be checked
         if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) throw new Exception("Mise à jour refusée : empreinte SHA-256 absente ou invalide dans le manifeste.");
-        exe ??= Environment.ProcessPath!;
-        var dir = Path.GetDirectoryName(exe)!;
-        var tmp = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".new.exe");
 
         Exception? last = null;
         var ok = false;
@@ -136,16 +175,6 @@ public static class Updater
             }
         }
         if (!ok) throw new Exception("Mise à jour annulée : " + last?.Message);
-        var old = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".old.exe");
-        if (File.Exists(old)) File.Delete(old);
-        File.Move(exe, old);
-        try { File.Move(tmp, exe); }
-        catch
-        {
-            File.Move(old, exe); // put the working version back
-            try { File.Delete(tmp); } catch { }
-            throw;
-        }
     }
 
     static async Task Download(string url, string tmp, Action<double>? progress, CancellationToken ct)

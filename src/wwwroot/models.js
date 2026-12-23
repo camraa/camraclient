@@ -48,6 +48,20 @@
       .map(id => ({ id, name: pretty(id), family: family(id), rate: RATES[id] }));
   }
 
+  // What a conversation costs on the balance: tokens × rate of the model that answered. The totals also hold what no message
+  // shows any more (summary, answer written again). Same count and same rates as camra.fr (camra-api, rates.js): change both.
+  const count = v => (Number(v) > 0 ? Number(v) : 0);
+  function costOf(s) {
+    const rate = id => RATES[id] ?? 1;
+    let cost = 0, seen = 0;
+    for (const m of (s && s.messages) || []) {
+      if (!m || !m.usage) continue;
+      const n = count(m.usage.prompt) + count(m.usage.completion);
+      seen += n; cost += n * rate(m.model || s.model);
+    }
+    return cost + Math.max(0, count(s && s.promptTokens) + count(s && s.completionTokens) - seen) * rate(s && s.model);
+  }
+
   const FALLBACK = Object.keys(RATES).filter(sold);
-  window.Models = { RATES, family, pretty, normalize, FALLBACK, sold, DEFAULT, FAMILY_ORDER: FAMILIES.map(f => f[0]).concat("Autres") };
+  window.Models = { RATES, costOf, family, pretty, normalize, FALLBACK, sold, DEFAULT, FAMILY_ORDER: FAMILIES.map(f => f[0]).concat("Autres") };
 })();

@@ -1,14 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Web.WebView2.Core;
 
 namespace CamraClient;
 
-/// <summary>JSON-RPC bridge between the WebView UI and the .NET backend.</summary>
-public sealed class Bridge
+/// <summary>JSON-RPC bridge between the WebView UI and the .NET backend. The window itself is MainForm: src/Program.cs and
+/// src/Native.cs on Windows, desktop/Program.cs on macOS and Linux.</summary>
+public sealed class Bridge : IAgentHost
 {
     readonly MainForm _form;
-    readonly CoreWebView2 _core;
+    Action<string>? _quick;          // sends to the small question window, once opened (QuickWindow.cs, Windows only)
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
@@ -16,32 +16,42 @@ public sealed class Bridge
     readonly RemoteService _remote;
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
-    public Bridge(MainForm form, CoreWebView2 core)
+    public Bridge(MainForm form)
     {
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
-        _core = core;
         _agent = new Agent(this);
         _compare = new Compare(this);
-        _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; });
+        _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; }, _agent.IsRunning);
         _sync = new SyncService(Emit, id => _agent.IsRunning(id));
         _remote = new RemoteService(this, _agent, _scheduler, _sync);
-        core.WebMessageReceived += (_, e) =>
-        {
-            JsonNode? msg;
-            try { msg = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
-            _ = Task.Run(() => Handle(msg));
-        };
+        form.OnMessage = json => Receive(json, form.PostJson);
     }
 
-    void Post(JsonNode n)
+    void Receive(string json, Action<string> from)
+    {
+        JsonNode? msg;
+        try { msg = JsonNode.Parse(json); } catch { return; }
+        _ = Task.Run(() => Handle(msg, from));
+    }
+
+    /// <summary>A second page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
+    public Action<string> Attach(Action<string> post)
+    {
+        _quick = post;
+        return json => Receive(json, post);
+    }
+
+    /// <param name="to">null = an event, for every page.</param>
+    void Post(JsonNode n, Action<string>? to = null)
     {
         var json = n.ToJsonString();
-        if (_form.IsDisposed) return;
-        try { _form.BeginInvoke(() => { try { _core.PostWebMessageAsJson(json); } catch { } }); } catch { }
+        if (to != null) { to(json); return; }
+        _form.PostJson(json);
+        _quick?.Invoke(json);
     }
 
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
@@ -53,7 +63,7 @@ public sealed class Bridge
         Post(new JsonObject { ["event"] = ev, ["data"] = data });
     }
 
-    async Task Handle(JsonNode? msg)
+    async Task Handle(JsonNode? msg, Action<string> from)
     {
         var id = msg?["id"]?.DeepClone();
         var method = msg?["method"]?.GetValue<string>() ?? "";
@@ -62,12 +72,12 @@ public sealed class Bridge
         {
             var result = await Dispatch(method, p);
             if (result?.Parent != null) result = result.DeepClone(); // a node already used elsewhere (e.g. also emitted)
-            Post(new JsonObject { ["id"] = id?.DeepClone(), ["result"] = result });
+            Post(new JsonObject { ["id"] = id?.DeepClone(), ["result"] = result }, from);
         }
         catch (Exception ex)
         {
             // fresh id node: the one above may already be attached to the failed reply
-            Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message });
+            Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message }, from);
         }
     }
 
@@ -207,8 +217,7 @@ public sealed class Bridge
             {
                 var cwd = S(p, "cwd");
                 if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", $"-d \"{cwd}\"") { UseShellExecute = true }); }
-                catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = cwd, UseShellExecute = true }); }
+                Platform.OpenTerminal(cwd);
                 return true;
             }
             case "changes.list": return Changes.List(S(p, "id"));
@@ -268,10 +277,8 @@ public sealed class Bridge
                 McpConfig.Ensure();
                 var file = McpConfig.FilePath;
                 if (p["folder"]?.GetValue<bool>() == true)
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
-                else
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true }); }
-                    catch { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{file}\"") { UseShellExecute = true }); }
+                    Platform.RevealFile(file);
+                else Platform.EditFile(file);
                 return file;
             }
 
@@ -291,16 +298,20 @@ public sealed class Bridge
             case "session.export":
             {
                 var s = Sess(p);
-                var md = S(p, "markdown");
+                var md = S(p, "markdown");                              // the page itself for html and pdf
+                var ext = S(p, "ext") is "html" or "pdf" or "docx" ? S(p, "ext") : "md";
                 var name = string.Concat(s.Title.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
                 var path = await OnUi(() =>
                 {
-                    var html = S(p, "ext") == "html";
-                    using var d = new SaveFileDialog { FileName = name + (html ? ".html" : ".md"), Filter = html ? L.T("Page web") + "|*.html" : "Markdown|*.md|" + L.T("Texte") + "|*.txt", Title = L.T("Exporter la conversation") };
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
+                    return _form.AskSave(name + "." + ext, "", ext switch
+                        { "html" => L.T("Page web") + "|*.html", "pdf" => "PDF|*.pdf", "docx" => "Word|*.docx", _ => "Markdown|*.md|" + L.T("Texte") + "|*.txt" }, L.T("Exporter la conversation"));
                 });
                 if (path == null) return false;
-                await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
+#if WINDOWS
+                if (ext == "pdf") await await OnUi(() => _form.SavePdf(md, path)); else
+#endif
+                if (ext == "docx") await File.WriteAllBytesAsync(path, Convert.FromBase64String(S(p, "data")));
+                else await File.WriteAllTextAsync(path, md, new System.Text.UTF8Encoding(false));
                 return path;
             }
 
@@ -308,11 +319,7 @@ public sealed class Bridge
             {
                 var file = Artifacts.FileName(S(p, "name"));
                 var ext = Path.GetExtension(file);
-                var path = await OnUi(() =>
-                {
-                    using var d = new SaveFileDialog { FileName = file, DefaultExt = ext, Filter = (ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html") };
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileName : null;
-                });
+                var path = await OnUi(() => _form.AskSave(file, ext, ext == ".svg" ? "SVG|*.svg" : L.T("Page web") + "|*.html", ""));
                 if (path == null) return false;
                 await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
                 return path;
@@ -330,10 +337,29 @@ public sealed class Bridge
                 await OnUi(() => { _form.ToggleFullscreen(); return true; });
                 return true;
             case "window.minimize":
-                await OnUi(() => { _form.WindowState = FormWindowState.Minimized; return true; });
+                await OnUi(() => { _form.Minimize(); return true; });
                 return true;
             case "window.hotkey":
                 return await OnUi(() => _form.ApplyHotkey());
+#if WINDOWS
+            case "quick.show":
+                await OnUi(() => { _ = _form.ShowQuick(); return true; });
+                return true;
+            case "quick.hide":
+                return await OnUi(() => { _form.Quick?.Hide(); return true; });
+            case "quick.fit":
+                return await OnUi(() => { _form.Quick?.Fit(p["height"]?.GetValue<int>() ?? 0); return true; });
+            case "quick.clipboard":
+                return await OnUi(QuickWindow.ReadClipboard);
+            case "quick.open": // go on in the main window
+                return await OnUi(() =>
+                {
+                    _form.Quick?.Hide();
+                    _form.ShowFromTray();
+                    Emit("app.open", new JsonObject { ["id"] = S(p, "id") });
+                    return true;
+                });
+#endif
             case "app.quit":
                 await OnUi(() => { _form.Quit(); return true; });
                 return true;
@@ -342,10 +368,10 @@ public sealed class Bridge
                 var title = S(p, "title"); var text = S(p, "text");
                 await OnUi(() =>
                 {
-                    if (Form.ActiveForm != _form || !_form.Visible)
+                    if (!_form.AppActive) // not while one of our windows is in use
                     {
                         _form.Balloon(title, text);
-                        FlashWindow.Flash(_form);
+                        _form.Flash();
                     }
                     return true;
                 });
@@ -356,6 +382,8 @@ public sealed class Bridge
             case "stats.usage": return await Task.Run(Features.Stats);
 
             case "compare.start": return _compare.Start(p["models"] as JsonArray ?? new JsonArray(), S(p, "text"), p["images"] as JsonArray);
+            case "compare.keep":
+                return Store.Summary(Compare.Keep(S(p, "model"), S(p, "text"), S(p, "answer"), p["prompt"]?.GetValue<long>() ?? 0, p["completion"]?.GetValue<long>() ?? 0, p["cwd"]?.ToString()));
             case "compare.stop": _compare.Stop(S(p, "runId")); return true;
 
             case "git.status": return await Features.GitStatus(S(p, "cwd"));
@@ -379,38 +407,24 @@ public sealed class Bridge
                 return c2 == 0 ? "Dépôt créé." : o2.Trim();
             }
 
+            case "git.publishInfo": return await GitPublish.Info(S(p, "cwd"));
+            case "git.draft": return await GitPublish.Draft(S(p, "cwd"), S(p, "model") is { Length: > 0 } gm ? gm : store.Settings.DefaultModel, S(p, "base"));
+            case "git.publish": return await GitPublish.Run(S(p, "cwd"), p, x => Emit("git.step", new JsonObject { ["cwd"] = S(p, "cwd"), ["step"] = x }));
+
             case "parallel.start":
             {
-                // creates one git worktree + one conversation per model, and sends the same prompt to each
-                var cwd = S(p, "cwd");
-                var text = S(p, "text");
-                if (text.Trim() == "") throw new Exception("Écris la tâche à confier aux agents.");
-                var models = (p["models"] as JsonArray ?? new JsonArray()).Select(m => m!.ToString()).Where(m => m != "").Take(4).ToList();
-                if (models.Count < 2) throw new Exception("Choisis au moins deux agents.");
-                var created = new JsonArray();
-                int i = 0;
-                foreach (var model in models)
-                {
-                    i++;
-                    var wt = await Features.WorktreeCreate(cwd, $"agent{i}-{model}");
-                    var sess = store.CreateSession(wt["path"]!.ToString());
-                    sess.Model = model;
-                    sess.Mode = "agent";
-                    sess.Worktree = wt["path"]!.ToString();
-                    sess.WorktreeBranch = wt["branch"]!.ToString();
-                    sess.WorktreeRoot = wt["root"]!.ToString();
-                    var shortTitle = text.Trim().Replace('\n', ' ');
-                    sess.Title = $"[{i}] " + (shortTitle.Length > 40 ? shortTitle[..40] + "…" : shortTitle);
-                    store.SaveSession(sess);
-                    created.Add(Store.Summary(sess));
-                }
-                foreach (var c in created)
-                {
-                    var sess = store.GetSession(c!["id"]!.ToString())!;
-                    _agent.Send(sess, text, null);
-                }
+                // the same text for every model, or agents: [{model, text}] with a task each (ParallelAgents.cs)
+                var split = p["agents"] is JsonArray;
+                var list = split
+                    ? ((JsonArray)p["agents"]!).Select(a => (Store.Sold(a?["model"]?.ToString()), a?["text"]?.ToString() ?? "")).ToList()
+                    : (p["models"] as JsonArray ?? new JsonArray()).Select(m => (Store.Sold(m?.ToString()), S(p, "text"))).ToList();
+                var made = await ParallelAgents.Create(S(p, "cwd"), list, split);
+                var created = new JsonArray(made.Select(x => (JsonNode)Store.Summary(x.Session)).ToArray());
+                foreach (var (sess, text) in made) _agent.Send(sess, text, null);
                 return created;
             }
+            case "parallel.status": return await ParallelAgents.Status(S(p, "group"), _agent.IsRunning);
+            case "parallel.diff": return await ParallelAgents.Diff(Sess(p));
             case "worktree.keep":
             {
                 var s = Sess(p);
@@ -431,6 +445,15 @@ public sealed class Bridge
                 return true;
             }
 
+            case "tests.get":
+            {
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
+                var c = AutoTest.Choice(cwd);
+                return new JsonObject { ["detected"] = AutoTest.Detect(cwd), ["command"] = c?.Command ?? "", ["off"] = c?.Off == true };
+            }
+            case "tests.save": AutoTest.Save(S(p, "cwd"), S(p, "command"), p["off"]?.GetValue<bool>() == true); return SettingsJson();
+
             case "rules.get":
             {
                 var cwd = S(p, "cwd");
@@ -447,6 +470,18 @@ public sealed class Bridge
                 await File.WriteAllTextAsync(path, S(p, "content"), new System.Text.UTF8Encoding(false));
                 return path;
             }
+
+#if WINDOWS
+            case "browser.show":
+            {
+                var w = await BrowserPage();
+                await OnUi(() => { ((Form)w).Activate(); return true; });
+                return true;
+            }
+            case "browser.clear":
+                await await OnUi(() => BrowserWindow.Clear(_browser));
+                return true;
+#endif
 
             case "preview.detect": return await Features.DetectServers();
 
@@ -466,7 +501,9 @@ public sealed class Bridge
             case "dictation.engines":
             {
                 var arr = new JsonArray();
+#if WINDOWS
                 try { foreach (var r in System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()) arr.Add(r.Culture.Name); } catch { }
+#endif
                 return new JsonObject { ["windows"] = arr, ["local"] = LocalWhisper.Status(store.Settings.WhisperModel) };
             }
             case "dictation.warmup":
@@ -488,6 +525,10 @@ public sealed class Bridge
             }
             case "spaces.call":
                 return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
+            case "library.call":
+                return await SiteClient.Library(S(p, "path"), p["body"] as JsonObject is { } lb ? (JsonObject)lb.DeepClone() : null, CancellationToken.None);
+            case "search.sessions":
+                return await Task.Run(() => Search.Run(S(p, "q")));
             case "skills.builtin": // the app's own skills live in the page (translated): the agent needs them to pick one by itself
                 AccountAi.SetBuiltin((p["items"] as JsonArray ?? new JsonArray()).Deserialize<List<Skill>>(Store.Json) ?? new());
                 return true;
@@ -524,7 +565,7 @@ public sealed class Bridge
             case "share.delete":
                 return await SiteClient.Unshare(S(p, "id"), CancellationToken.None);
             case "clipboard.set":
-                await OnUi(() => { Clipboard.SetText(S(p, "text")); return true; });
+                await OnUi(() => { _form.SetClipboard(S(p, "text")); return true; });
                 return true;
 
             case "tasks.list": return TasksJson();
@@ -661,6 +702,12 @@ public sealed class Bridge
                 return r;
             }
 
+            case "session.import": // conversations of ChatGPT or Claude (Import.cs)
+                return await Task.Run(() => Import.Add(S(p, "from"), p["sessions"] as JsonArray ?? new JsonArray()));
+
+            case "session.branch":
+                return Store.Summary(Rewind.Branch(Sess(p), p["index"]?.GetValue<int>() ?? -1, p["edit"]?.GetValue<bool>() == true));
+
             case "crash.pending": return Crash.Pending();
             case "crash.send": return await Crash.Send(CancellationToken.None);
             case "crash.discard": Crash.Discard(); return true;
@@ -689,6 +736,10 @@ public sealed class Bridge
                 _agent.Approve(S(p, "id"), S(p, "callId"), S(p, "decision"), S(p, "rule"));
                 return true;
 
+            case "tool.plan":
+                _agent.AnswerPlan(S(p, "id"), S(p, "callId"), p["answer"]?.DeepClone() as JsonObject);
+                return true;
+
             case "tool.answer":
                 _agent.Answer(S(p, "id"), S(p, "callId"), p["answers"]?.DeepClone() as JsonArray);
                 return true;
@@ -701,25 +752,13 @@ public sealed class Bridge
             }
 
             case "dialog.folder":
-                return await OnUi(() =>
-                {
-                    using var d = new FolderBrowserDialog { Description = L.T("Choisir le dossier du projet"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
-                    var init = S(p, "initial");
-                    if (Directory.Exists(init)) d.InitialDirectory = init;
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.SelectedPath : null;
-                });
+                return await OnUi(() => _form.AskFolder(L.T("Choisir le dossier du projet"), S(p, "initial")));
 
             case "dialog.files":
             {
                 var images = p["images"]?.GetValue<bool>() == true;
-                var paths = await OnUi(() =>
-                {
-                    using var d = new OpenFileDialog { Multiselect = true, Title = images ? L.T("Ajouter des images") : L.T("Ajouter des fichiers") };
-                    if (images) d.Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|" + L.T("Tous les fichiers") + "|*.*";
-                    var init = S(p, "initial");
-                    if (Directory.Exists(init)) d.InitialDirectory = init;
-                    return d.ShowDialog(_form) == DialogResult.OK ? d.FileNames : null;
-                });
+                var paths = await OnUi(() => _form.AskFiles(images ? L.T("Ajouter des images") : L.T("Ajouter des fichiers"),
+                    images ? "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp|" + L.T("Tous les fichiers") + "|*.*" : "", S(p, "initial")));
                 var arr = new JsonArray();
                 if (paths == null) return arr;
                 foreach (var f in paths)
@@ -759,12 +798,12 @@ public sealed class Bridge
             {
                 var path = S(p, "path");
                 if (path == "") path = store.DataDir;
-                if (Directory.Exists(path)) System.Diagnostics.Process.Start("explorer.exe", $"\"{path}\"");
+                if (Directory.Exists(path)) Platform.OpenFolder(path);
                 return true;
             }
 
             case "devtools":
-                await OnUi(() => { _core.OpenDevToolsWindow(); return true; });
+                await OnUi(() => { _form.OpenDevTools(); return true; });
                 return true;
 
             case "window.title":
@@ -772,13 +811,32 @@ public sealed class Bridge
                 return true;
 
             case "notify":
-                await OnUi(() => { if (Form.ActiveForm != _form) FlashWindow.Flash(_form); return true; });
+                await OnUi(() => { if (!_form.IsActive) _form.Flash(); return true; });
                 return true;
 
             default:
                 throw new Exception("Méthode inconnue : " + method);
         }
     }
+
+#if WINDOWS
+    BrowserWindow? _browser;
+    readonly SemaphoreSlim _browserGate = new(1, 1);
+
+    /// <summary>The window of the agent's browser, opened when there is none.</summary>
+    public async Task<IBrowserPage> BrowserPage()
+    {
+        await _browserGate.WaitAsync();
+        try
+        {
+            if (_browser is not { IsDisposed: false }) _browser = await await OnUi(() => BrowserWindow.Open(_agent.Stop));
+            return _browser;
+        }
+        finally { _browserGate.Release(); }
+    }
+
+    public void BrowserDone(string sessionId) => _browser?.Release(sessionId);
+#endif
 
     CancellationTokenSource? _linkCts;
     CancellationTokenSource? _mcpLogin;
@@ -827,19 +885,5 @@ public sealed class Bridge
         var tcs = new TaskCompletionSource<T>();
         _form.BeginInvoke(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } });
         return tcs.Task;
-    }
-}
-
-static class FlashWindow
-{
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
-    public static void Flash(Form f)
-    {
-        var fi = new FLASHWINFO { hwnd = f.Handle, dwFlags = 3 | 12, uCount = 3, dwTimeout = 0 };
-        fi.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(fi);
-        FlashWindowEx(ref fi);
     }
 }

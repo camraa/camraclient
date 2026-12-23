@@ -7,6 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: https://cdn.discordapp.com">
 <title>CAMRA</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="autonomy.css">
+<link rel="stylesheet" href="autotest.css">
 </head>
 <body>
 <canvas id="bg"></canvas>
@@ -20,6 +22,7 @@
   <button class="icon-btn" id="btn-newtab" title="Nouvelle conversation (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
   <div class="spacer"></div>
   <button class="balance-pill" id="balance-pill" title="Solde du compte"><span class="dot"></span><span id="balance-text">—</span></button>
+  <button class="btn primary sm hidden" id="balance-topup">Recharger ↗</button>
   <button class="icon-btn" id="btn-skills" title="Skills et extensions"><svg viewBox="0 0 24 24"><path d="M5 4h6v6H5zM13 4h6v6h-6zM5 14h6v6H5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M16 14v6M13 17h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
   <button class="icon-btn" id="btn-panels" title="Panneaux"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.7"/></svg></button>
   <button class="icon-btn" id="btn-models" title="Modèles"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="17.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>
@@ -30,8 +33,9 @@
 <div id="app">
   <aside id="sidebar" class="hidden">
     <div class="side-head">
-      <input id="side-filter" placeholder="Filtrer les conversations">
+      <input id="side-filter" placeholder="Rechercher dans les conversations">
       <select id="side-space" class="hidden" title="Projet"></select>
+      <div id="side-lib" class="hidden"></div>
       <label class="chk"><input type="checkbox" id="side-archived"> Archivées</label>
     </div>
     <div id="side-list"></div>
@@ -108,6 +112,7 @@
           <button data-page="memory">Mémoire</button>
           <button data-page="extensions">Extensions</button>
           <button data-page="spaces">Projets</button>
+          <button data-page="assistants">Assistants</button>
           <button data-page="projects">Dossiers</button>
           <button data-page="tasks">Tâches programmées</button>
           <button data-page="server">Serveur</button>
@@ -168,6 +173,7 @@
       <button class="pick" id="pick-mode"><span id="pick-mode-label">Agent</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
       <div class="spacer"></div>
       <span class="ctx-meter" id="ctx-meter" title="Contexte utilisé"></span>
+      <button class="icon-btn sm" id="btn-voice" aria-pressed="false" title="Conversation vocale (Ctrl+Shift+Y) : tu parles, Camra répond à voix haute"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <button class="send" id="btn-send" title="Envoyer (Entrée)"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button class="send stop hidden" id="btn-stop" title="Arrêter (Échap)"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
     </div>
@@ -183,6 +189,8 @@
 <script src="models.js"></script>
 <script src="i18n.js"></script>
 <script src="i18n-more.js"></script>
+<script src="i18n-autonomy.js"></script>
+<script src="i18n-autotest.js"></script>
 <script src="app.js"></script>
 <script src="app2.js"></script>
 <script src="app3.js"></script>
@@ -197,5 +205,16 @@
 <script src="app11.js"></script>
 <script src="app12.js"></script>
 <script src="spaces.js"></script>
+<script src="autonomy.js"></script>
+<script src="autotest.js"></script>
+<script src="browser.js"></script>
+<script src="prompts.js"></script>
+<script src="assistants.js"></script>
+<script src="docx.js"></script>
+<script src="library.js"></script>
+<script src="voice.js"></script>
+<script src="app13.js"></script>
+<script src="import.js"></script>
+<script src="import-ui.js"></script>
 </body>
 </html>

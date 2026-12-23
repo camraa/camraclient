@@ -1,6 +1,6 @@
 'use strict';
-// The agent's tools. Reading is free, limited to the folders open in VS Code; every write or command goes
-// through host.approve() first. `host` is what depends on VS Code (see extension.js), so this file is testable alone.
+// The agent's tools, also used by the command line (cli/). Reading is free, limited to the project folders; every
+// write or command goes through host.approve() first. `host` is what depends on VS Code (see extension.js), so this file is testable alone.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -51,12 +51,12 @@ async function real(file) {
     }
 }
 
-/** Absolute path of a file named by the model. Throws outside the open folders, links included. */
+/** Absolute path of a file named by the model. Throws outside the project folders, links included. */
 async function resolve(roots, name) {
     const file = path.resolve(roots[0], String(name || '.').trim().replace(/^"|"$/g, ''));
     const target = await real(file);
     for (const root of roots) if (inside(await real(root), target)) return file;
-    throw new Error(`Refused: ${file} is outside the folders open in VS Code.`);
+    throw new Error(`Refused: ${file} is outside the project folders.`);
 }
 
 /** Files that VS Code, git or a container run by themselves: "always allow edits" never covers them. */
@@ -127,6 +127,7 @@ function run(command, cwd, seconds, signal) {
 
 /**
  * Runs one tool call and returns the text given to the model. Only an abort throws.
+ * host.run(command, folder, seconds, signal) -> text, optional, replaces the shell of this machine (GitHub agent).
  * host: { roots, read(file) -> {text, readOnly} | null, apply({file, before, after}) -> note, problems(file | null), approve(request) -> bool }
  */
 async function execute(name, args, host, signal) {
@@ -140,7 +141,7 @@ async function execute(name, args, host, signal) {
             if (!command.trim()) return 'Error: empty command.';
             if (!(await host.approve({ kind: 'command', command }))) return refused;
             signal?.throwIfAborted();
-            return await run(command, host.roots[0], Math.min(600, Math.max(1, int(args.timeout_seconds, 120))), signal);
+            return await (host.run || run)(command, host.roots[0], Math.min(600, Math.max(1, int(args.timeout_seconds, 120))), signal);
         }
         if (name === 'get_problems') return trunc((await host.problems(args.path ? await resolve(host.roots, args.path) : null)) || 'No problem.');
         if (!DEFINITIONS.some((d) => d.function.name === name)) return `Error: unknown tool "${name}".`;
@@ -162,7 +163,7 @@ async function execute(name, args, host, signal) {
         }
 
         const current = await read(file).catch((err) => { if (err.code === 'ENOENT' && name === 'write_file') return null; throw err; });
-        if (current?.readOnly) return 'Error: this file is not in UTF-8. Nothing was changed: the user can open it in VS Code and save it in UTF-8.';
+        if (current?.readOnly) return 'Error: this file is not in UTF-8. Nothing was changed: the user can open it in an editor and save it in UTF-8.';
         const before = current ? current.text : null;
         const after = name === 'write_file' ? String(args.content ?? '') : replaceOnce(before, String(args.old_string ?? ''), String(args.new_string ?? ''));
         if (before === after) return 'Nothing to change: the file already has this content.';
@@ -179,4 +180,4 @@ async function execute(name, args, host, signal) {
     }
 }
 
-module.exports = { DEFINITIONS, execute, describe, resolve, isSensitive, replaceOnce };
+module.exports = { DEFINITIONS, execute, describe, resolve, isSensitive, replaceOnce, trunc };

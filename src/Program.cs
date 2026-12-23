@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -38,11 +37,13 @@ internal static class Program
     }
 }
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
-    const string Origin = "https://app.camra.local/";
+    internal const string Origin = "https://app.camra.local/";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
     Bridge? _bridge;
+    CoreWebView2Environment? _env;
+    QuickWindow? _quick;
 
     readonly bool _startHidden;
 
@@ -96,6 +97,7 @@ public sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add(L.T("Ouvrir CAMRA"), null, (_, _) => ShowFromTray());
         menu.Items.Add(L.T("Nouvelle conversation"), null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
+        menu.Items.Add(L.T("Question rapide"), null, async (_, _) => await ShowQuick());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Quitter"), null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
@@ -121,6 +123,8 @@ public sealed class MainForm : Form
     }
 
     public void SetZoom(double z) { if (_web.CoreWebView2 != null) _web.ZoomFactor = Math.Clamp(z, 0.5, 2.0); }
+
+    public async Task<bool> SavePdf(string html, string path) { await Pdf.Save(_web.CoreWebView2.Environment, Handle, html, path); return true; }
 
     public void ToggleFullscreen()
     {
@@ -162,11 +166,32 @@ public sealed class MainForm : Form
     {
         if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId)
         {
-            if (Visible && Form.ActiveForm == this && WindowState != FormWindowState.Minimized) { if (Store.Instance.Settings.CloseToTray) Hide(); else WindowState = FormWindowState.Minimized; }
+            if (Store.Instance.Settings.HotkeyAction != "window")
+            {
+                if (_quick is { Visible: true } && Form.ActiveForm == _quick) _quick.Hide();
+                else _ = ShowQuick();
+            }
+            else if (Visible && Form.ActiveForm == this && WindowState != FormWindowState.Minimized) { if (Store.Instance.Settings.CloseToTray) Hide(); else WindowState = FormWindowState.Minimized; }
             else { ShowFromTray(); _bridge?.Emit("app.quickask", null); }
         }
         base.WndProc(ref m);
     }
+
+    /// <summary>The small question window (QuickWindow.cs). If it cannot open, the main window does the job.</summary>
+    public async Task ShowQuick()
+    {
+        if (_bridge == null || _env == null) return; // still starting
+        try { await (_quick ??= new QuickWindow(_bridge)).Open(_env); }
+        catch (Exception ex)
+        {
+            Crash.Capture(ex, "quick");
+            _quick?.Dispose();
+            _quick = null;
+            ShowFromTray();
+            _bridge.Emit("app.quickask", null);
+        }
+    }
+    public QuickWindow? Quick => _quick;
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -185,8 +210,8 @@ public sealed class MainForm : Form
         try
         {
             var dataDir = Path.Combine(Store.Instance.DataDir, "webview");
-            var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
-            await _web.EnsureCoreWebView2Async(env);
+            _env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            await _web.EnsureCoreWebView2Async(_env);
         }
         catch (Exception ex)
         {
@@ -200,6 +225,35 @@ public sealed class MainForm : Form
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.Settings.IsZoomControlEnabled = false;
+        Serve(core);
+        // The frame of the artifacts runs code written by the model. Its page allows no network request; going to another
+        // address would be the one way left to send something out or show another site, so that is refused too.
+        core.FrameCreated += (_, a) =>
+        {
+            if (a.Frame.Name != "camra-artifact") return;
+            a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
+        };
+        core.PermissionRequested += (_, a) =>
+        {
+            // microphone for dictation, clipboard for paste; only for the app's own pages
+            if (a.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase) &&
+                a.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead)
+            {
+                a.State = CoreWebView2PermissionState.Allow;
+                a.SavesInProfile = true;
+            }
+        };
+        core.WebMessageReceived += (_, e) => OnMessage?.Invoke(e.WebMessageAsJson);
+        _bridge = new Bridge(this);
+        SetZoom(Store.Instance.Settings.Zoom);
+        ApplyHotkey();
+        core.Navigate(Origin + "index.html");
+        if (_startHidden) BeginInvoke(Hide);
+    }
+
+    /// <summary>The pages come from the exe, and nothing else is ever loaded in the window.</summary>
+    internal static void Serve(CoreWebView2 core)
+    {
         core.AddWebResourceRequestedFilter(Origin + "*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, a) =>
         {
@@ -224,28 +278,6 @@ public sealed class MainForm : Form
                 OpenExternal(a.Uri);
             }
         };
-        // The frame of the artifacts runs code written by the model. Its page allows no network request; going to another
-        // address would be the one way left to send something out or show another site, so that is refused too.
-        core.FrameCreated += (_, a) =>
-        {
-            if (a.Frame.Name != "camra-artifact") return;
-            a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
-        };
-        core.PermissionRequested += (_, a) =>
-        {
-            // microphone for dictation, clipboard for paste; only for the app's own pages
-            if (a.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase) &&
-                a.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead)
-            {
-                a.State = CoreWebView2PermissionState.Allow;
-                a.SavesInProfile = true;
-            }
-        };
-        _bridge = new Bridge(this, core);
-        SetZoom(Store.Instance.Settings.Zoom);
-        ApplyHotkey();
-        core.Navigate(Origin + "index.html");
-        if (_startHidden) BeginInvoke(Hide);
     }
 
     static void OpenExternal(string uri)
@@ -253,26 +285,4 @@ public sealed class MainForm : Form
         if (uri.StartsWith("http://") || uri.StartsWith("https://"))
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
     }
-}
-
-internal static class Resources
-{
-    static readonly Assembly Asm = typeof(Resources).Assembly;
-    static readonly Dictionary<string, string> Names =
-        Asm.GetManifestResourceNames().ToDictionary(n => n.Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase);
-
-    public static Stream? Open(string path) =>
-        Names.TryGetValue("wwwroot/" + Uri.UnescapeDataString(path), out var n) ? Asm.GetManifestResourceStream(n) : null;
-
-    public static string Mime(string path) => Path.GetExtension(path).ToLowerInvariant() switch
-    {
-        ".html" => "text/html; charset=utf-8",
-        ".css" => "text/css; charset=utf-8",
-        ".js" => "text/javascript; charset=utf-8",
-        ".svg" => "image/svg+xml",
-        ".png" => "image/png",
-        ".ico" => "image/x-icon",
-        ".woff2" => "font/woff2",
-        _ => "application/octet-stream"
-    };
 }

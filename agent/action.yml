@@ -1,0 +1,37 @@
+name: Camra agent
+description: Ask Camra to change your code from a GitHub issue. It works on GitHub's machine and opens a pull request. Uses the tokens of your camra.fr account.
+author: Camra
+branding:
+  icon: cloud
+  color: purple
+inputs:
+  api-key:
+    description: Your Camra API key, from a repository secret. Never write it in the workflow file.
+    required: true
+  model:
+    description: camra-gpt, camra-arion or camra-beast
+    default: camra-gpt
+  effort:
+    description: low, medium or high. Empty = the default of the model.
+    default: ''
+  language:
+    description: Language of the answers, for example "French". Empty = the language of the request.
+    default: ''
+  instructions:
+    description: Rules of the project (how to run the tests, what not to touch).
+    default: ''
+  image:
+    description: Docker image the commands run in, for example "python:3.13". Empty = chosen from the files of the project.
+    default: ''
+  max-minutes:
+    description: Longest time one request can take. What is done by then is kept in a draft pull request.
+    default: '30'
+  max-tokens:
+    description: Most tokens read and written for one request, before the rate of the model.
+    default: '2000000'
+  github-token:
+    description: Token that pushes the branch and opens the pull request. The default one is enough.
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: index.js

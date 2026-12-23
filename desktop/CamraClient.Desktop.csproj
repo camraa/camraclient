@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- CAMRA Client for macOS and Linux: the code of ../src with another window (Photino: WKWebView on macOS, WebKitGTK on Linux).
+       The Windows app is ../src/CamraClient.csproj and uses nothing from this folder. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RuntimeIdentifiers>osx-arm64;osx-x64;linux-x64</RuntimeIdentifiers>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CamraClient</AssemblyName>
+    <RootNamespace>CamraClient</RootNamespace>
+    <Product>CAMRA Client</Product>
+    <Company>CAMRA</Company>
+    <!-- one version for the three systems: the one of the Windows project -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../src/CamraClient.csproj')), '(?&lt;=&lt;Version&gt;)[^&lt;]+'))</Version>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+    <!-- same versions as the Windows project -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs;System.cs" />
+    <Compile Include="../src/**/*.cs" Exclude="../src/Program.cs;../src/Native.cs;../src/Launcher.cs;../src/QuickWindow.cs;../src/BrowserWindow.cs;../src/Pdf.cs;../src/bin/**;../src/obj/**" LinkBase="src" />
+    <!-- artifact.html is shown inside this folder's own artifact.html, see there -->
+    <EmbeddedResource Include="../src/wwwroot/**/*" Exclude="../src/wwwroot/artifact.html" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../src/wwwroot/artifact.html" LogicalName="wwwroot/artifact-inner.html" />
+    <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot/%(Filename)%(Extension)" />
+    <None Include="../src/wwwroot/icon.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CamraClient.Desktop.Tests" />
+  </ItemGroup>
+</Project>
