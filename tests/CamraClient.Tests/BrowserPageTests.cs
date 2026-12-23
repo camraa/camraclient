@@ -4,7 +4,7 @@ namespace CamraClient.Tests;
 /// The agent's browser in its real window (WebView2, so Windows only), on a small site made of traps.
 /// *.test names lead to that site: they stand for public sites, since a site on this PC follows softer rules.
 /// </summary>
-[Collection("browser")]
+[Collection("settings")]
 public class BrowserPageTests
 {
     [Fact]

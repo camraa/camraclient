@@ -31,17 +31,16 @@ public static class Tools
 
     public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command" };
 
-    /// <summary>What a sub-agent may use: reading only, never something that needs an authorization.</summary>
-    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", "web_fetch" };
+    /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
+    static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search" };
 
-    /// <param name="remote">Turn asked from camra.fr: a page download could send files out, and nobody is asked inside a sub-agent.</param>
-    public static JsonArray SubAgentDefinitions(bool remote)
+    public static JsonArray SubAgentDefinitions()
     {
         var res = new JsonArray();
         foreach (var d in Definitions("agent"))
         {
             var n = d!["function"]!["name"]!.ToString();
-            if (SubAgent.Contains(n) && !RequiresApproval(n) && !(remote && n == "web_fetch")) res.Add(d.DeepClone());
+            if (SubAgent.Contains(n) && !RequiresApproval(n)) res.Add(d.DeepClone());
         }
         return res;
     }
@@ -118,7 +117,7 @@ public static class Tools
         Fn("command_output", "Read what a background command printed since the last reading, and whether it is still running.",
             new JsonObject { ["id"] = P("string", "Id returned by run_command"), ["wait_seconds"] = P("integer", "Wait for its end, at most this long (default 0, max 300)") }, "id"),
         Fn("stop_command", "Stop a background command.", new JsonObject { ["id"] = P("string", "Id returned by run_command") }, "id"),
-        Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
+        Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web search; it cannot open web pages) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
             new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }, "task")
     );
 

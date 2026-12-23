@@ -57,11 +57,14 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
   - Chaque nouveau site demande ton accord, pour la conversation en cours. Un clic ou une saisie aussi, sauf si tu fais confiance au site ; payer, envoyer ou supprimer est redemandé à chaque fois (reconnu aux mots du bouton : une aide, pas une garantie). « Accepter automatiquement » ne compte que pour un site local (`localhost`).
   - L'agent ne lit ni n'écrit les mots de passe, cartes bancaires et codes, n'envoie pas de fichier, ne télécharge rien, et ne suit pas un lien vers un autre site sans ton accord.
-  - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes ni les fichiers de cette conversation.
+  - Une page peut contenir des instructions pièges : une fois un site public lu, « Accepter automatiquement » ne couvre plus les commandes, les fichiers, les outils MCP ni `web_fetch` dans cette conversation.
 
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
+- **Ouvrir une page web demande l'accord** (`web_fetch`), une fois par site et par conversation : une adresse peut emporter le contenu d'un fichier. Une redirection vers un autre site est rendue à l'agent, qui doit redemander. Les sous-agents cherchent sur le web mais n'ouvrent plus de page. « Accepter automatiquement » et les tâches programmées réglées pour agir seules ne demandent toujours rien.
+- **Réponse interrompue gardée** : le texte reçu avant Arrêter ou une coupure réseau reste dans la conversation.
+- **Pilotage** : seules les conversations du dossier de pilotage (et les chats synchronisés) sont envoyées à camra.fr.
 
 ### Nouveautés v0.16
 

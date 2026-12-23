@@ -250,6 +250,7 @@ public sealed class Store
 
     // ---------- sessions ----------
     readonly Dictionary<string, Session> _cache = new();
+    readonly HashSet<string> _deleted = new(); // an answer that was being written must not bring its deleted conversation back
 
     string SessionPath(string id) => Path.Combine(SessionsDir, SafeId(id) + ".json");
     static string SafeId(string id) => new(id.Where(char.IsLetterOrDigit).ToArray());
@@ -284,7 +285,7 @@ public sealed class Store
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
-        lock (_lock) AtomicWrite(SessionPath(s.Id), text);
+        lock (_lock) if (!_deleted.Contains(s.Id)) AtomicWrite(SessionPath(s.Id), text);
     }
 
     /// <summary>Writes a session received from another device, keeping its UpdatedAt.</summary>
@@ -296,6 +297,7 @@ public sealed class Store
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock)
         {
+            _deleted.Remove(s.Id);
             if (keepInCache || _cache.ContainsKey(s.Id)) _cache[s.Id] = s;
             AtomicWrite(SessionPath(s.Id), text);
         }
@@ -319,6 +321,7 @@ public sealed class Store
     {
         lock (_lock)
         {
+            if (_deleted.Contains(loaded.Id)) return;
             var s = _cache.TryGetValue(loaded.Id, out var c) ? c : loaded;
             s.SyncAccount = account;
             string text;
@@ -335,6 +338,7 @@ public sealed class Store
     {
         lock (_lock)
         {
+            _deleted.Add(id);
             _cache.Remove(id);
             var p = SessionPath(id);
             if (File.Exists(p)) File.Delete(p);

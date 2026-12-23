@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace CamraClient.Tests;
 
 /// <summary>Rules of the agent's browser that need no page (Browser.cs). With real pages: BrowserPageTests.cs.</summary>
-[Collection("browser")]
+[Collection("settings")]
 public class BrowserTests
 {
     static Session Agent(params JsonObject[] messages)
@@ -32,7 +32,7 @@ public class BrowserTests
             Assert.Empty(Offered(new Session { Mode = "chat" }));
             Assert.Empty(Offered(new Session { Mode = "plan" }));
             Assert.Empty(Offered(new Session { Mode = "agent", AutoApprove = true })); // scheduled task running on its own
-            Assert.DoesNotContain(Tools.SubAgentDefinitions(false), d => Browser.Handles(d!["function"]!["name"]!.ToString()));
+            Assert.DoesNotContain(Tools.SubAgentDefinitions(), d => Browser.Handles(d!["function"]!["name"]!.ToString()));
         }
         finally { st.BrowserControl = false; }
     }
@@ -116,7 +116,7 @@ public class BrowserTests
         var before = st.AutoAccept;
         var clean = Agent();
         var read = Agent(new JsonObject { ["role"] = "tool", ["name"] = "browser_open", ["site"] = "example.com" });
-        bool Ask(Session s, string tool, bool remote = false, bool always = false) => CamraClient.Agent.MustAsk(s, tool, new JsonObject { ["command"] = "npm test" }, remote, always);
+        bool Ask(Session s, string tool, bool remote = false, bool always = false) => CamraClient.Agent.MustAsk(s, tool, remote, always);
         try
         {
             st.AutoAccept = true;
