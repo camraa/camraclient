@@ -33,7 +33,7 @@
   }, MAC ? /^Ctrl\+\S+$/ : null);
 
   /* ---- settings that need the Windows notification area, its global shortcuts or its speech recognition */
-  const HIDE = new Set(["Fermer dans la zone de notification", "Raccourci global", "Reconnaissance Windows (secours)", "Contrôle du navigateur", "Navigateur de l'agent"]);
+  const HIDE = new Set(["Fermer dans la zone de notification", "Raccourci global", "Dicter dans tous les logiciels", "Reconnaissance Windows (secours)", "Contrôle du navigateur", "Navigateur de l'agent"]);
   const _row = row, _sel = sel;
   row = (title, ...rest) => HIDE.has(title) ? document.createComment("") : _row(title, ...rest);
   sel = (value, opts, fn) => _sel(value, opts.filter(o => o[0] !== "windows"), fn);

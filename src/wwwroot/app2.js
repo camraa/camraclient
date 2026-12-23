@@ -952,7 +952,7 @@ window.renderSettings = function () {
       layouts.append(b);
     }
     const hk = h("button", { class: "btn kbd-btn" }, st.hotkey || "Ctrl+Alt+Space");
-    hk.onclick = () => recordKey(hk, async c => { if (!/^(Ctrl|Alt|Shift)\+/.test(c)) return toast("Utilise au moins Ctrl ou Alt.", "err"); await saveSettings({ hotkey: c }); const r = await rpc("window.hotkey"); toast(r === "ok" ? "Raccourci global : " + c : r === "taken" ? "Ce raccourci est déjà pris par une autre application." : "Raccourci invalide", r === "ok" ? "ok" : "err"); renderSettings(); });
+    hk.onclick = () => recordKey(hk, async c => { if (!/^(Ctrl|Alt|Shift)\+/.test(c)) return toast("Utilise au moins Ctrl ou Alt.", "err"); if (st.dictateAnywhere && c === st.dictateHotkey) return toast("Ce raccourci sert déjà à la dictée dans tous les logiciels.", "err"); await saveSettings({ hotkey: c }); const r = await rpc("window.hotkey"); toast(r === "ok" ? "Raccourci global : " + c : r === "taken" ? "Ce raccourci est déjà pris par une autre application." : "Raccourci invalide", r === "ok" ? "ok" : "err"); renderSettings(); });
     page.append(h("h2", {}, "Préférences"), h("p", { class: "sub" }, "Disposition, valeurs par défaut et comportement des conversations"),
       h("h4", {}, "Général"),
       h("div", { class: "card" },

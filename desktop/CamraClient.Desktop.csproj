@@ -35,7 +35,7 @@
 
   <ItemGroup>
     <Compile Include="Program.cs;System.cs" />
-    <Compile Include="../src/**/*.cs" Exclude="../src/Program.cs;../src/Native.cs;../src/Launcher.cs;../src/QuickWindow.cs;../src/BrowserWindow.cs;../src/Pdf.cs;../src/bin/**;../src/obj/**" LinkBase="src" />
+    <Compile Include="../src/**/*.cs" Exclude="../src/Program.cs;../src/Native.cs;../src/Launcher.cs;../src/QuickWindow.cs;../src/DictateWindow.cs;../src/BrowserWindow.cs;../src/Pdf.cs;../src/bin/**;../src/obj/**" LinkBase="src" />
     <!-- artifact.html is shown inside this folder's own artifact.html, see there -->
     <EmbeddedResource Include="../src/wwwroot/**/*" Exclude="../src/wwwroot/artifact.html" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../src/wwwroot/artifact.html" LogicalName="wwwroot/artifact-inner.html" />

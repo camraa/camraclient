@@ -8,7 +8,7 @@ namespace CamraClient;
 public sealed class Bridge : IAgentHost
 {
     readonly MainForm _form;
-    Action<string>? _quick;          // sends to the small question window, once opened (QuickWindow.cs, Windows only)
+    Action<string>? _pages;          // sends to the other pages, once opened (QuickWindow.cs, DictateWindow.cs: Windows only)
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
@@ -38,10 +38,10 @@ public sealed class Bridge : IAgentHost
         _ = Task.Run(() => Handle(msg, from));
     }
 
-    /// <summary>A second page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
+    /// <summary>Another page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
     public Action<string> Attach(Action<string> post)
     {
-        _quick = post;
+        _pages += post;
         return json => Receive(json, post);
     }
 
@@ -51,7 +51,7 @@ public sealed class Bridge : IAgentHost
         var json = n.ToJsonString();
         if (to != null) { to(json); return; }
         _form.PostJson(json);
-        _quick?.Invoke(json);
+        _pages?.Invoke(json);
     }
 
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
@@ -342,6 +342,10 @@ public sealed class Bridge : IAgentHost
             case "window.hotkey":
                 return await OnUi(() => _form.ApplyHotkey());
 #if WINDOWS
+            case "dictate.hotkey":
+                return await OnUi(() => _form.ApplyDictateHotkey());
+            case "dictate.ready" or "dictate.mark" or "dictate.write" or "dictate.idle" or "dictate.hide":
+                return await await OnUi(() => _form.Dictate?.Call(method, S(p, "text")) ?? Task.FromResult<JsonNode?>(null));
             case "quick.show":
                 await OnUi(() => { _ = _form.ShowQuick(); return true; });
                 return true;

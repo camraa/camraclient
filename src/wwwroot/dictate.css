@@ -1,0 +1,16 @@
+/* the strip shown while dictating into another application (dictate.html, DictateWindow.cs) */
+.dictate [hidden]{display:none!important}
+body.dictate{background:var(--surface);overflow:hidden;user-select:none}
+#d{display:flex;flex-direction:column;height:100vh;padding:8px 10px 10px 16px;border:1px solid var(--line2);box-sizing:border-box}
+.d-bar{display:flex;align-items:center;gap:10px;min-height:32px}
+.d-state{color:var(--muted);font-size:12px;white-space:nowrap}
+#d-wave{height:28px}
+/* two lines, always the last words */
+.d-text{flex:1;min-height:0;max-width:none;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;font-size:14px;line-height:1.45;padding-right:6px;overflow-wrap:anywhere}
+#d:not([data-phase=listen]) .dict-wave,#d:not([data-phase=listen]) .dict-time{display:none}
+#d:not([data-phase=listen]) .d-state{flex:1;overflow:hidden;text-overflow:ellipsis}
+#d:not([data-phase=listen]) .dict-dot{background:var(--accent)}
+#d[data-phase=done] .dict-dot,#d[data-phase=error] .dict-dot{display:none}
+#d[data-phase=done] .d-state{color:var(--ok)}
+#d[data-phase=error] .d-state{color:var(--err);white-space:normal}
+.dictate button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

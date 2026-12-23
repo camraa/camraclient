@@ -70,6 +70,8 @@ public sealed class Settings
     public string DictationEngine { get; set; } = "auto";   // auto (local Whisper, then Windows) | local | windows
     public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
     public string DictationLang { get; set; } = "";         // "" = interface language
+    public bool DictateAnywhere { get; set; } = true;       // shortcut that dictates into any application (DictateWindow.cs)
+    public string DictateHotkey { get; set; } = "Ctrl+Alt+D";
     public bool WebTools { get; set; } = true;
     public bool ProjectMap { get; set; } = true;
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)

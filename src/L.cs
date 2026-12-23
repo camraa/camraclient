@@ -33,6 +33,7 @@ static class L
         ["Ouvrir CAMRA"] = ["Open CAMRA", "Abrir CAMRA", "CAMRA öffnen", "Abrir o CAMRA", "Apri CAMRA", "打开 CAMRA", "Открыть CAMRA"],
         ["Nouvelle conversation"] = ["New conversation", "Nueva conversación", "Neue Unterhaltung", "Nova conversa", "Nuova conversazione", "新对话", "Новый диалог"],
         ["Question rapide"] = ["Quick question", "Pregunta rápida", "Schnelle Frage", "Pergunta rápida", "Domanda rapida", "快速提问", "Быстрый вопрос"],
+        ["La dictée dans les autres logiciels n'a pas pu s'ouvrir."] = ["Dictation in other applications could not open.", "No se ha podido abrir el dictado en otros programas.", "Das Diktat in andere Programme konnte nicht geöffnet werden.", "Não foi possível abrir o ditado em outros programas.", "Impossibile aprire la dettatura negli altri programmi.", "无法打开在其他软件中的听写。", "Не удалось открыть диктовку в других программах."],
         ["Quitter"] = ["Quit", "Salir", "Beenden", "Sair", "Esci", "退出", "Выйти"],
         ["Recherche de mises à jour…"] = ["Checking for updates…", "Buscando actualizaciones…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…", "正在检查更新…", "Поиск обновлений…"],
         ["Mise à jour vers la version {0}…"] = ["Updating to version {0}…", "Actualizando a la versión {0}…", "Update auf Version {0}…", "Atualizando para a versão {0}…", "Aggiornamento alla versione {0}…", "正在更新到版本 {0}…", "Обновление до версии {0}…"],

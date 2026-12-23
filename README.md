@@ -104,6 +104,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par Whisper sur le PC (voir v0.2), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Le moteur « API » a été retiré en v0.11.1 (le fournisseur n'a pas de `/audio/transcriptions`). Réglages → Dictée vocale (micro, transcription en direct, moteur, modèle, langue, envoi automatique, test du micro).
 - **Dictée en direct + choix du micro (v0.13.0)** : les mots s'affichent dans le champ pendant qu'on parle (passe rapide de Whisper toutes les ~0,6 s, puis phrase recorrigée en précision complète à chaque pause). Le micro se choisit dans Réglages → Dictée vocale ou par clic droit sur le bouton micro, même en pleine dictée ; s'il est débranché, l'app repasse sur le micro par défaut de Windows.
 - **Dictée peaufinée (v0.14.1)** : bandeau d'enregistrement dans le champ (onde en direct, chrono, état), modèle Whisper chargé dès le début de la dictée (premiers mots plus rapides), Entrée ou le bouton Envoyer pendant la dictée = finir la phrase puis envoyer.
+- **Dicter dans tous les logiciels** (Windows) : **Ctrl+Alt+D** dans Word, un mail ou un site ouvre un bandeau en bas de l'écran (`src/DictateWindow.cs`, `wwwroot/dictate.html`) sans prendre le clavier. Appuyer de nouveau, ou relâcher si le raccourci était maintenu, écrit le texte là où est le curseur ; Échap annule. Même micro, même Whisper local et même langue que la dictée (`wwwroot/dictation.js`). Le micro n'est ouvert que tant que le bandeau est affiché : il se ferme après 30 s de silence, et ne s'ouvre pas pendant un jeu en plein écran, qui cacherait le bandeau. Le texte est tapé touche par touche : le presse-papiers n'est jamais utilisé, sauf avec le bouton Copier. Rien n'est écrit si tu changes de fenêtre entre-temps, et Windows interdit d'écrire dans un logiciel lancé en administrateur. Réglages → Dictée vocale pour changer le raccourci ou couper.
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
@@ -128,7 +129,7 @@ Le dossier [`desktop/`](desktop/) contient la version macOS (14 et plus, Apple S
 
 - `desktop/Program.cs` : la fenêtre (mêmes membres que `src/Native.cs`). `desktop/System.cs` : clé API, instance unique, mise à jour, démarrage à l'ouverture de session. `desktop/wwwroot/os.js` : ce que l'interface dit ou fait autrement. `src/Platform.cs` : les différences entre systèmes hors de la fenêtre.
 - **Quand tu ajoutes une fonction** : un appel propre à Windows dans `src/` va dans `src/Native.cs` ou `src/Platform.cs`, sinon la CI Mac et Linux échoue. Un texte qui dit « Windows » ou « PowerShell » est adapté tout seul s'il est dans `i18n-more.js`.
-- **Pas de zone de notification ni de raccourci global** sur ces systèmes, et la dictée utilise seulement Whisper.
+- **Pas de zone de notification ni de raccourci global** sur ces systèmes, donc pas de dictée dans les autres logiciels, et la dictée utilise seulement Whisper.
 - **Clé API** : chiffrée avec une clé gardée dans le dossier de données, fermé aux autres utilisateurs (pas de DPAPI). Dossier : `~/Library/Application Support/CamraClient` ou `~/.config/CamraClient`.
 - **Mise à jour** : proposée en bas de la fenêtre. Le manifeste a une partie `platforms` par système ; sans elle, ces apps ne voient pas de mise à jour. Le `.deb` se met à jour en réinstallant le nouveau.
 - **Mac sans signature payante** : au premier lancement, macOS bloque l'app. Il faut aller dans Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ». Une mise à jour faite par l'app elle-même ne redemande rien.
@@ -265,6 +266,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Updater.cs` | Mise à jour automatique (camra.fr, GitHub en secours) |
 | `src/Launcher.cs` | Vérification et installation de la mise à jour à chaque lancement |
 | `src/LocalWhisper.cs` | Dictée vocale hors ligne (Whisper.net, DLL intégrées à l'exe, modèle téléchargé au premier usage) |
+| `src/DictateWindow.cs` | Dictée dans n'importe quel logiciel : bandeau, raccourci, écriture au clavier |
 | `tools/publish-update.ps1` | Publication d'une version sur camra.fr/download |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |
