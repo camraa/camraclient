@@ -642,7 +642,7 @@ public sealed class Bridge
             {
                 var s = Sess(p);
                 if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
-                lock (s) { s.Messages = new JsonArray(); s.Summary = ""; s.SummaryUpTo = 0; }
+                Rewind.Clear(s);
                 store.SaveSession(s);
                 return Store.Summary(s);
             }
