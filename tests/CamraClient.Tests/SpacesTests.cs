@@ -37,9 +37,10 @@ public class SpacesTests
         foreach (var tool in new[] { "remember", "forget" })
             Assert.StartsWith("Refusé", await Tools.Execute(tool, JsonNode.Parse("{}"), other, CancellationToken.None));
 
-        foreach (var tool in new[] { "run_command", "write_file", "edit_file", "mcp__x__y", "web_fetch" }) Assert.True(Agent.AlwaysAsk(tool, "agent"), tool);
-        Assert.False(Agent.AlwaysAsk("read_file", "agent"));
-        Assert.True(Agent.AlwaysAsk("web_fetch", "plan"));    // a download could send out what was read
+        // no earlier "always" nor setting of the conversation counts
+        other.AutoApprove = true;
+        foreach (var tool in new[] { "run_command", "write_file", "edit_file", "mcp__x__y", "web_fetch" }) Assert.True(Agent.MustAsk(other, tool, true, true), tool);
+        Assert.False(Agent.MustAsk(other, "read_file", true, false));
     }
 
     [Theory]
