@@ -62,10 +62,8 @@ public static class LocalWhisper
             if (File.Exists(path)) return path;
             Directory.CreateDirectory(ModelsDir);
             var tmp = path + ".part";
-            using (var req = new HttpRequestMessage(HttpMethod.Get, $"{ModelBaseUrl}/{m.File}"))
+            using (var res = await GetModel($"{ModelBaseUrl}/{m.File}", ct))
             {
-                req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
-                using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (!res.IsSuccessStatusCode) throw new Exception($"Téléchargement du modèle de dictée impossible (HTTP {(int)res.StatusCode}).");
                 var total = res.Content.Headers.ContentLength ?? m.SizeMb * 1_000_000L;
                 await using var src = await res.Content.ReadAsStreamAsync(ct);
@@ -93,6 +91,20 @@ public static class LocalWhisper
             return path;
         }
         finally { Gate.Release(); }
+    }
+
+    /// <summary>The host of the models sometimes answers 502, 503 or 504 for a moment: up to three tries.</summary>
+    static async Task<HttpResponseMessage> GetModel(string url, CancellationToken ct)
+    {
+        for (int i = 1; ; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
+            var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)res.StatusCode < 500 || i == 3) return res;
+            res.Dispose();
+            await Task.Delay(TimeSpan.FromSeconds(3 * i), ct);
+        }
     }
 
     /// <summary>Extracts the embedded whisper.cpp DLLs to Root/&lt;version&gt;/runtimes/win-x64 and points Whisper.net at them.</summary>
