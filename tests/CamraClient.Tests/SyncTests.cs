@@ -163,4 +163,40 @@ public class SyncTests : IDisposable
         await sync.Run(true);
         Assert.True(Puts > afterFirst);
     }
+
+    [Fact]
+    public async Task A_conversation_started_on_the_web_is_fetched_before_this_pc_continues_it()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var id = Guid.NewGuid().ToString("N")[..12];
+        lock (_rows) _rows[id] = new Row { Rev = ++_rev, UpdatedAt = 1000, Data = new JsonObject {
+            ["id"] = id, ["mode"] = "chat", ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "depuis le téléphone" }) } };
+
+        var s = await sync.Fetch(id);
+        Assert.True(Has(s, "depuis le téléphone"));
+        Assert.Equal("chat", s!.Mode);
+        Assert.Same(s, Store.Instance.GetSession(id));
+
+        s.Messages.Add(new JsonObject { ["role"] = "user", ["content"] = "depuis le PC" });
+        Store.Instance.SaveSession(s);
+        await sync.Run(true);
+        lock (_rows) Assert.Equal(2, _rows[id].Data!["messages"]!.AsArray().Count); // the web messages are still there
+
+        Assert.Null(await sync.Fetch("inconnue1234")); // really new
+        _http.Stop();
+        await Assert.ThrowsAnyAsync<Exception>(() => sync.Fetch("inconnue5678")); // unknown, not new
+    }
+
+    [Fact]
+    public async Task A_deleted_conversation_does_not_come_back_when_its_answer_ends()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var s = NewConversation("à supprimer");
+        Store.Instance.DeleteSession(s.Id);
+        sync.MarkDeleted(s.Id);
+        Store.Instance.SaveSession(s); // the end of the answer that was stopped
+        await sync.Run(true);
+        Assert.Null(Store.Instance.GetSession(s.Id));
+        lock (_rows) Assert.False(_rows.ContainsKey(s.Id));
+    }
 }

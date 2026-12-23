@@ -147,14 +147,17 @@ Tout ce document est implémenté côté site (camra-api `app-routes.js`, tests 
 Option « Piloter ce PC depuis camra.fr » (Réglages → Compte), désactivée par défaut. L'application ouvre une requête
 sortante vers le site : rien n'écoute sur le PC. Le site refuse si le compte n'a pas la 2FA ou moins de 50 € d'achats.
 
-- `POST /api/app/remote/poll` (clé) `{ device, name, version, folder }` → attend jusqu'à 25 s et renvoie `{ commands: [...] }` :
+- `POST /api/app/remote/poll` (clé) `{ device, name, version, folder, running, boot }` → attend jusqu'à 25 s et renvoie `{ boot, commands: [...] }`.
+  `running` = les conversations en cours ici : le site débloque les autres. `boot` = le démarrage du site que l'app connaît ; s'il a changé, le
+  site répond tout de suite et l'app renvoie les réponses en cours et les demandes d'accord en attente. Commandes :
   `{ type: "send", session, text, model? }`, `{ type: "stop", session }`, `{ type: "approve", session, call_id, decision: "allow"|"deny" }`.
   Erreurs : 403 `ERR_REMOTE_2FA`, 403 `ERR_WEB_LOCKED`.
 - `POST /api/app/remote/events` (clé) `{ device, events: [{ ev, data }] }` : les événements de l'interface
   (`turn.start`, `turn.end`, `msg.delta`, `msg.reasoning`, `msg.append`, `tool.approval`, `tool.running`, `notice`, `session.updated`),
-  envoyés par lots toutes les 400 ms, textes d'outils coupés à 4000 caractères, images retirées.
+  envoyés par lots toutes les 400 ms, renvoyés si l'envoi échoue, textes d'outils coupés à 4000 caractères, images retirées.
 - Un tour demandé depuis le web demande toujours l'autorisation pour `write_file`, `edit_file` et `run_command`, même si
   « Toujours autoriser » ou l'acceptation automatique sont actifs sur le PC. « Toujours autoriser » n'existe pas côté web.
+- Une conversation inconnue de ce PC est d'abord cherchée sur le compte (elle a pu commencer sur le web) avant d'être traitée comme nouvelle.
 - Une conversation nouvelle lancée depuis le web travaille dans `RemoteFolder` (refusée s'il n'est pas choisi).
 
 ### Appels directs (v0.14.0, `src/RemoteCalls.cs`)

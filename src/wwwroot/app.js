@@ -337,15 +337,23 @@ function updateComposer() {
 }
 const effortLabel = e => ({ low: "Rapide", medium: "Équilibré", high: "Approfondi", default: "Par défaut" }[e] || e);
 
+// same estimate as Agent.Estimate: an image counts 1,500 tokens, whatever its size
+function msgTokens(m) {
+  if (!Array.isArray(m.content)) return JSON.stringify(m).length / 4;
+  const text = m.content.filter(p => p.type !== "image_url");
+  return JSON.stringify({ ...m, content: text }).length / 4 + (m.content.length - text.length) * 1500;
+}
+function ctxInfo() {
+  if (!S.cur) return null;
+  const n = (S.cur.messages || []).slice(S.cur.summaryUpTo || 0).reduce((t, m) => t + msgTokens(m), (S.cur.summary || "").length / 4);
+  const tok = Math.round(n), lim = S.settings.contextLimit || 200000;
+  return { tok, lim, pct: Math.min(100, Math.round(tok / lim * 100)) };
+}
 function updateCtxMeter() {
   const el = $("#ctx-meter");
   if (!el) return;
   if (!S.cur) { el.textContent = ""; return; }
-  let chars = (S.cur.summary || "").length;
-  const msgs = S.cur.messages || [];
-  for (let i = S.cur.summaryUpTo || 0; i < msgs.length; i++) chars += JSON.stringify(msgs[i]).length;
-  const tok = Math.round(chars / 4), lim = S.settings.contextLimit || 200000;
-  const pct = Math.min(100, Math.round(tok / lim * 100));
+  const { tok, lim, pct } = ctxInfo();
   el.textContent = tok > 0 ? `${fmtNum(tok)} · ${pct}%` : "";
   el.title = `Contexte estimé : ${tok} / ${lim} tokens`;
 }
@@ -762,6 +770,7 @@ function appendMessage(m, index, animate = true) {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
       if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
+      if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
         let args = {};
@@ -931,11 +940,11 @@ function approvalCard(d) {
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
   const always = d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
-    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${toolLabel(d.name)} » ici`)];
-  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${(d.args.content || "").slice(0, 3000)}` :
-    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : JSON.stringify(d.args, null, 2);
+    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
+  const detail = d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+    d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name.startsWith("mcp__") ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
