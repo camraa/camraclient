@@ -8,7 +8,7 @@ Right-click in a function, **Analyse with CAMRA…** (`Ctrl+Alt+Shift+C`), then 
 - The key is in `~/.config/camra/reverse/settings.json`, readable by you only, shared by the two plugins. The names you apply are also written in the analysis project of the CAMRA app (`~/.config/camra/analyses`).
 - Only for software you have the right to study: malware analysis, defence, CTF, your own programs. Never to bypass an anti-cheat, a DRM or another protection (terms of camra.fr, section 9).
 
-**IDA** 9.0 or later (IDA Pro or IDA Home: IDA Free has no IDAPython). Unzip `camra-ida.zip` in the `plugins` folder of your IDA user folder (`%APPDATA%\Hex-Rays\IDA Pro\plugins` on Windows, `~/.idapro/plugins` elsewhere), or run `hcli plugin install camra-ida.zip`, then restart IDA.
+**IDA** 9.0 or later (IDA Pro or IDA Home: [IDA Free accepts neither IDAPython nor plugins](https://docs.hex-rays.com/editions-and-licenses/ida-features-by-edition), use Ghidra). Beta: tested in a simulated IDA only, not yet in the real one. Unzip `camra-ida.zip` in the `plugins` folder of your IDA user folder (`%APPDATA%\Hex-Rays\IDA Pro\plugins` on Windows, `~/.idapro/plugins` elsewhere), or run `hcli plugin install camra-ida.zip`, then restart IDA.
 
 **Ghidra** 11.4 or later. In the project window: *File, Install Extensions*, the green `+`, `camra-ghidra.zip`, then restart Ghidra. If your version is not the one in the file, Ghidra asks: *Install Anyway*. If the menu is not there, check CamraPlugin in the CodeBrowser: *File, Configure, Ghidra Core*.
 
@@ -16,7 +16,7 @@ Right-click in a function, **Analyse with CAMRA…** (`Ctrl+Alt+Shift+C`), then 
 
 Clic droit dans une fonction, **Analyser avec CAMRA…**, puis **Analyser** : explication, nom de la fonction et des variables, commentaires. Rien ne change avant **Appliquer** : décochez ou corrigez d’abord ce que vous voulez. **Annuler** reprend tout. Une analyse = un seul appel au modèle, compté sur votre solde camra.fr.
 
-- **IDA** 9.0 ou plus récent (IDA Pro ou IDA Home, pas IDA Free) : décompresser `camra-ida.zip` dans le dossier `plugins` de votre dossier utilisateur IDA, puis redémarrer IDA.
+- **IDA** 9.0 ou plus récent (IDA Pro ou IDA Home ; IDA Free n’accepte pas les plugins, prenez Ghidra). Bêta : testé seulement dans une IDA simulée, pas encore dans la vraie. Installation : décompresser `camra-ida.zip` dans le dossier `plugins` de votre dossier utilisateur IDA, puis redémarrer IDA.
 - **Ghidra** 11.4 ou plus récent : *File, Install Extensions*, `+`, `camra-ghidra.zip`, puis redémarrer Ghidra. Si Ghidra signale une autre version : *Install Anyway*.
 
 ## Development
