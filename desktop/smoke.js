@@ -10,6 +10,19 @@
   await check("accents", async () => { const r = await rpc("terminal.run", { cwd: S.home, command: "echo 'é → 中文 😀'" }); return r.includes("é → 中文 😀") || r; });
   // up to 10 s: a slow Mac had received 12 of them after 1.5 s
   await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); for (let i = 0; i < 100 && seen.length < 60; i++) await wait(100); return seen.length === 60 || seen.length; });
+  await check("last title wins", async () => { for (let i = 0; i < 10; i++) { await Promise.all(["a", "b", "c", "d"].map(title => rpc("session.update", { id, title }))); const t = (await rpc("session.get", { id })).title; if (t !== "d") return t; } return true; });
+  await check("settings saved together", async () => { for (let i = 0; i < 20; i++) { const accent = "#0000" + (10 + i), zoom = 1 + i / 100; await Promise.all([saveSettings({ accent }), saveSettings({ zoom })]); const s = await rpc("settings.get"); if (s.accent !== accent || s.zoom !== zoom) return [i, s.accent, s.zoom]; } await saveSettings({ accent: "#8b5cf6", zoom: 1 }); return true; });
+  // no network, conversation refused...: what was typed comes back in the field, with its file
+  await check("message kept when it cannot leave", async () => { const real = rpc, bad = [];
+    for (const refused of ["session.create", "chat.send"]) {
+      newTab(); await wait(100);
+      rpc = (m, p) => m === refused ? Promise.reject(new Error("smoke")) : real(m, p);
+      $("#input").value = "mon message"; S.attachments = [{ name: "a.txt", text: "x" }];
+      try { await submit(); } catch (e) { bad.push(refused + ": " + e); }
+      if ($("#input").value !== "mon message" || S.attachments.length !== 1) bad.push([refused, $("#input").value, S.attachments.length]);
+      $("#input").value = ""; S.attachments = [];
+    }
+    rpc = real; return !bad.length || bad; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
   // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
   await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });

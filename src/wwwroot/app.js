@@ -270,7 +270,7 @@ function renderSidebar() {
 }
 function groupOf(ts) {
   const d = new Date(ts), now = new Date();
-  const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days === 0 ? "Aujourd'hui" : days === 1 ? "Hier" : days < 7 ? "Cette semaine" : days < 31 ? "Ce mois-ci" : "Plus ancien";
 }
 
@@ -306,7 +306,7 @@ async function renameSession(id) {
 async function deleteSession(id) {
   const s = S.sessions.get(id);
   if (!(await confirmDialog("Supprimer la conversation ?", `« ${s.title} » sera supprimée définitivement.`, "Supprimer"))) return;
-  await rpc("session.delete", { id });
+  try { await rpc("session.delete", { id }); } catch (e) { return toast(e.message, "err"); }
   S.sessions.delete(id);
   closeTab(id);
   renderSidebar();
@@ -520,26 +520,39 @@ async function submit() {
     const cmd = text.slice(1).trim();
     if (!cmd) return;
     ta.value = ""; ta.dispatchEvent(new Event("input"));
-    const id = await ensureSession();
+    let id;
+    try { id = await ensureSession(); } catch (e) { return notSent(e, text); }
     try { await rpc("shell.run", { id, command: cmd }); } catch (e) { toast(e.message, "err"); }
     return;
   }
 
+  const typed = text, joined = S.attachments;
   const images = S.attachments.filter(a => a.image).map(a => a.image);
   const files = S.attachments.filter(a => a.text != null);
   if (files.length)
     text += "\n\n" + files.map(f => `Fichier joint : ${f.path || f.name}\n\`\`\`\n${f.text}\n\`\`\``).join("\n\n");
   ta.value = ""; ta.dispatchEvent(new Event("input"));
   S.attachments = []; renderAttachments();
-  const id = await ensureSession();
+  let id;
   try {
+    id = await ensureSession();
     S.running.add(id);
     updateComposer(); renderTabs();
     await rpc("chat.send", { id, text, images });
   } catch (e) {
     S.running.delete(id); updateComposer(); renderTabs();
-    toast(e.message, "err");
+    notSent(e, typed, joined);
   }
+}
+
+/* the message did not leave: it goes back in the field, without the skills added to it (they are added again), unless something else was typed */
+function notSent(e, text, attachments = []) {
+  const ta = $("#input");
+  if (!ta.value.trim() && !S.attachments.length) {
+    ta.value = text.split("\n\n[Skill «")[0]; ta.dispatchEvent(new Event("input"));
+    S.attachments = attachments; renderAttachments();
+  }
+  toast(e.message, "err");
 }
 
 /* after an answer cut by its length, or a job stopped by the limit of steps */
