@@ -1,6 +1,6 @@
 "use strict";
 /* CAMRA Client — UI translation. The UI is written in French; this layer translates
-   visible text nodes and placeholder/title attributes on the fly (MutationObserver).
+   visible text nodes and placeholder/title/aria-label attributes on the fly (MutationObserver).
    Entry: "fr": [en, es, de, pt, it, zh, ru]. More entries: i18n-more.js (I18N.add).
    Conversation content (.md, code, terminal, diffs) is never translated. */
 const I18N = (() => {
@@ -343,7 +343,7 @@ const I18N = (() => {
       else if (sysKeys && sysKeys.test(t)) out = sys(k, t, lang);
     }
     if (out == null) return s;
-    return s.replace(t, out);
+    return s.replace(t, () => out); // a function: "$&" in a text stays as it is
   }
   /* I18N.f("Il reste {X} tokens.", n): template + values, in the interface language. */
   function f(key, ...vals) {
@@ -362,9 +362,10 @@ const I18N = (() => {
     const v = tr(o);
     if (n.nodeValue !== v) n.nodeValue = v;
   }
+  const ATTRS = ["placeholder", "title", "aria-label"];
   function doAttrs(el) {
     if (el.nodeType !== 1 || skip(el.parentElement) && el.tagName !== "TEXTAREA" && el.tagName !== "INPUT") return;
-    for (const a of ["placeholder", "title"]) {
+    for (const a of ATTRS) {
       if (!el.hasAttribute(a)) continue;
       const m = attrOrig.get(el) || {};
       const cur = el.getAttribute(a);
@@ -401,7 +402,7 @@ const I18N = (() => {
           }
         } finally { busy = false; }
       });
-      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title"] });
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     }
   }
   return { set, tr, t, f, add, system, get lang() { return lang; }, get locale() { return LOCALES[lang] || "fr-FR"; } };

@@ -16,7 +16,7 @@ test("every file of translations is loaded by the page", () => {
 });
 
 test("update and status bar texts are translated whole, in every language", () => {
-  const seen = ["Téléchargement de la mise à jour… 100 %", "⬆ Mise à jour 0.20.1", "Version 0.20.1 disponible", "CAMRA GPT · Équilibré", "CAMRA GPT · Rapide", "CAMRA GPT · Approfondi",
+  const seen = ["Téléchargement de la mise à jour… 100 %", "⬆ Mise à jour 0.20.1", "Version 0.20.1 disponible", "CAMRA GPT · Équilibré", "CAMRA GPT · Rapide", "CAMRA GPT · Approfondi", "Précis (large-v3-turbo), 575 Mo", "Aperçu — Claude Code",
     "Vérification impossible : Vérification des mises à jour impossible (camra.fr : HTTP 502 ; raw.githubusercontent.com : HTTP 404)."];
   for (const l of LANGS) {
     I18N.set(l);
@@ -32,7 +32,7 @@ test("update and status bar texts are translated whole, in every language", () =
 
 test("a vague template never translates one word of a sentence", () => {
   I18N.set("en");
-  for (const s of ["Rendez-vous à demain", "Un fichier posé sur le bureau", "La clé est invalide", "le chat dort"]) assert.equal(I18N.tr(s), s);
+  for (const s of ["Rendez-vous à demain", "Un fichier posé sur le bureau", "Explique le C++ pas à pas", "La clé est invalide", "le chat dort"]) assert.equal(I18N.tr(s), s);
   assert.equal(I18N.tr("il y a 5 min"), "5 min ago");
   assert.equal(I18N.tr("3 sur 9"), "3 of 9");
 });

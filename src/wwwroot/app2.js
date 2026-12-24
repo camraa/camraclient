@@ -896,7 +896,7 @@ function renderExtensions() {
       ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["binary_report", "Analyser un programme sans le lancer", "Lecture seule", "01"], ["binary_diff", "Comparer deux versions d'un programme", "Lecture seule", "≠"], ["analysis_save", "Garder noms, notes et structures", "Dans le projet d'analyse", "✎"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
-    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
+    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${I18N.t(d)}`))));
     for (const m of S.mcp) for (const t of m.tools || []) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, "⚡"), h("div", {}, h("b", {}, t), h("span", {}, `MCP ${m.name} · demande l'autorisation`))));
     inner.append(card);
     const rules = S.settings.commandRules || [];
