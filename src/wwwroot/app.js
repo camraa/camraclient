@@ -364,6 +364,11 @@ function updateCtxMeter() {
   el.title = `Contexte estimé : ${tok} / ${lim} tokens`;
 }
 
+/* Commands with a French name have an English one, shown in every other language; both always work. */
+const COMMANDS_EN = { "/debogueur": "/debugger", "/traduire": "/translate", "/importer": "/import", "/recherche": "/research", "/bibliotheque": "/library",
+  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work" };
+const commandName = n => I18N.lang === "fr" ? n : COMMANDS_EN[n] || n;
+const commandId = n => Object.keys(COMMANDS_EN).find(k => COMMANDS_EN[k] === n) || n;
 const COMMANDS = [
   { n: "/new", d: "Nouvelle conversation" },
   { n: "/clear", d: "Vider la conversation actuelle" },
@@ -387,7 +392,7 @@ function bindComposer(c) {
   const popItems = () => {
     const v = ta.value;
     if (!/^\/\S*$/.test(v)) return [];
-    return COMMANDS.filter(x => x.n.startsWith(v.toLowerCase()));
+    return COMMANDS.filter(x => commandName(x.n).startsWith(v.toLowerCase()) || x.n.startsWith(v.toLowerCase()));
   };
   const renderPop = () => {
     const items = popItems();
@@ -395,8 +400,8 @@ function bindComposer(c) {
     pop.innerHTML = "";
     popSel = Math.min(popSel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
-      const el = h("div", { class: "cmd-item" + (i === popSel ? " sel" : "") }, h("span", { class: "n" }, it.n), h("span", { class: "d" }, it.d));
-      el.onmousedown = e => { e.preventDefault(); ta.value = it.n; pop.classList.add("hidden"); submit(); };
+      const el = h("div", { class: "cmd-item" + (i === popSel ? " sel" : "") }, h("span", { class: "n" }, commandName(it.n)), h("span", { class: "d" }, it.d));
+      el.onmousedown = e => { e.preventDefault(); ta.value = commandName(it.n); pop.classList.add("hidden"); submit(); };
       pop.append(el);
     });
   };
@@ -406,8 +411,8 @@ function bindComposer(c) {
     if (!pop.classList.contains("hidden") && items.length) {
       if (e.key === "ArrowDown") { e.preventDefault(); popSel = (popSel + 1) % items.length; renderPop(); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); popSel = (popSel - 1 + items.length) % items.length; renderPop(); return; }
-      if (e.key === "Tab") { e.preventDefault(); ta.value = items[popSel].n + " "; renderPop(); return; }
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ta.value = items[popSel].n; pop.classList.add("hidden"); submit(); return; }
+      if (e.key === "Tab") { e.preventDefault(); ta.value = commandName(items[popSel].n) + " "; renderPop(); return; }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ta.value = commandName(items[popSel].n); pop.classList.add("hidden"); submit(); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === "Escape" && S.cur && S.running.has(S.cur.id)) rpc("chat.stop", { id: S.cur.id });
@@ -510,7 +515,7 @@ async function submit() {
     const [cmd, ...rest] = text.split(/\s+/);
     const arg = rest.join(" ");
     ta.value = ""; ta.dispatchEvent(new Event("input"));
-    return runCommand(cmd.toLowerCase(), arg);
+    return runCommand(commandId(cmd.toLowerCase()), arg);
   }
 
   if (!S.settings.hasKey) return showWelcome();
@@ -1036,7 +1041,7 @@ function openPalette() {
     const sess = [...S.sessions.values()].filter(s => !s.private && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
-    const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
+    const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || commandName(c.n).includes(q) || c.d.toLowerCase().includes(q) || I18N.t(c.d).toLowerCase().includes(q))).map(c => ({ t: commandName(c.n), m: c.d, run: () => runCommand(c.n, "") }));
     items = [...cmds, ...sess, ...found];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
