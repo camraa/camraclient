@@ -118,6 +118,70 @@ public class SyncTests : IDisposable
         return s;
     }
 
+    static int Copies(string text) => Store.Instance.SessionIds().Count(id => Has(Store.Instance.Peek(id), text));
+
+    [Fact]
+    public async Task Pinning_on_the_pc_while_the_phone_adds_a_message_keeps_one_conversation()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var text = "épingle " + Guid.NewGuid();
+        var s = NewConversation(text);
+        await sync.Run(true);
+        EditOnTheWeb(s.Id, "du téléphone");
+        await Task.Delay(20);
+        s.Pinned = true;
+        s.Title = "Renommée";
+        Store.Instance.SaveSession(s);
+        await sync.Run(true);
+
+        Assert.Equal(1, Copies(text));
+        var here = Store.Instance.Peek(s.Id)!;
+        Assert.True(here.Pinned);
+        Assert.Equal("Renommée", here.Title);
+        Assert.True(Has(here, "du téléphone"));
+        var there = _rows[s.Id].Data!;
+        Assert.True(there["pinned"]!.GetValue<bool>());
+        Assert.Equal(2, there["messages"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Pinning_on_the_phone_while_the_pc_adds_a_message_keeps_one_conversation()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var text = "épingle " + Guid.NewGuid();
+        var s = NewConversation(text);
+        await sync.Run(true);
+        lock (_rows)
+        {
+            var row = _rows[s.Id];
+            row.Data!["pinned"] = true;
+            row.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 5;
+            row.Rev = ++_rev;
+        }
+        await Task.Delay(20);
+        s.Messages.Add(new JsonObject { ["role"] = "user", ["content"] = "du PC" });
+        Store.Instance.SaveSession(s);
+        await sync.Run(true);
+
+        Assert.Equal(1, Copies(text));
+        Assert.True(Store.Instance.Peek(s.Id)!.Pinned);
+        Assert.Equal(2, _rows[s.Id].Data!["messages"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Reading_a_conversation_does_not_send_it_again()
+    {
+        var sync = new SyncService((_, _) => { }, _ => false, autoRun: false);
+        var s = NewConversation("lue");
+        await sync.Run(true);
+        var (puts, date) = (Puts, s.UpdatedAt);
+        await Task.Delay(20);
+        s.Unread = false;
+        Store.Instance.SaveSession(s, touch: false);
+        await sync.Run(true);
+        Assert.Equal((puts, date), (Puts, s.UpdatedAt));
+    }
+
     static bool Has(Session? s, string text) => s != null && s.Messages.Any(m => m?["content"]?.ToString() == text);
 
     [Fact]

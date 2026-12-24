@@ -47,6 +47,17 @@ public static class GitPublish
         return c == 0 ? o.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(LooksSecret).ToList() : [];
     }
 
+    /// <summary>git add -A, without the new files that look like secrets. Returns the ones left out: they stay on disk, outside git.</summary>
+    public static async Task<List<string>> Stage(string cwd, bool withSecrets = false)
+    {
+        var secrets = withSecrets ? [] : await Secrets(cwd);
+        await Must(cwd, null, "add", "-A");
+        foreach (var f in secrets) await Features.Git(cwd, "rm", "--cached", "--quiet", "--", ":(top,literal)" + f);
+        return secrets;
+    }
+
+    public static string LeftOut(List<string> files) => files.Count == 0 ? "" : "\n" + L.T("Laissé de côté, car il peut contenir des mots de passe ou des clés : {0}", string.Join(", ", files.Take(5)) + (files.Count > 5 ? "…" : ""));
+
     static async Task<string> Root(string cwd)
     {
         if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
@@ -177,9 +188,7 @@ public static class GitPublish
         if (changes)
         {
             step?.Invoke("commit");
-            var secrets = B("secrets") ? [] : await Secrets(root);
-            await Must(root, null, "add", "-A");
-            foreach (var f in secrets) await Features.Git(root, "rm", "--cached", "--quiet", "--", f); // new files only: stays on disk
+            await Stage(root, B("secrets"));
             var (c, o) = await Features.Git(root, Slow, "commit", "-m", S("message"));
             if (c == 0) res["committed"] = true;
             else if (!o.Contains("nothing to commit") && !o.Contains("nothing added to commit")) throw new Exception(o.Trim());

@@ -247,7 +247,9 @@ public static class Installer
         SetAutoStart(false);
         try { OfficeAddin.Remove(); } catch { }
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CamraClient");
-        var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{Dir}\"" + (deleteData ? $" & rmdir /s /q \"{data}\"" : "");
+        // dictation model, reverse tools: downloaded by the app, useless without it
+        var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient");
+        var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{Dir}\" & rmdir /s /q \"{local}\"" + (deleteData ? $" & rmdir /s /q \"{data}\"" : "");
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
         if (!quiet) MessageBox.Show(L.T("CAMRA a été désinstallé."), "CAMRA", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }

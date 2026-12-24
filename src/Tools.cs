@@ -225,7 +225,7 @@ public static class Tools
             {
                 "list_dir" => ListDir(P(Arg(args, "path"))),
                 "read_file" => ReadFile(P(Arg(args, "path")), IntArg(args, "offset", 1), IntArg(args, "limit", 2000)),
-                "search" => Search(P(Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob"), jail != null),
+                "search" => Search(P(Arg(args, "path")), Arg(args, "pattern"), Arg(args, "glob"), jail != null, ct),
                 "run_command" => await Run(Arg(args, "command"), Resolve(cwd, null), Math.Clamp(IntArg(args, "timeout_seconds", 120), 1, 600), ct, s.Id, "agent"),
                 _ => $"Erreur : outil inconnu « {name} »."
             };
@@ -331,13 +331,13 @@ public static class Tools
 
     static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase) { ".git", "node_modules", "bin", "obj", ".venv", "dist", "build" };
 
-    static string Search(string dir, string pattern, string glob, bool noLinks = false)
+    static string Search(string dir, string pattern, string glob, bool noLinks, CancellationToken ct)
     {
         if (!Directory.Exists(dir)) return $"Erreur : dossier introuvable : {dir}";
         var rx = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(2));
         var sb = new StringBuilder();
         int hits = 0;
-        foreach (var f in Walk(dir, string.IsNullOrEmpty(glob) ? "*" : glob, noLinks))
+        foreach (var f in Walk(dir, string.IsNullOrEmpty(glob) ? "*" : glob, noLinks, ct))
         {
             try
             {
@@ -345,7 +345,7 @@ public static class Tools
                 int n = 0;
                 foreach (var line in TextFile.Lines(TextFile.Read(f).Text))
                 {
-                    n++;
+                    if (++n % 1000 == 0) ct.ThrowIfCancellationRequested();
                     if (rx.IsMatch(line))
                     {
                         sb.Append(Path.GetRelativePath(dir, f)).Append(':').Append(n).Append(": ").Append(line.Trim()).Append('\n');
@@ -353,22 +353,33 @@ public static class Tools
                     }
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch { }
         }
         return hits == 0 ? "Aucun résultat." : Trunc(sb.ToString());
     }
 
-    internal static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false)
+    /// <summary>A folder that leads to another one (its own parent sometimes, and the walk would never end). Unlike IsLink, false for the folders of OneDrive.</summary>
+    static bool LeadsElsewhere(string dir)
+    {
+        try { return (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0 && new DirectoryInfo(dir).LinkTarget != null; }
+        catch { return true; }
+    }
+
+    /// <summary>The files under a folder. Links to other folders are never followed.</summary>
+    /// <param name="noLinks">Leaves out the links to files too.</param>
+    internal static IEnumerable<string> Walk(string dir, string glob, bool noLinks = false, CancellationToken ct = default)
     {
         var stack = new Stack<string>();
         stack.Push(dir);
         while (stack.Count > 0)
         {
+            ct.ThrowIfCancellationRequested();
             var d = stack.Pop();
             string[] files = [], dirs = [];
             try { files = Directory.GetFiles(d, glob); dirs = Directory.GetDirectories(d); } catch { }
             foreach (var f in files) if (!noLinks || !IsLink(f)) yield return f;
-            foreach (var sd in dirs) if (!SkipDirs.Contains(Path.GetFileName(sd)) && (!noLinks || !IsLink(sd))) stack.Push(sd);
+            foreach (var sd in dirs) if (!SkipDirs.Contains(Path.GetFileName(sd)) && !(noLinks ? IsLink(sd) : LeadsElsewhere(sd))) stack.Push(sd);
         }
     }
 

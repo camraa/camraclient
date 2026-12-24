@@ -65,14 +65,14 @@ public sealed class MainForm
             .RegisterWebMessageReceivedHandler((_, m) => { if (m.StartsWith("[test] ", StringComparison.Ordinal)) Console.WriteLine(m); })
 #endif
             .RegisterCustomSchemeHandler("camra", Serve)
-            .RegisterWindowClosingHandler((_, _) => { SaveSize(); return false; });
+            .RegisterWindowClosingHandler((_, _) => !MayClose());
         var icon = Path.Combine(AppContext.BaseDirectory, "icon.png");
         if (OperatingSystem.IsLinux() && File.Exists(icon)) _win.SetIconFile(icon);
     }
 
     public void Run()
     {
-        _ = new Bridge(this);
+        _bridge = new Bridge(this);
         // one thread sends to the page, so that the messages stay in order
         new Thread(() => { foreach (var json in _out.GetConsumingEnumerable()) try { _win.Invoke(() => _win.SendWebMessage(json)); } catch { } }) { IsBackground = true }.Start();
         SingleInstance.Listen(() => _win.Invoke(() => { _win.SetMinimized(false); _win.SetTopMost(true); _win.SetTopMost(TopMostWanted); }));
@@ -104,6 +104,21 @@ public sealed class MainForm
         return new MemoryStream(Encoding.UTF8.GetBytes(html));
     }
 
+    Bridge? _bridge;
+    bool _ask = true;
+
+    /// <summary>Answers still running: asks first, then stops and saves them.</summary>
+    bool MayClose()
+    {
+        if (_bridge is { Busy: true })
+        {
+            if (_ask && _win.ShowMessage("CAMRA", Bridge.CloseQuestion, PhotinoDialogButtons.YesNo, PhotinoDialogIcon.Warning) != PhotinoDialogResult.Yes) return false;
+            Task.Run(_bridge.Shutdown).Wait(TimeSpan.FromSeconds(4));
+        }
+        SaveSize();
+        return true;
+    }
+
     void SaveSize()
     {
         var st = Store.Instance.Settings;
@@ -116,7 +131,7 @@ public sealed class MainForm
     public void PostJson(string json) { if (!_closed) _out.Add(json); }
     // on its own thread: a dialog keeps the call busy until it is closed, and the answers must go on meanwhile
     public void BeginInvoke(Action a) => Task.Run(() => _win.Invoke(a));
-    public void Quit() => _win.Close();
+    public void Quit(bool ask = true) { _ask = ask; _win.Close(); }
     public bool IsActive => _active;
     public bool AppActive => _active;
     public bool Visible => true;

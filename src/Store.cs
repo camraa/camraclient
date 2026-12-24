@@ -314,9 +314,10 @@ public sealed class Store
         return s;
     }
 
-    public void SaveSession(Session s)
+    /// <param name="touch">false: something of this PC only (read / unread, prepared summary). The conversation keeps its date and is not sent again.</param>
+    public void SaveSession(Session s, bool touch = true)
     {
-        s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (touch) s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (s.Private) return;
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
@@ -380,6 +381,7 @@ public sealed class Store
             var p = SessionPath(id);
             if (File.Exists(p)) File.Delete(p);
         }
+        Changes.Forget(id);
     }
 
     public List<JsonObject> ListSessions()

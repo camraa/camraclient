@@ -542,6 +542,20 @@ async function submit() {
   }
 }
 
+/* after an answer cut by its length, or a job stopped by the limit of steps */
+async function continueAnswer() {
+  const id = S.cur?.id;
+  if (!id || S.running.has(id)) return;
+  $$(".cut-go").forEach(b => b.remove());
+  try {
+    S.running.add(id); updateComposer(); renderTabs();
+    await rpc("chat.send", { id, text: I18N.t("Continue exactement là où tu t'es arrêté."), images: [] });
+  } catch (e) {
+    S.running.delete(id); updateComposer(); renderTabs();
+    toast(e.message, "err");
+  }
+}
+
 async function ensureSession() {
   if (S.cur) return S.cur.id;
   const sum = await rpc("session.create", { cwd: S.draft.cwd, model: S.draft.model, mode: S.draft.mode });
@@ -694,21 +708,6 @@ function openModelMenu(anchor) {
   input.focus();
 }
 
-function openModeMenu(anchor) {
-  const r = anchor.getBoundingClientRect();
-  const mode = ctxMode(), eff = ctxEffort() || "default";
-  showMenu(r.left, r.top, [
-    { header: "Mode" },
-    { label: "Agent — fichiers, recherche et shell", check: mode === "agent", run: () => setMode("agent") },
-    { label: "Chat — conversation simple", check: mode === "chat", run: () => setMode("chat") },
-    "-",
-    { header: "Effort de raisonnement" },
-    ...["default", "low", "medium", "high"].map(e => ({ label: effortLabel(e), check: eff === e, run: () => setMode(null, e) })),
-    "-",
-    { label: "Instructions personnalisées…", run: editInstructions },
-  ], "up");
-}
-
 /* ------------------------------------------------------------------ timeline */
 function renderHead() {
   const s = S.cur;
@@ -789,6 +788,10 @@ function appendMessage(m, index, animate = true) {
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
       if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content, false, saidIn(S.cur?.messages.slice(0, index))));
       if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
+      $$(".cut-go").forEach(b => b.remove());   // only the last answer can go on
+      if (m.cut && !(m.tool_calls || []).length) el.append(h("div", { class: "notice" },
+        m.cut === "length" ? h("span", {}, "Réponse coupée : elle était trop longue") : null,
+        index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
         if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
