@@ -30,6 +30,8 @@
     <PackageReference Include="System.Speech" Version="10.0.0" />
     <!-- Text of the PDF files attached or read by the agent (DocText.cs), Apache 2.0, fully managed -->
     <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- Instructions of the programs opened in Reverse mode (Code.cs), MIT, fully managed: it reads bytes, it never runs them -->
+    <PackageReference Include="Iced" Version="1.21.0" />
     <!-- Offline dictation (whisper.cpp). The runtime package only supplies the win-x64 CPU DLLs, embedded below and
          extracted on first use by LocalWhisper.cs (Whisper.net's loader cannot find them inside a single-file exe). -->
     <PackageReference Include="Whisper.net" Version="1.9.1" />

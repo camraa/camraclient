@@ -21,6 +21,7 @@ public sealed class Bridge : IAgentHost
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
         Documents.Emit = Emit;
+        Reverse.OnSaved = id => Emit("reverse.saved", id);
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
@@ -846,6 +847,11 @@ public sealed class Bridge : IAgentHost
                 await _agent.RunShell(s, S(p, "command"));
                 return true;
             }
+
+            case "reverse.pick":
+                return new JsonArray((await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à analyser"), "", S(p, "initial"))) ?? []).Select(f => (JsonNode)f).ToArray());
+            case "reverse.drop": return p["paths"]?.DeepClone(); // put there by the window (Program.cs)
+            case var _ when method.StartsWith("reverse."): return await Task.Run(() => Reverse.Call(method[8..], p));
 
             case "dialog.folder":
                 return await OnUi(() => _form.AskFolder(L.T("Choisir le dossier du projet"), S(p, "initial")));

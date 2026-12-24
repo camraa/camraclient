@@ -52,7 +52,7 @@ En C# : `Analysis.Update(id, p => …)` et `Analysis.SetSection(id, "malware", "
 | `type` | `u8 u16 u32 u64 i8 i16 i32 i64 f32 f64` (`endian` : `le` par défaut, ou `be`), `bytes`, `ascii`, `utf8`, `utf16`, `struct` |
 | `size` | octets, pour `bytes` / `ascii` / `utf8` / `utf16` : un nombre, le nom d'un champ déjà lu (`"length"`, `"length-4"`), ou `"rest"` |
 | `value` | valeur attendue (nombre, texte, ou hexadécimal pour `bytes`) : une différence est signalée |
-| `at` | position absolue, au lieu de la suite : nombre ou nom d'un champ |
+| `at` | lire ce champ à cette position absolue (nombre ou nom d'un champ) ; le champ suivant reprend là où la lecture en était |
 | `count` | pour `struct` : nombre, nom d'un champ, ou `"rest"` |
 | `fields` | pour `struct` : ses champs |
 | `description` | en clair |

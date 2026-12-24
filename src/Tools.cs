@@ -29,7 +29,7 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze, Reverse.Report, Reverse.Look, Reverse.Diff, Reverse.Save };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
@@ -155,7 +155,9 @@ public static class Tools
     public static string Describe(string name, JsonNode? args) => name switch
     {
         "run_command" => Arg(args, "command"),
-        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze => Arg(args, "path"),
+        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze or Reverse.Report or Reverse.Save => Arg(args, "path"),
+        Reverse.Look => $"{Arg(args, "path")} · {Arg(args, "what")} {Arg(args, "address")}{Arg(args, "filter")}".TrimEnd(),
+        Reverse.Diff => $"{Arg(args, "old")} → {Arg(args, "new")} {Arg(args, "function")}".TrimEnd(),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
         ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
@@ -201,6 +203,7 @@ public static class Tools
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
             if (name == ProjectMap.Tool)
                 return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
+            if (Reverse.Handles(name)) return Trunc(await Task.Run(() => Reverse.Execute(name, args, P, s, ct), ct));
             if (name == Work.Organize) return jail == null ? await Task.Run(() => Work.OrganizeFiles(s, args)) : "Refusé : indisponible depuis camra.fr.";
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);

@@ -73,6 +73,7 @@ static class L
         ["Choisir le dossier du projet"] = ["Choose the project folder", "Elegir la carpeta del proyecto", "Projektordner wählen", "Escolher a pasta do projeto", "Scegli la cartella del progetto", "选择项目文件夹", "Выбрать папку проекта"],
         ["Ajouter des images"] = ["Add images", "Añadir imágenes", "Bilder hinzufügen", "Adicionar imagens", "Aggiungi immagini", "添加图片", "Добавить изображения"],
         ["Ajouter des fichiers"] = ["Add files", "Añadir archivos", "Dateien hinzufügen", "Adicionar arquivos", "Aggiungi file", "添加文件", "Добавить файлы"],
+        ["Choisir le fichier à analyser"] = ["Choose the file to analyse", "Elegir el archivo que analizar", "Zu analysierende Datei wählen", "Escolher o arquivo a analisar", "Scegli il file da analizzare", "选择要分析的文件", "Выберите файл для анализа"],
         ["Tous les fichiers"] = ["All files", "Todos los archivos", "Alle Dateien", "Todos os arquivos", "Tutti i file", "所有文件", "Все файлы"],
         ["CAMRA — les modèles d'IA Camra pour le reverse engineering"] = ["CAMRA — Camra AI models for reverse engineering", "CAMRA — los modelos de IA Camra para ingeniería inversa", "CAMRA — die Camra-KI-Modelle für Reverse Engineering", "CAMRA — os modelos de IA Camra para engenharia reversa", "CAMRA — i modelli di IA Camra per il reverse engineering", "CAMRA — 专为逆向工程打造的 Camra AI 模型", "CAMRA — ИИ-модели Camra для реверс-инжиниринга"],
     };
