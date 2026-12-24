@@ -80,7 +80,6 @@ static class FakeModel
             Environment.SetEnvironmentVariable("CAMRA_API_KEY", oldKey);
             St.SiteUrl = site;
             St.McpServers = mcp;
-            http.Stop();
         }
     }
 }
