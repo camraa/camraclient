@@ -63,7 +63,7 @@ public static class AccountAi
         }
     }
 
-    /// <summary>Skills the model may pick. Same priority as $name: this PC, then the account, then the built-in ones.</summary>
+    /// <summary>Skills the model may pick. Same priority as $name: this PC, then the account, the plugins and the built-in ones.</summary>
     internal static List<SkillRef> Index()
     {
         lock (Lock)
@@ -71,9 +71,15 @@ public static class AccountAi
             if (!_autoSkills) return new();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return Store.Instance.Settings.Skills.Select(s => new SkillRef(s.Name, s.Description))
-                .Concat(_account).Concat(_builtin.Select(s => new SkillRef(s.Name, s.Description)))
+                .Concat(_account).Concat(Plugins.Skills().Select(s => new SkillRef(s.Name, s.Description))).Concat(_builtin.Select(s => new SkillRef(s.Name, s.Description)))
                 .Where(s => s.Description.Trim() != "" && seen.Add(s.Name)).Take(100).ToList();
         }
+    }
+
+    /// <summary>Every skill name in use outside the plugins, even without a description.</summary>
+    internal static List<string> Names()
+    {
+        lock (Lock) return Store.Instance.Settings.Skills.Concat(_builtin).Select(s => s.Name).Concat(_account.Select(s => s.Name)).ToList();
     }
 
     public static string Prompt(bool tools = true, bool memory = true)
@@ -154,6 +160,7 @@ public static class AccountAi
             if (!Regex.IsMatch(hit.Name, "^[a-z0-9_-]{1,40}$")) return "Erreur : skill introuvable.";
             content = (await SiteClient.Skills("/api/skills/item/" + hit.Name, null, ct))?["content"]?.ToString();
         }
+        content ??= Plugins.Skills().FirstOrDefault(s => Same(s.Name))?.Content;
         if (content == null) lock (Lock) content = _builtin.FirstOrDefault(s => Same(s.Name))?.Content;
         return string.IsNullOrWhiteSpace(content) ? "Erreur : skill introuvable." : $"[Skill « {hit.Name} »]\n{content}";
     }

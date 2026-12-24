@@ -1,0 +1,33 @@
+/* Work mode (work.js) */
+#home-tabs{align-self:center;width:min(320px,100%);margin:0;background:var(--surface);border:1px solid var(--line)}
+#home.work :is(#home-composer-slot,#home-project,#home-templates){display:none}
+.work-form{display:flex;flex-direction:column;gap:12px;padding:18px;border:1px solid var(--line2);border-radius:var(--radius);background:var(--surface)}
+.work-l{font-size:13.5px;font-weight:600}
+.work-form textarea{width:100%;min-height:104px;resize:vertical;padding:11px 13px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);outline:none;line-height:1.5}
+.work-form textarea:focus-visible{border-color:var(--accent)}
+.work-ideas{display:flex;flex-wrap:wrap;gap:8px}
+.work-folder{display:flex;align-items:center;gap:12px;padding:10px 13px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);text-align:left}
+.work-folder:hover{border-color:var(--muted)}
+.work-folder>span:nth-child(2){flex:1;min-width:0}
+.work-folder b,.work-folder small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-folder small{font-size:12px;color:var(--muted)}
+.work-folder .ch{font-size:12.5px;color:var(--muted)}
+.work-opt{display:flex;gap:11px;align-items:flex-start;cursor:pointer}
+.work-opt input{width:17px;height:17px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+.work-opt b{display:block;font-size:13.5px;font-weight:500}
+.work-opt small{display:block;font-size:12.5px;color:var(--muted);line-height:1.45}
+.work-go{display:flex;justify-content:flex-end}
+.work-files{display:flex;flex-direction:column;gap:8px;margin:8px 0 14px;padding:14px;border:1px solid color-mix(in srgb,var(--ok) 38%,transparent);border-radius:12px;background:color-mix(in srgb,var(--ok) 5%,var(--surface))}
+.work-files>.h{font-size:13.5px;font-weight:600}
+.work-file{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.work-file .k{width:38px;height:38px;display:grid;place-items:center;border-radius:9px;background:var(--surface3);font-size:11.5px;font-weight:700;flex:none}
+.work-file .k-w{background:#2b579a}.work-file .k-x{background:#1e7145}.work-file .k-p{background:#b7472a}.work-file .k-pdf{background:#a3262a}
+.work-file .n{flex:1 1 200px;min-width:0}
+.work-file .n b{display:block;font-size:13.5px;overflow-wrap:anywhere}
+.work-file .n small{display:block;font-size:12.5px;color:var(--muted);line-height:1.4}
+#home-tabs button:focus-visible,.work-folder:focus-visible,.work-opt input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* the form must fit the window: smaller logo, no tagline */
+#home.work{align-items:safe center}
+#home.work .brand-mark{width:44px;height:44px;margin-bottom:8px}
+#home.work .brand h1{font-size:30px}
+#home.work #home-sub{display:none}

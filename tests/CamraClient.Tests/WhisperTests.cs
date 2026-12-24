@@ -47,13 +47,8 @@ public class WhisperTests
     [Fact]
     public async Task A_cut_or_a_passing_server_error_does_not_stop_the_download()
     {
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/";
-        probe.Stop();
-        using var http = new System.Net.HttpListener();
-        http.Prefixes.Add(url);
-        http.Start();
+        using var http = FreePort.Listen(out var port);
+        var url = $"http://127.0.0.1:{port}/";
         var calls = 0;
         _ = Task.Run(async () =>
         {

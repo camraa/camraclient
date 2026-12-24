@@ -88,6 +88,7 @@ async function init() {
   // only Camra's models are sold since 15/12/2026: an older default (gpt-…, claude-…) moves to camra-gpt
   if (!Models.sold(S.settings.defaultModel)) saveSettings({ defaultModel: Models.DEFAULT });
   S.home = r.home;
+  S.windows = r.windows;
   r.sessions.forEach(s => S.sessions.set(s.id, s));
   S.draft = { model: S.settings.defaultModel, mode: S.settings.defaultMode, effort: S.settings.effort, cwd: S.settings.lastCwd || "" };
   S.tabs = (S.settings.openTabs || []).filter(id => S.sessions.has(id));
@@ -235,7 +236,7 @@ function renderHome() {
   $("#home-project-path").textContent = cwd || "";
   const box = $("#home-recent");
   box.innerHTML = "";
-  const recent = [...S.sessions.values()].filter(s => !s.archived && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && !s.private && inSpace(s.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   if (recent.length) {
     box.append(h("div", { class: "home-label" }, "Récentes"));
     for (const s of recent)
@@ -430,6 +431,7 @@ function bindComposer(c) {
     showMenu(r.left, r.top, [
       { label: "Images et fichiers", key: "Ctrl+U", run: () => pickFiles(false) },
       { label: "Bibliothèque de prompts", run: () => openPrompts() },
+      { label: "Recherche approfondie", run: () => openResearch() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
@@ -447,6 +449,7 @@ function readImageFile(f) {
 }
 const DOC_FILE = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm)$/i;
 function readTextFile(f) {
+  if (CAMRA_TABLES.RE_FILE.test(f.name) && f.size <= 30e6) return f.arrayBuffer().then(b => attachTable(f.name, b)).then(renderAttachments);
   if (DOC_FILE.test(f.name)) {
     if (f.size > 30e6) return toast("Fichier trop gros (30 Mo max).", "err");
     const d = new FileReader();
@@ -470,6 +473,7 @@ async function pickFiles(images) {
     const files = await rpc("dialog.files", { images, initial: S.cur?.cwd || S.draft.cwd });
     for (const f of files) {
       if (f.error) toast(`${f.name} : ${I18N.t(f.error)}`, "err");
+      else if (f.data) await attachTable(f.name, fromB64(f.data), f.path);
       else S.attachments.push(f);
     }
     renderAttachments();
@@ -483,6 +487,7 @@ function renderAttachments() {
     box.append(h("div", { class: "att", title: a.path || a.name },
       a.image ? h("img", { src: a.image }) : h("span", {}, "📄"),
       h("span", {}, a.name),
+      a.rows ? h("span", { class: "muted" }, I18N.f("{X} lignes", fmtNum(a.rows)) + " ·") : null,
       a.text != null ? h("span", { class: "muted" }, `≈ ${fmtNum(Math.round(a.text.length / 4))} tokens`) : null,
       a.truncated ? h("span", { style: "color:var(--amber)", title: "Seul le début du fichier est envoyé" }, "coupé") : null,
       h("button", { html: "×", onclick: () => { S.attachments.splice(i, 1); renderAttachments(); } })));
@@ -736,12 +741,13 @@ function msgText(c) {
 }
 
 /* the text of an answer; an artifact in it becomes a card that opens it in the right panel (artifacts.js) */
-function mdBody(body, text, writing) {
-  if (!CAMRA_ARTIFACTS.has(text)) { body.innerHTML = MD.render(text); return body; }
+// said: what the user wrote before it, where its charts find their files (docs.js)
+function mdBody(body, text, writing, said) {
+  if (!CAMRA_ARTIFACTS.has(text) && !/(```|~~~)[ \t]*chart/.test(text)) { body.innerHTML = MD.render(text); return body; }
   body.innerHTML = "";
   for (const p of CAMRA_ARTIFACTS.parse(text)) {
     if (p.art) body.append(CAMRA_ARTIFACTS.card(p.art, writing));
-    else body.insertAdjacentHTML("beforeend", MD.render(p.text));
+    else body.append(...CAMRA_DOCS.rich(p.text, mdNode, said));
   }
   return body;
 }
@@ -751,6 +757,8 @@ function appendMessage(m, index, animate = true) {
   if (m.role === "user") {
     if (m.shell) {
       el = h("div", { class: "msg user shell" }, h("div", { class: "bubble" }, "> " + m.shell + "\n" + (m.shellOutput || "")));
+    } else if (CAMRA_ARTIFACTS.isManual(msgText(m.content))) {   // a document changed by hand (app12.js)
+      el = h("div", { class: "msg user" }, CAMRA_ARTIFACTS.card(CAMRA_ARTIFACTS.manual(msgText(m.content))));
     } else {
       const full = msgText(m.content);
       // skills cités ($nom) : leurs instructions sont repliées sous le message
@@ -774,7 +782,7 @@ function appendMessage(m, index, animate = true) {
     } else {
       el = h("div", { class: "msg assistant" });
       if (m.reasoning) el.append(h("details", { class: "reasoning" }, h("summary", {}, "Raisonnement"), h("div", { class: "r" }, m.reasoning)));
-      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content));
+      if (m.content) el.append(mdBody(h("div", { class: "body md" }), m.content, false, saidIn(S.cur?.messages.slice(0, index))));
       if (m.interrupted) el.append(h("div", { class: "notice" }, "Réponse interrompue"));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
@@ -797,7 +805,7 @@ function appendMessage(m, index, animate = true) {
     }
   } else if (m.role === "tool") {
     const d = S.toolEls.get(m.tool_call_id);
-    const fail = /^(Erreur|L'utilisateur a refusé)/.test(m.content || "") || /\[code de sortie [1-9]/.test(m.content || "");
+    const fail = /^(Erreur|L'utilisateur a refusé)/.test(m.content || "") || /\[code de sortie [1-9]/.test((m.content || "").split("\n\n[Hook « ")[0]);
     if (d) {
       d.classList.remove("run");
       d.classList.add(fail ? "fail" : "done");
@@ -812,8 +820,8 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
+const toolLabel = n => ({ create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
@@ -833,6 +841,8 @@ function toolSummary(n, a) {
 }
 function toolDetail(n, a) {
   if (n === "write_file") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
+  if (n === "create_document") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
+  if (n === "analyze_data") return a.queries ? JSON.stringify(a.queries, null, 2) : "";
   if (n === "run_subagent") return a.task || "";
   if (n === "schedule_task") return toolTaskText(a);
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
@@ -913,7 +923,7 @@ on("turn.end", d => {
 on("session.updated", sum => {
   S.sessions.set(sum.id, sum);
   if (S.cur && S.cur.id === sum.id) {
-    S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
+    S.cur.title = sum.title; S.cur.mode = sum.mode; S.cur.work = sum.work; S.cur.model = sum.model; S.cur.cwd = sum.cwd; renderHead(); updateComposer();
     rpc("window.title", { title: `${sum.title} — CAMRA` }).catch(() => {});
   }
   // the sync can announce hundreds of them at once: draw once
@@ -955,12 +965,12 @@ function approvalCard(d) {
   const always = d.once ? [] : d.name === "schedule_task" ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
     : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
-  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" ? `${d.args.path}\n\n${d.args.content || ""}` :
+  const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" || d.name === "create_document" ? `${d.args.path}\n\n${d.args.content || ""}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
-    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "create_document" ? "L'agent veut créer ce document :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
     h("pre", {}, detail),
-    d.once ? h("p", { class: "muted" }, "Cette conversation suit un assistant ou un skill écrit par une autre personne : chaque action demande ton accord.") : null,
+    d.once ? h("p", { class: "muted" }, "Un assistant, un skill ou un plugin écrit par une autre personne sert ici : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
@@ -1013,7 +1023,7 @@ function openPalette() {
   const render = () => {
     const q = input.value.toLowerCase().trim();
     list.innerHTML = "";
-    const sess = [...S.sessions.values()].filter(s => !q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q))
+    const sess = [...S.sessions.values()].filter(s => !s.private && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
     const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
@@ -1140,6 +1150,7 @@ function bindGlobal() {
       { label: "Nouvelle conversation", key: "Ctrl+N", run: newTab },
       { label: "Rechercher", key: "Ctrl+K", run: openPalette },
       { label: "Historique", key: "Ctrl+B", run: toggleSidebar },
+      { label: "Bibliothèque", run: () => openItems() },
       "-",
       { label: "Réglages", key: "Ctrl+,", run: () => openSettings() },
       { label: "Compte & clé API", run: () => openSettings("account") },
@@ -1279,12 +1290,27 @@ const MockMemory = {
   },
 };
 
+const MockTeam = {   // GET /api/team/shared*, see team.js
+  team: { name: "Studio Nova", people: 3 },
+  items: [{ id: "0123456789ab", title: "Plan du lancement", by: "Léa", mine: false, space: "def", can_remove: false, updated: new Date().toISOString(), model: "camra-arion",
+    messages: [{ role: "user", text: "Fais un plan de lancement sur 2 semaines.", files: 1 }, { role: "assistant", text: "**Semaine 1** : finir la page et la vidéo.\n\n**Semaine 2** : prévenir les clients, puis publier.", model: "camra-arion" }] }],
+  call(path, b) {
+    const id = path.split("/")[4], s = this.items.find(x => x.id === (b?.id || id));
+    if (!b) { if (id && !s) throw new Error("ERR_NOT_FOUND"); return JSON.parse(JSON.stringify(id ? s : { team: this.team, items: this.items })); }
+    if (id === "delete") { this.items = this.items.filter(x => x !== s); return { success: true }; }
+    const old = this.items.find(x => x.source === b.source), v = { ...b, by: "camra", mine: true, can_remove: true, space: null, updated: new Date().toISOString(), messages: b.messages.map(m => ({ role: m.role, text: msgText(m.content), model: m.model })) };
+    if (old) Object.assign(old, v); else this.items.unshift({ ...v, id: Date.now().toString(16).padStart(12, "0") });
+    return { id: (old || this.items[0]).id };
+  },
+};
 const MockSpaces = {
-  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [] }],
+  items: [{ id: "abc", name: "Refonte de camra.fr", instructions: "Réponds en français.\nGarde le violet de la charte.", updated: 1, files: [{ id: 1, name: "charte.md", size: 1500 }], conversations: [], mine: true, by: "camra", team: null, can_edit: true, can_stop: true, touched: false },
+    { id: "def", name: "Lancement", instructions: "Ton simple, phrases courtes.", updated: 1, files: [{ id: 2, name: "calendrier.xlsx", size: 2400 }], conversations: [], mine: false, by: "Léa", team: "read", can_edit: false, can_stop: false, touched: false }],
   call(path, b) {
     const sp = this.items.find(x => x.id === (b && (b.space || b.id)));
     if (!b) return JSON.parse(JSON.stringify({ items: this.items, limits: { inline: 40000, file: 200000 } }));
-    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [] }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces") { if (sp) Object.assign(sp, b); else this.items.unshift({ id: b.id = "p" + Date.now(), name: b.name, instructions: b.instructions, files: [], conversations: [], mine: true, team: null, can_edit: true }); return { success: true, id: b.id, name: b.name }; }
+    if (path === "/api/spaces/team") sp.team = b.share;
     if (path === "/api/spaces/delete") this.items = this.items.filter(x => x !== sp);
     if (path === "/api/spaces/file") sp.files.push({ id: Date.now(), name: b.name, size: b.text.length });
     if (path === "/api/spaces/file/delete") sp.files = sp.files.filter(f => f.id !== b.id);
@@ -1330,19 +1356,31 @@ const MockLibrary = {
   },
 };
 
+const MockStyles = {
+  mine: [{ id: "u1", name: "Mes e-mails", text: "Phrases courtes, tutoiement, pas de listes." }],
+  call(path, b) {
+    if (!b) return JSON.parse(JSON.stringify({ presets: ["concise", "explain", "formal"].map(id => ({ id, text: "…" })), mine: this.mine, max: 30 }));
+    if (path.endsWith("/delete")) { this.mine = this.mine.filter(s => s.id !== b.id); return { success: true }; }
+    const id = b.id || "u" + (this.mine.length + 2), i = this.mine.findIndex(s => s.id === id);
+    this.mine.splice(i < 0 ? this.mine.length : i, 1, { ...b, id });
+    return { success: true, id };
+  },
+};
+
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
-  sessions: {},
-  settings: { baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  sessions: {}, items: [],
+  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {
-      case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo" };
+      case "init": return { version: "preview", settings: this.settings, sessions: Object.values(this.sessions), home: "C:\\Users\\demo", windows: true };
       case "settings.get": return this.settings;
       case "settings.save": Object.assign(this.settings, p); return this.settings;
       case "account.get": return { name: "demo", remaining_tokens: 0, camraTokens: { limit: 120000000, used: 73000000, reserved: 0, remaining: 47000000 } };
       case "link.start": setTimeout(() => dispatch({ event: "link.status", data: { linkId: "m", status: "approved", settings: Object.assign(this.settings, { hasKey: true, linkedName: "demo", linkedKeyName: "PC" }) } }), 1500); return { linkId: "m", userCode: "ABCD-1234", url: "https://camra.fr/app/link" };
-      case "spaces.call": return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
+      case "spaces.call": if (p.path.startsWith("/api/team/")) return MockTeam.call(p.path, p.body); return (p.path.startsWith("/api/spaces") && !MockAccount.assistants.some(a => a.id === p.body?.space) ? MockSpaces : MockAccount).call(p.path, p.body);
+      case "styles.call": return MockStyles.call(p.path, p.body);
       case "memory.call": return MockMemory.call(p.path, p.body);
       case "mcp.login": await new Promise(r => setTimeout(r, 800)); this.signed = { ...this.signed, [p.name]: true }; return this.call("mcp.status", {});
       case "mcp.logout": this.signed = { ...this.signed, [p.name]: false }; return this.call("mcp.status", {});
@@ -1355,10 +1393,16 @@ const Mock = {
       case "mcp.config": return { path: "C:\\Users\\demo\\.config\\camra\\mcp.json", dir: "C:\\Users\\demo\\.config\\camra", error: "", bun: "C:\\Users\\demo\\.bun\\bin\\bunx.exe", chrome: "" };
       case "mcp.status": case "mcp.restart": return (this.settings.mcpServers || []).map(c => ({ name: c.name, enabled: c.enabled, remote: !!c.url, signedIn: !!(this.signed || {})[c.name], status: !c.enabled ? "stopped" : c.url && !(this.signed || {})[c.name] ? "auth" : "ready", error: "", tools: c.enabled && !(c.url && !(this.signed || {})[c.name]) ? ["check_login", "search_forum", "get_thread"] : [], stderr: "" }));
       case "models.list": return { data: Models.FALLBACK.map(id => ({ id })) };
-      case "session.create": { const s = { id: "s" + now, title: "New conversation", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
+      case "session.create": { const s = { id: "s" + now, title: p.private ? "Conversation privée" : "New conversation", private: !!p.private, style: p.style || "", model: p.model, mode: p.mode, cwd: p.cwd, effort: "default", messages: [], summary: "", summaryUpTo: 0, updatedAt: now, createdAt: now }; this.sessions[s.id] = s; return s; }
       case "session.get": return this.sessions[p.id];
+      case "work.start": { const s = await this.call("session.create", { model: p.model, mode: p.plan ? "plan" : "agent", cwd: p.cwd }); s.work = true; return { session: s, tooWide: false }; }
       case "session.update": Object.assign(this.sessions[p.id], p); return this.sessions[p.id];
       case "library.call": return MockLibrary.call(p.path, p.body);
+      case "items.list": return { items: [...this.items, ...(p.extra || [])].filter(x => (!p.kind || x.k === p.kind) && (!p.q || (x.name + " " + x.title).toLowerCase().includes(p.q.toLowerCase()))), more: false };
+      case "items.get": return p.kind === "img" ? { url: "icon.png" } : { name: "notes.md", text: "# Notes" };
+      case "artifact.data": { const k = p.conversation + "/" + p.ref; this.kept = this.kept || {}; if (p.data) { this.kept[k] = p.data; return { success: true }; } return { data: this.kept[k] || {} }; }
+      case "artifact.ask": await new Promise(r => setTimeout(r, 400)); dispatch({ event: "artifact.delta", data: { ask: p.ask, text: "Réponse à : " } }); return { text: "Réponse à : " + p.messages[p.messages.length - 1].content, model: "camra-gpt", tokens: 1200 };
+      case "artifact.edit": { const s = this.sessions[p.id], a = p.artifact, last = s.messages[s.messages.length - 1], text = "[Modifié à la main]\n````artifact type=" + a.type + ' id="' + a.id + '" title="' + a.title + '"\n' + a.code + "\n````"; if (last && CAMRA_ARTIFACTS.isManual(msgText(last.content))) s.messages.pop(); const message = { role: "user", content: text, ts: now }; s.messages.push(message); return { index: s.messages.length - 1, message }; }
       case "session.delete": delete this.sessions[p.id]; return true;
       case "session.import": { const r = { results: {}, sessions: [] }; for (const s of p.sessions) { const old = this.sessions[s.id]; r.results[s.id] = old ? "kept" : "added"; if (!old) r.sessions.push(this.sessions[s.id] = { mode: "chat", model: "camra-gpt", cwd: "", effort: "default", summary: "", summaryUpTo: 0, ...s }); } return r; }
       case "session.branch": { const s = this.sessions[p.id], b = { ...s, id: "s" + now, branchOf: s.id, title: p.index ? "⑂ " + s.title.replace(/^⑂ /, "") : "New conversation", messages: s.messages.slice(0, p.index), updatedAt: now }; this.sessions[b.id] = b; return b; }
@@ -1372,7 +1416,7 @@ const Mock = {
       case "chat.send": {
         const s = this.sessions[p.id];
         const um = { role: "user", content: p.text };
-        s.messages.push(um); s.title = p.text.slice(0, 40);
+        s.messages.push(um); if (!s.private) s.title = p.text.slice(0, 40);
         dispatch({ event: "msg.append", data: { sessionId: s.id, index: s.messages.length - 1, message: um } });
         dispatch({ event: "turn.start", data: { sessionId: s.id } });
         const reply = "Voici un **aperçu** de l'interface (mode navigateur).\n\n```js\nconst api = \"https://api.camra.fr/v1\";\nconsole.log(api);\n```\n\n- Point 1\n- Point 2";

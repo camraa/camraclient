@@ -31,6 +31,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Skills** (bouton en haut à droite, Ctrl+Shift+K) : blocs d'instructions réutilisables, insérés avec `$nom` (autocomplétion). 5 skills intégrés (`$review`, `$tests`, `$explain`, `$commit`, `$fix`), modifiables.
 - **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
 - **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
+- **Hooks** (Extensions > Hooks, `/hooks`) : une commande à toi, lancée avant une action de l'agent (elle peut la refuser), après, ou quand il a fini. Elle lit `CAMRA_TOOL`, `CAMRA_FILE`, `CAMRA_DETAIL` et `CAMRA_PROJECT` dans son environnement. Les hooks sont dans les réglages de l'app seulement : ouvrir un projet n'en ajoute jamais.
+- **Plugins** (Extensions > Plugins, `/plugins`) : skills, agents en lecture seule, serveurs MCP et hooks installés ensemble depuis GitHub ou un dossier, après un écran qui montre chaque commande. Le plugin d'une autre personne demande l'accord à chaque action. Format : [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Analyse REA** (v0.10, Extensions > MCP) : moteur local de rétro-ingénierie [REA](https://github.com/morluto/rea) branché comme serveur MCP `rea`. « Installer REA » télécharge `rea-agents` 7.1.0 dans `%LOCALAPPDATA%\CamraClient\rea` (avec un Node 24 privé, vérifié par SHA-256, si celui du PC manque ou a moins de 22.23.4 / 24.22.1) et écrit l'entrée `rea` dans mcp.json avec des chemins absolus (pas de npx). Modes : Off, Auto (catalogue réduit `REA_MCP_TOOL_CATALOG_PROFILE=hot-cold`, le modèle charge les outils avec `discover_tools`) et Manuel (catégories cochées, `REA_MCP_TOOL_FAMILIES`). Le client relit la liste d'outils quand un serveur envoie `notifications/tools/list_changed`.
 - **Autocomplétion `@fichier`** : cherche dans le projet et joint le contenu du fichier au message.
 - **Panneau Fichiers & modifications** (Ctrl+Alt+B) : chaque fichier écrit ou modifié par l'agent, avec diff ligne à ligne et **« Annuler à partir d'ici »** (restaure l'état d'avant).
@@ -52,6 +54,16 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.19
+
+- **Fichiers Word, Excel, PowerPoint et PDF** : dans le chat, un artifact `docx`, `xlsx`, `pptx` ou `pdf` s'ouvre à droite avec un aperçu et se télécharge. En mode Agent, `create_document` l'écrit dans le projet (autorisation demandée, annulable).
+- **Analyse de tableaux** : un CSV ou un classeur joint donne un résumé avec des totaux exacts, puis des graphiques calculés sur toutes les lignes (bouton Tableau, Image, Excel). `analyze_data` fait la même chose sur un fichier du projet, en lecture seule.
+- Le modèle n'écrit que du texte : aucun code n'est exécuté, tout est fait dans la page. `tables.js`, `charts.js`, `office.js`, `pdfdoc.js`, `files.js`, `docx.js` et `artifacts.js` sont communs avec camra-web : modifier les deux. `docs.js` et `src/Documents.cs` font le lien avec l'app.
+- **Partage en équipe** (offre équipe de camra.fr) : un projet peut être ouvert à l'équipe, pour l'utiliser ou aussi le modifier (Réglages → Projets), et une conversation montrée aux collègues (« Partager la conversation »). Rien n'est partagé par défaut. Chacun garde ses propres conversations ; celle d'un collègue se lit et se continue dans une copie. Un membre retiré de l'équipe perd l'accès tout de suite, mais garde les copies qu'il avait déjà faites.
+  - Les consignes d'un collègue et la copie de sa conversation ne sont pas traitées comme les tiennes : pas de mémoire, et une autorisation avant chaque action de l'agent (`Spaces.Foreign`).
+- **Mode Travail** (onglet Travail de l'accueil, `/travail`), pour ceux qui ne codent pas : un but, un dossier, et l'agent rend les fichiers finis. Il montre d'abord ses étapes (à valider ou corriger), range sans rien supprimer ni écraser (`organize_files`, annulable) et termine par une carte « Tes fichiers sont prêts » (`deliver_files`). On peut l'autoriser au départ à créer et modifier les fichiers de ce dossier ; une commande demande toujours l'accord.
+- **Utiliser les logiciels du PC** (`pc_apps`, `pc_open`, `pc_read`, `pc_click`, `pc_type`, `pc_key` ; Windows, modes Agent et Travail, désactivé par défaut : Réglages → Préférences) : l'agent lit les fenêtres par l'accessibilité de Windows (du texte, pas de capture d'écran), clique et écrit. Accord par logiciel et par conversation ; envoyer, payer, supprimer ou installer est redemandé à chaque fois. Navigateurs, terminaux et gestionnaires de mots de passe exclus, champs de mot de passe jamais lus ni remplis. Un bandeau reste affiché : **Arrêter** ou `Ctrl+Alt+Échap` stoppe tout. Un logiciel qui n'expose rien à l'accessibilité (jeux, dessin) ne peut pas être piloté.
+
 ### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
@@ -69,6 +81,9 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 ### Nouveautés v0.17
 
 - **Artifacts** : une page, une mini-app ou un dessin écrit par le modèle (bloc ```` ```artifact ````) s'ouvre dans le panneau de droite, avec versions, code, téléchargement et demande de correction. Le code tourne dans `artifact.html`, un cadre isolé sans réseau ni accès à l'app. `artifacts.js` et `artifact.html` sont les mêmes que dans camra-web : modifier les deux.
+- **Artifacts qui utilisent l'IA** : `camra.ask(…)` dans un artifact demande d'abord l'accord (20 questions à la fois), puis passe par `Artifacts.Ask` avec la clé de l'app, sans outil ni mémoire. Son `localStorage` est gardé sur le compte (`/api/artifacts/data`), ou sur ce PC sans compte.
+- **Documents modifiables** : « Modifier » dans un artifact Word, PDF, PowerPoint ou Excel (`artifact-edit.js`, `artifact-calc.js`, communs avec camra-web). La version modifiée est un message `[Modifié à la main]` suivi du bloc complet (`Artifacts.Manual`, même format que camra-api).
+- **Bibliothèque** : tous les artifacts, fichiers et images des conversations de ce PC (`Items.cs`, `items.js`), avec les fichiers des projets et assistants du compte.
 - **Ouvrir une page web demande l'accord** (`web_fetch`), une fois par site et par conversation : une adresse peut emporter le contenu d'un fichier. Une redirection vers un autre site est rendue à l'agent, qui doit redemander. Les sous-agents cherchent sur le web mais n'ouvrent plus de page. « Accepter automatiquement » et les tâches programmées réglées pour agir seules ne demandent toujours rien.
 - **Réponse interrompue gardée** : le texte reçu avant Arrêter ou une coupure réseau reste dans la conversation.
 - **Pilotage** : seules les conversations du dossier de pilotage (et les chats synchronisés) sont envoyées à camra.fr.
@@ -85,8 +100,9 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Mémoire entre conversations** : l'agent retient et oublie des informations (`remember`, `forget`), les mêmes que dans CAMRA Web. Réglages → Mémoire pour tout voir, corriger, supprimer ou couper.
 - **Skills automatiques** : le modèle reçoit seulement le nom et la description des skills, et charge le bon avec `use_skill` sans qu'on tape `$nom`.
 - **Carte du projet** (`project_map`, `src/ProjectMap.cs`) : sur un projet d'au moins 20 fichiers de code, l'agent reçoit un court extrait des fichiers principaux et de ce qu'ils définissent, puis demande le plan d'un fichier ou l'endroit où un symbole est défini et utilisé, au lieu de lire des fichiers entiers. Faite sur le PC, en mémoire, sans envoi à part ; respecte `.gitignore`. Réglages → Préférences pour la couper.
+- **Recherche approfondie** (`/recherche` ou bouton +) : un rapport long avec ses sources à partir d'une question. L'app lit 10 ou 20 pages elle-même et n'appelle le modèle que 2 ou 3 fois ; le coût estimé est affiché avant de lancer. Même fonctionnement que Camra Web.
 - **Sous-agents** (`run_subagent`) : l'agent confie des recherches à des sous-agents en lecture seule (4 en même temps au plus) et ne garde que leur résumé.
-- **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive. Gmail et Drive demandent un identifiant client Google créé par l'utilisateur.
+- **Serveurs MCP en ligne** : une entrée `url` (et `headers`) dans mcp.json, connexion au compte dans le navigateur (OAuth avec PKCE, jetons chiffrés par DPAPI). Extensions → Plugins : Notion, Linear, Atlassian, Canva, Gmail, Google Drive, Slack. Gmail, Drive et Slack demandent un identifiant client créé par l'utilisateur chez eux. Modifier ou envoyer quelque chose dans un service en ligne demande toujours l'accord, même avec « Accepter automatiquement » ; une fois un service lu, les commandes et les fichiers de la conversation aussi.
 - **Commandes en arrière-plan** : `run_command` avec `background`, puis `command_output` et `stop_command`. Elles s'arrêtent avec l'app.
 - **« Toujours autoriser » par commande** (par exemple `npm run *`), limité au dossier du projet et retirable dans Extensions → Outils.
 
@@ -104,6 +120,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Dictée vocale** : bouton micro dans le champ de saisie, ou maintenir **Ctrl+Shift+Espace** pendant qu'on parle (appui court = marche/arrêt, Échap = annuler). Transcription par Whisper sur le PC (voir v0.2), avec repli automatique sur la reconnaissance vocale de Windows (hors ligne). Le moteur « API » a été retiré en v0.11.1 (le fournisseur n'a pas de `/audio/transcriptions`). Réglages → Dictée vocale (micro, transcription en direct, moteur, modèle, langue, envoi automatique, test du micro).
 - **Dictée en direct + choix du micro (v0.13.0)** : les mots s'affichent dans le champ pendant qu'on parle (passe rapide de Whisper toutes les ~0,6 s, puis phrase recorrigée en précision complète à chaque pause). Le micro se choisit dans Réglages → Dictée vocale ou par clic droit sur le bouton micro, même en pleine dictée ; s'il est débranché, l'app repasse sur le micro par défaut de Windows.
 - **Dictée peaufinée (v0.14.1)** : bandeau d'enregistrement dans le champ (onde en direct, chrono, état), modèle Whisper chargé dès le début de la dictée (premiers mots plus rapides), Entrée ou le bouton Envoyer pendant la dictée = finir la phrase puis envoyer.
+- **Dicter dans tous les logiciels** (Windows) : **Ctrl+Alt+D** dans Word, un mail ou un site ouvre un bandeau en bas de l'écran (`src/DictateWindow.cs`, `wwwroot/dictate.html`) sans prendre le clavier. Appuyer de nouveau, ou relâcher si le raccourci était maintenu, écrit le texte là où est le curseur ; Échap annule. Même micro, même Whisper local et même langue que la dictée (`wwwroot/dictation.js`). Le micro n'est ouvert que tant que le bandeau est affiché : il se ferme après 30 s de silence, et ne s'ouvre pas pendant un jeu en plein écran, qui cacherait le bandeau. Le texte est tapé touche par touche : le presse-papiers n'est jamais utilisé, sauf avec le bouton Copier. Rien n'est écrit si tu changes de fenêtre entre-temps, et Windows interdit d'écrire dans un logiciel lancé en administrateur. Réglages → Dictée vocale pour changer le raccourci ou couper.
 - **Mode Plan** : l'agent explore le projet en lecture seule et propose un plan ; bouton **« Exécuter ce plan »** pour passer en mode Agent.
 - **Règles du projet** : `CAMRA.md` (ou `AGENTS.md` / `CLAUDE.md`) à la racine du dossier est lu automatiquement par l'agent. `/rules` pour l'éditer, `/init` pour le faire écrire par l'agent.
 - **Comparer des modèles** (`/compare`) : la même question à 2 à 4 modèles côte à côte, avec temps de réponse, tokens et coût estimé, puis « Continuer avec ce modèle ».
@@ -128,7 +145,7 @@ Le dossier [`desktop/`](desktop/) contient la version macOS (14 et plus, Apple S
 
 - `desktop/Program.cs` : la fenêtre (mêmes membres que `src/Native.cs`). `desktop/System.cs` : clé API, instance unique, mise à jour, démarrage à l'ouverture de session. `desktop/wwwroot/os.js` : ce que l'interface dit ou fait autrement. `src/Platform.cs` : les différences entre systèmes hors de la fenêtre.
 - **Quand tu ajoutes une fonction** : un appel propre à Windows dans `src/` va dans `src/Native.cs` ou `src/Platform.cs`, sinon la CI Mac et Linux échoue. Un texte qui dit « Windows » ou « PowerShell » est adapté tout seul s'il est dans `i18n-more.js`.
-- **Pas de zone de notification ni de raccourci global** sur ces systèmes, et la dictée utilise seulement Whisper.
+- **Pas de zone de notification ni de raccourci global** sur ces systèmes, donc pas de dictée dans les autres logiciels, et la dictée utilise seulement Whisper.
 - **Clé API** : chiffrée avec une clé gardée dans le dossier de données, fermé aux autres utilisateurs (pas de DPAPI). Dossier : `~/Library/Application Support/CamraClient` ou `~/.config/CamraClient`.
 - **Mise à jour** : proposée en bas de la fenêtre. Le manifeste a une partie `platforms` par système ; sans elle, ces apps ne voient pas de mise à jour. Le `.deb` se met à jour en réinstallant le nouveau.
 - **Mac sans signature payante** : au premier lancement, macOS bloque l'app. Il faut aller dans Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ». Une mise à jour faite par l'app elle-même ne redemande rien.
@@ -248,14 +265,19 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
 | `src/Browser.cs` | Navigateur de l'agent : outils, autorisations, règles de sécurité (`wwwroot/browser-page.js` : lecture de la page, `wwwroot/browser.js` : demandes et réglage) |
 | `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
+| `src/Work.cs` | Mode Travail : consignes, rangement et remise des fichiers |
+| `src/Pc.cs`, `src/PcWindows.cs` | Logiciels du PC : règles et accords, puis lecture et actions par l'accessibilité de Windows |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
 | `src/Rewind.cs` | « Revenir ici » et branches d'une conversation |
+| `src/Research.cs` | Recherche approfondie : plan, recherches, lecture des pages, rapport (interface : `wwwroot/research.js`) |
 | `src/Search.cs` | Recherche dans les messages des conversations du PC |
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
+| `src/Items.cs`, `src/wwwroot/items.js` | Bibliothèque : artifacts, fichiers et images |
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
+| `src/Hooks.cs`, `src/Plugins.cs` | Hooks et plugins ; ceux de Camra sont dans `plugins/` |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
@@ -265,6 +287,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Updater.cs` | Mise à jour automatique (camra.fr, GitHub en secours) |
 | `src/Launcher.cs` | Vérification et installation de la mise à jour à chaque lancement |
 | `src/LocalWhisper.cs` | Dictée vocale hors ligne (Whisper.net, DLL intégrées à l'exe, modèle téléchargé au premier usage) |
+| `src/DictateWindow.cs` | Dictée dans n'importe quel logiciel : bandeau, raccourci, écriture au clavier |
 | `tools/publish-update.ps1` | Publication d'une version sur camra.fr/download |
 | `src/ApiClient.cs` | Client HTTP : `/models`, `/account`, `/chat/completions` (SSE) |
 | `src/Store.cs` | Persistance des réglages et des conversations, chiffrement DPAPI de la clé |

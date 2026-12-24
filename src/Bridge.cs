@@ -8,7 +8,7 @@ namespace CamraClient;
 public sealed class Bridge : IAgentHost
 {
     readonly MainForm _form;
-    Action<string>? _quick;          // sends to the small question window, once opened (QuickWindow.cs, Windows only)
+    Action<string>? _pages;          // sends to the other pages, once opened (QuickWindow.cs, DictateWindow.cs: Windows only)
     readonly Agent _agent;
     readonly Compare _compare;
     readonly Scheduler _scheduler;
@@ -20,9 +20,11 @@ public sealed class Bridge : IAgentHost
     {
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
+        Documents.Emit = Emit;
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
+        Plugins.CleanUp();
         _agent = new Agent(this);
         _compare = new Compare(this);
         _scheduler = new Scheduler(this, (sess, text, remote) => { _agent.Send(sess, text, null, remote); return true; }, _agent.IsRunning);
@@ -38,10 +40,10 @@ public sealed class Bridge : IAgentHost
         _ = Task.Run(() => Handle(msg, from));
     }
 
-    /// <summary>A second page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
+    /// <summary>Another page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
     public Action<string> Attach(Action<string> post)
     {
-        _quick = post;
+        _pages += post;
         return json => Receive(json, post);
     }
 
@@ -51,7 +53,7 @@ public sealed class Bridge : IAgentHost
         var json = n.ToJsonString();
         if (to != null) { to(json); return; }
         _form.PostJson(json);
-        _quick?.Invoke(json);
+        _pages?.Invoke(json);
     }
 
     /// <summary>Upload soon after a conversation changed (debounced by the sync gate).</summary>
@@ -106,6 +108,7 @@ public sealed class Bridge : IAgentHost
         o.Remove("apiKeyProtected");
         var key = Store.Instance.ApiKey;
         o["hasKey"] = key != "";
+        o["pcAvailable"] = Pc.Available;
         o["keyMasked"] = key.Length > 10 ? key[..6] + "…" + key[^4..] : (key != "" ? "••••" : "");
         return o;
     }
@@ -122,6 +125,7 @@ public sealed class Bridge : IAgentHost
                     ["settings"] = SettingsJson(),
                     ["sessions"] = new JsonArray(store.ListSessions().Select(x => (JsonNode)x).ToArray()),
                     ["dataDir"] = store.DataDir,
+                    ["windows"] = OperatingSystem.IsWindows(),
                     ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 };
 
@@ -131,9 +135,10 @@ public sealed class Bridge : IAgentHost
             {
                 var cur = JsonSerializer.SerializeToNode(store.Settings, Store.Json)!.AsObject();
                 foreach (var kv in p)
-                    if (kv.Key != "apiKeyProtected" && cur.ContainsKey(kv.Key)) cur[kv.Key] = kv.Value?.DeepClone();
+                    if (kv.Key is not ("apiKeyProtected" or "plugins") && cur.ContainsKey(kv.Key)) cur[kv.Key] = kv.Value?.DeepClone();
                 var next = cur.Deserialize<Settings>(Store.Json)!;
                 next.ApiKeyProtected = store.Settings.ApiKeyProtected;
+                if (p.ContainsKey("hooks")) Hooks.Clean(next.Hooks);
                 store.Settings = next;
                 // the MCP switch of "rea" and REA's activation are the same thing
                 if (p.ContainsKey("mcpServers") && next.McpServers.FirstOrDefault(m => m.Name == Rea.Name) is { } rea)
@@ -282,6 +287,21 @@ public sealed class Bridge : IAgentHost
                 return file;
             }
 
+            case "hooks.try":
+                return await Hooks.Try(Hooks.Clean([p["hook"].Deserialize<Hook>(Store.Json)!])[0], S(p, "cwd"), S(p, "file"));
+            case "plugins.catalog": return Plugins.Catalog();
+            case "plugins.read": return await Plugins.Read(S(p, "from"), CancellationToken.None);
+            case "plugins.choose": return Plugins.Describe(S(p, "token"), S(p, "folder"));
+            case "plugins.cancel": Plugins.Cancel(S(p, "token")); return true;
+            case "plugins.install":
+                Plugins.Install(S(p, "token"), (p["hooks"] as JsonArray ?? new()).Select(x => x!.GetValue<int>()).ToHashSet(),
+                    (p["servers"] as JsonArray ?? new()).Select(x => x!.ToString()).ToHashSet(),
+                    (p["values"] as JsonObject ?? new()).ToDictionary(x => x.Key, x => x.Value?.ToString().Trim() ?? ""));
+                return SettingsJson();
+            case "plugins.enable": Plugins.Enable(S(p, "id"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
+            case "plugins.hook": Plugins.EnableHook(S(p, "id"), S(p, "hook"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
+            case "plugins.remove": Plugins.Remove(S(p, "id")); return SettingsJson();
+
             case "integrations.status": return Integrations.Status();
             case "integrations.preview": return Integrations.Preview(S(p, "target"));
             case "integrations.apply": Integrations.Apply(S(p, "target")); return Integrations.Status();
@@ -325,6 +345,47 @@ public sealed class Bridge : IAgentHost
                 return path;
             }
 
+            case "docs.save":                                               // a document or a chart, made by files.js
+            {
+                if (Documents.Kind(S(p, "name")) is not { } kind) throw new Exception("Type de fichier refusé.");
+                var data = Convert.FromBase64String(S(p, "data"));
+                var stem = string.Concat(Path.GetFileNameWithoutExtension(S(p, "name")).Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+                var path = await OnUi(() => _form.AskSave(stem + kind.Ext, kind.Ext, kind.Filter, ""));
+                if (path == null) return false;
+                await File.WriteAllBytesAsync(path, data);
+                return path;
+            }
+            case "docs.done": return Documents.Answer(S(p, "id"), p);
+            case "docs.read": return Documents.Read(S(p, "name"), S(p, "job"), store.GetSession(S(p, "session"))) is { } table ? Convert.ToBase64String(table) : null;
+            case "docs.font":
+            {
+                using var font = Resources.Open("fonts/doc/doc-" + S(p, "name") + ".ttf") ?? throw new Exception("Police introuvable.");
+                using var ms = new MemoryStream();
+                await font.CopyToAsync(ms);
+                return Convert.ToBase64String(ms.ToArray());
+            }
+
+            case "artifact.edit":                                          // a version edited by hand (artifact-edit.js)
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                var r = Artifacts.Edit(s, p["artifact"]);
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                SyncSoon();
+                return r;
+            }
+            case "artifact.data":                                          // what an artifact keeps (its localStorage), on the account
+                return await SiteClient.ArtifactData(S(p, "conversation"), S(p, "ref"), p["data"] as JsonObject, CancellationToken.None);
+            case "artifact.ask":
+            {
+                var ask = S(p, "ask");
+                return await Artifacts.Ask(ask, S(p, "model"), S(p, "system"), p["messages"] as JsonArray, t => Emit("artifact.delta", new JsonObject { ["ask"] = ask, ["text"] = t }));
+            }
+            case "artifact.stop": return Artifacts.Stop(S(p, "ask"));
+            case "items.list": return await Task.Run(() => Items.List(S(p, "kind"), S(p, "q"), p["offset"]?.GetValue<int>() ?? 0, p["extra"] as JsonArray));
+            case "items.get": return await Task.Run(() => Items.Get(S(p, "conversation"), p["index"]?.GetValue<int>() ?? -1, S(p, "kind"), p["n"]?.GetValue<int>() ?? 0));
+
             case "window.zoom":
             {
                 var z = p["zoom"]?.GetValue<double>() ?? 1.0;
@@ -342,6 +403,10 @@ public sealed class Bridge : IAgentHost
             case "window.hotkey":
                 return await OnUi(() => _form.ApplyHotkey());
 #if WINDOWS
+            case "dictate.hotkey":
+                return await OnUi(() => _form.ApplyDictateHotkey());
+            case "dictate.ready" or "dictate.mark" or "dictate.write" or "dictate.idle" or "dictate.hide":
+                return await await OnUi(() => _form.Dictate?.Call(method, S(p, "text")) ?? Task.FromResult<JsonNode?>(null));
             case "quick.show":
                 await OnUi(() => { _ = _form.ShowQuick(); return true; });
                 return true;
@@ -523,6 +588,12 @@ public sealed class Bridge : IAgentHost
                 if (p["body"] != null) AccountAi.Invalidate();
                 return r;
             }
+            case "styles.call":
+            {
+                var r = await SiteClient.Styles(S(p, "path"), p["body"] as JsonObject is { } stb ? (JsonObject)stb.DeepClone() : null, CancellationToken.None);
+                if (p["body"] != null) Styles.Invalidate();
+                return r;
+            }
             case "spaces.call":
                 return await SiteClient.Spaces(S(p, "path"), p["body"] as JsonObject is { } sb ? (JsonObject)sb.DeepClone() : null, CancellationToken.None);
             case "library.call":
@@ -543,6 +614,7 @@ public sealed class Bridge : IAgentHost
             case "share.create":
             {
                 var s = Sess(p);
+                if (s.Private) throw new Exception("Une conversation privée ne se partage pas.");
                 try
                 {
                     // an artifact alone, or the messages of the conversation
@@ -599,6 +671,11 @@ public sealed class Bridge : IAgentHost
                 store.Settings.AutoStart = Installer.AutoStartEnabled;
                 store.SaveSettings();
                 return Installer.AutoStartEnabled;
+#if WINDOWS
+            case "install.office":
+                if (p["on"]?.GetValue<bool>() == true) await OfficeAddin.Install(); else OfficeAddin.Remove();
+                return OfficeAddin.Installed;
+#endif
 
             case "account.get": return await ApiClient.Account();
             case "models.list": return await ApiClient.Models();
@@ -628,12 +705,27 @@ public sealed class Bridge : IAgentHost
             case "session.create":
             {
                 var cwd = p["cwd"]?.ToString();
-                var s = store.CreateSession(cwd);
+                var s = store.CreateSession(cwd, p["private"]?.GetValue<bool>() == true);
                 if (p["model"]?.ToString() is { Length: > 0 } m) s.Model = m;
-                if (p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
+                if (p["mode"]?.ToString() is "agent" or "chat" or "plan" && !s.Private) s.Mode = p["mode"]!.ToString();
+                if (p["style"]?.ToString() is { } style && Styles.Valid(style)) s.Style = style;
                 store.SaveSession(s);
                 return Store.Summary(s);
             }
+
+            case "work.start": // Work mode (Work.cs): the first message is sent by the page, once the conversation is on screen
+            {
+                var folder = S(p, "cwd");
+                if (!Directory.Exists(folder)) throw new Exception("Dossier introuvable.");
+                var s = store.CreateSession(folder);
+                if (p["model"]?.ToString() is { Length: > 0 } m) s.Model = m;
+                s.Work = true;
+                s.Mode = p["plan"]?.GetValue<bool>() == true ? "plan" : "agent";
+                store.SaveSession(s);
+                var wide = p["files"]?.GetValue<bool>() == true && !_agent.AllowWorkFiles(s);
+                return new JsonObject { ["session"] = Store.Summary(s), ["tooWide"] = wide };
+            }
+            case "work.open": return Work.Open(Sess(p), S(p, "path"), p["reveal"]?.GetValue<bool>() == true);
 
             case "session.update":
             {
@@ -647,9 +739,11 @@ public sealed class Bridge : IAgentHost
                     if (rec.Count > 6) rec.RemoveRange(6, rec.Count - 6);
                     store.SaveSettings();
                 }
-                if (p["mode"] is JsonNode mo && mo.ToString() is "agent" or "chat" or "plan") s.Mode = mo.ToString();
+                if (!s.Private && p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
+                if (p["style"]?.ToString() is { } style && Styles.Valid(style)) s.Style = style;
+                if (!s.Private && p["work"] is JsonNode wk) s.Work = wk.GetValue<bool>();
                 if (p["effort"] is JsonNode ef) s.Effort = ef.ToString();
-                if (p["cwd"] is JsonNode c)
+                if (p["cwd"] is JsonNode c && !s.Private)
                 {
                     s.Cwd = c.ToString();
                     if (s.Cwd != "")
@@ -726,9 +820,11 @@ public sealed class Bridge : IAgentHost
             case "chat.send":
             {
                 var s = Sess(p);
-                _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
+                _agent.Send(s, S(p, "text"), p["images"] as JsonArray, research: S(p, "research"));
                 return true;
             }
+
+            case "research.estimate": return Research.Estimate(S(p, "model"), long.TryParse(S(p, "chars"), out var chars) ? chars : 0);
 
             case "chat.stop": _agent.Stop(S(p, "id")); return true;
 
@@ -774,9 +870,11 @@ public sealed class Bridge : IAgentHost
                     }
                     else
                     {
-                        if (info.Length > (DocText.IsDoc(f) ? DocText.MaxFile : 1_000_000)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = DocText.IsDoc(f) ? "Fichier trop gros (30 Mo max)." : "Fichier trop gros (> 1 Mo)" }); continue; }
+                        if (info.Length > (DocText.IsDoc(f) || Documents.IsTable(f) ? DocText.MaxFile : 1_000_000)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["error"] = DocText.IsDoc(f) || Documents.IsTable(f) ? "Fichier trop gros (30 Mo max)." : "Fichier trop gros (> 1 Mo)" }); continue; }
                         try
                         {
+                            // a spreadsheet is read by the page, which keeps it for the charts (files.js)
+                            if (Documents.IsTable(f)) { arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["data"] = Convert.ToBase64String(await Task.Run(() => DocText.ReadShared(f))) }); continue; }
                             var (text, cut) = await Task.Run(() => DocText.Attach(f, DocText.IsDoc(f) ? DocText.ReadShared(f) : File.ReadAllBytes(f)));
                             arr.Add(new JsonObject { ["name"] = info.Name, ["path"] = f, ["text"] = text, ["truncated"] = cut });
                         }
@@ -836,6 +934,11 @@ public sealed class Bridge : IAgentHost
     }
 
     public void BrowserDone(string sessionId) => _browser?.Release(sessionId);
+
+    PcWindows? _pc;
+
+    public async Task<IPcScreen> PcScreen() => _pc ??= await OnUi(() => new PcWindows(_agent.Stop));
+    public void PcDone(string sessionId) => _pc?.Release(sessionId);
 #endif
 
     CancellationTokenSource? _linkCts;

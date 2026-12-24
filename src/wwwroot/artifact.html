@@ -7,6 +7,8 @@
 <!-- Empty page that shows one artifact (assets/artifacts.js), always inside <iframe sandbox="allow-scripts allow-forms">.
      The sandbox gives it an origin of its own: no cookies, no storage, no access to the page around it.
      The policy below stays in force once the artifact is written here: its own code runs, but nothing leaves (no request, image, form or frame).
+     Two things only go through the page around it: its localStorage, kept for the next opening, and camra.ask(), a question to the AI that
+     the person accepts first. Both are messages, checked by artifacts.js.
      The same file is in camra-web (src/) and camraclient (src/wwwroot/): change both. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'">
 <title>CAMRA</title>
@@ -19,23 +21,67 @@
   var host = window.parent;
 
   // Runs before the artifact's own code. Written as text because document.write() below replaces this page.
-  function boot() {
+  function boot(kept) {
     var host = window.parent, sent = 0;
     function say(m) { if (sent++ < 20) host.postMessage({ camraArtifact: 'error', message: String(m).slice(0, 300) }, '*'); }
     addEventListener('error', function (e) { if (e.message) say(e.message + (e.lineno ? ' (' + e.lineno + ')' : '')); });
     addEventListener('unhandledrejection', function (e) { say((e.reason && e.reason.message) || e.reason); });
-    // the sandbox has no storage and reading it throws: a copy in memory keeps the many pages that use it working
+    // the sandbox has no storage and reading it throws: a copy in memory takes its place. The one of localStorage starts with what the
+    // page around kept, and is sent back to it after a change.
+    var LIMIT = 200000;
     ['localStorage', 'sessionStorage'].forEach(function (name) {
-      var m = new Map();
+      var local = name === 'localStorage', m = new Map(local ? Object.entries(kept) : []), timer = 0, size = 0;
+      m.forEach(function (v, k) { size += k.length + v.length; });
+      function send() { clearTimeout(timer); timer = 0; host.postMessage({ camraArtifact: 'store', data: Object.fromEntries(m) }, '*'); }
+      function changed() { if (local && !timer) timer = setTimeout(send, 150); }
+      if (local) addEventListener('pagehide', function () { if (timer) send(); });
+      function drop(k) { if (m.has(k)) { size -= k.length + m.get(k).length; m.delete(k); changed(); } }
       var api = {
         getItem: function (k) { k = String(k); return m.has(k) ? m.get(k) : null; },
-        setItem: function (k, v) { m.set(String(k), String(v)); },
-        removeItem: function (k) { m.delete(String(k)); },
-        clear: function () { m.clear(); },
+        setItem: function (k, v) {
+          k = String(k); v = String(v);
+          var next = size + v.length + (m.has(k) ? -m.get(k).length : k.length);
+          if (next > LIMIT) throw new DOMException('The storage of this artifact is full.', 'QuotaExceededError');
+          size = next; m.set(k, v); changed();
+        },
+        removeItem: function (k) { drop(String(k)); },
+        clear: function () { m.clear(); size = 0; changed(); },
         key: function (i) { return Array.from(m.keys())[i] || null; }
       };
       Object.defineProperty(api, 'length', { get: function () { return m.size; } });
-      try { Object.defineProperty(window, name, { value: api, configurable: true }); } catch (e) { /* keep the browser's */ }
+      // localStorage.name = … and Object.keys(localStorage) work too
+      var own = function (k) { return typeof k === 'string' && !(k in api) && m.has(k); };
+      var store = new Proxy(api, {
+        get: function (o, k) { return own(k) ? m.get(k) : o[k]; },
+        set: function (o, k, v) { api.setItem(k, v); return true; },
+        has: function (o, k) { return k in o || own(k); },
+        deleteProperty: function (o, k) { drop(String(k)); return true; },
+        ownKeys: function () { return Array.from(m.keys()); },
+        getOwnPropertyDescriptor: function (o, k) { return m.has(k) ? { value: m.get(k), writable: true, enumerable: true, configurable: true } : undefined; }
+      });
+      try { Object.defineProperty(window, name, { value: store, configurable: true }); } catch (e) { /* keep the browser's */ }
+    });
+    // camra.ask('question' or [{ role, content }…], { system, onText }) → the answer, or an error when it is refused or fails
+    var wait = new Map(), last = Math.floor(Math.random() * 1e9);   // not the numbers of the page before a reload
+    Object.defineProperty(window, 'camra', { value: Object.freeze({
+      ask: function (question, options) {
+        options = options || {};
+        return new Promise(function (resolve, reject) {
+          var id = ++last;
+          wait.set(id, { resolve: resolve, reject: reject, onText: options.onText });
+          host.postMessage({ camraArtifact: 'ask', id: id, system: options.system == null ? '' : String(options.system),
+            messages: (Array.isArray(question) ? question : [{ role: 'user', content: question }]).map(function (m) { return { role: String(m && m.role), content: String(m && m.content) }; }) }, '*');
+        });
+      }
+    }) });
+    addEventListener('message', function (e) {
+      var r = e.source === host && e.data && e.data.camraReply, w = r && wait.get(r.id);
+      if (!r) return;
+      e.stopImmediatePropagation();
+      if (!w) return;
+      if (r.part != null) { if (typeof w.onText === 'function') w.onText(r.part); return; }
+      wait.delete(r.id);
+      if (r.error != null) w.reject(new Error(r.error)); else w.resolve(r.text);
     });
     // a link to another page would replace the artifact with the browser's "blocked" page
     addEventListener('click', function (e) {
@@ -47,11 +93,11 @@
 
   addEventListener('message', function (e) {
     if (e.source !== host || !e.data || typeof e.data.camraArtifact !== 'string') return;
-    var html = e.data.camraArtifact;
+    var html = e.data.camraArtifact, kept = e.data.data || {};
     var head = /^\s*<!doctype[^>]*>/i.exec(html);
     var start = head ? head[0] : '<!doctype html>';
     document.open();
-    document.write(start + '<script>(' + boot + ')()<\/script>' + html.slice(head ? head[0].length : 0));
+    document.write(start + '<script>(' + boot + ')(' + JSON.stringify(kept).replace(/</g, '\\u003c') + ')<\/script>' + html.slice(head ? head[0].length : 0));
     document.close();
   });
   host.postMessage({ camraArtifact: 'ready' }, '*');

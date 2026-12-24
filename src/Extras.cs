@@ -210,6 +210,7 @@ public static class Installer
         ["dir"] = Dir,
         ["autostart"] = AutoStartEnabled,
         ["desktopShortcut"] = File.Exists(DesktopLink),
+        ["office"] = OfficeAddin.Installed,
     };
 
     public static void Install(bool desktopShortcut)
@@ -244,6 +245,7 @@ public static class Installer
         try { File.Delete(DesktopLink); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
         SetAutoStart(false);
+        try { OfficeAddin.Remove(); } catch { }
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CamraClient");
         var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{Dir}\"" + (deleteData ? $" & rmdir /s /q \"{data}\"" : "");
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
