@@ -901,6 +901,7 @@ function renderExtensions() {
       ["submit_plan", "Présenter son plan", "En mode Plan · attend ton accord", "▤"], ["schedule_task", "Créer une tâche programmée", "Demande toujours l'autorisation", "⏰"],
       ...(S.settings.browserControl ? [["browser_open", "Piloter un navigateur à part", "Demande l'autorisation pour chaque site", "◎"]] : []),
       ...(S.settings.pcControl && S.settings.pcAvailable ? [["pc_open", "Utiliser les logiciels du PC", "Demande l'autorisation pour chaque logiciel", "▣"]] : []),
+      ...(S.settings.debugTools !== false ? [["windows_debug", "Lire un crash ou un programme arrêté dans un débogueur", "Demande toujours l'autorisation", "!"]] : []),
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
       ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["binary_report", "Analyser un programme sans le lancer", "Lecture seule", "01"], ["binary_diff", "Comparer deux versions d'un programme", "Lecture seule", "≠"], ["analysis_save", "Garder noms, notes et structures", "Dans le projet d'analyse", "✎"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];

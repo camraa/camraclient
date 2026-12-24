@@ -92,6 +92,7 @@ public sealed class Settings
 
     // ---- v0.15 ----
     public List<CommandRule> CommandRules { get; set; } = new();
+    public bool DebugTools { get; set; } = true;         // the agent may read crash dumps and stopped programs, asked each time (DebugTools.cs)
     public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
     public List<ProjectTests> ProjectTests { get; set; } = new();
 

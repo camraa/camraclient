@@ -826,7 +826,7 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ check_bug_test: "Test du bug", compare_versions: "Comparer les versions", create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan", binary_report: "Analyser un programme", binary_read: "Lire un programme", binary_diff: "Comparer deux versions", analysis_save: "Garder dans le projet d'analyse" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan", binary_report: "Analyser un programme", binary_read: "Lire un programme", binary_diff: "Comparer deux versions", analysis_save: "Garder dans le projet d'analyse", windows_debug: "Crash et débogage" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
@@ -840,6 +840,7 @@ function toolSummary(n, a) {
   if (n === "browser_click") return `[${a.ref}]`;
   if (n === "browser_type") return `[${a.ref}] ${a.text || ""}`;
   if (n === "browser_read") return "";
+  if (n === "windows_debug") return a.dump || (a.pid != null ? "PID " + a.pid : a.build || "");
   if (n === "search") return `${a.pattern || ""}${a.path ? "  dans " + a.path : ""}`;
   if (n === "binary_diff") return `${baseName(a.old)} → ${baseName(a.new)}`;
   if (n === "project_map") return [a.symbol, a.path].filter(Boolean).join("  dans ") || ".";
