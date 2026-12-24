@@ -32,6 +32,8 @@
     <PackageReference Include="Iced" Version="1.21.0" />
     <!-- in Windows' own .NET libraries, not in the others -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
+    <!-- Sigma rules are YAML (Sigma.cs), MIT, fully managed -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>

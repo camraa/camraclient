@@ -70,6 +70,8 @@ static class L
         ["L'agent se sert de cette page"] = ["The agent is using this page", "El agente está usando esta página", "Der Agent nutzt diese Seite", "O agente está usando esta página", "L'agente sta usando questa pagina", "Agent 正在使用此页面", "Агент использует эту страницу"],
         ["Prêt"] = ["Ready", "Listo", "Bereit", "Pronto", "Pronto", "就绪", "Готово"],
         ["Texte"] = ["Text", "Texto", "Text", "Texto", "Testo", "文本", "Текст"],
+        ["Choisir le fichier à étudier"] = ["Choose the file to study", "Elegir el archivo que estudiar", "Zu untersuchende Datei wählen", "Escolher o arquivo a estudar", "Scegli il file da studiare", "选择要研究的文件", "Выбрать файл для изучения"],
+        ["Choisir un dossier de fichiers"] = ["Choose a folder of files", "Elegir una carpeta de archivos", "Ordner mit Dateien wählen", "Escolher uma pasta de arquivos", "Scegli una cartella di file", "选择文件夹", "Выбрать папку с файлами"],
         ["Choisir le dossier du projet"] = ["Choose the project folder", "Elegir la carpeta del proyecto", "Projektordner wählen", "Escolher a pasta do projeto", "Scegli la cartella del progetto", "选择项目文件夹", "Выбрать папку проекта"],
         ["Ajouter des images"] = ["Add images", "Añadir imágenes", "Bilder hinzufügen", "Adicionar imagens", "Aggiungi immagini", "添加图片", "Добавить изображения"],
         ["Ajouter des fichiers"] = ["Add files", "Añadir archivos", "Dateien hinzufügen", "Adicionar arquivos", "Aggiungi file", "添加文件", "Добавить файлы"],
