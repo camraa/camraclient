@@ -1,33 +1,33 @@
 {
-  "version": "0.18.0",
-  "url": "https://camra.fr/download/CamraClient-0.18.0.exe",
+  "version": "0.19.0",
+  "url": "https://camra.fr/download/CamraClient-0.19.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.18.0/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.19.0/CamraClient.exe"
   ],
-  "sha256": "27929f36e1b924657042e646adb1a1f9e314f55fbada1e790be24ab8d60d23dc",
-  "notes": "v0.18.0 : Camra sur Mac et Linux, agent plus autonome (plan, tests, navigateur), conversation vocale, dossiers et recherche, import ChatGPT et Claude",
-  "date": "2026-12-23",
+  "sha256": "83ec0c1d1ff0e595e28fcdeeb34a851b8fb7c79d3b0766750339a7db5614e40c",
+  "notes": "v0.19.0 : mode Travail, vrais fichiers Word, Excel, PowerPoint et PDF, recherche approfondie, dictée dans tous les logiciels, conversation privée, bibliothèque, hooks et plugins",
+  "date": "2026-12-24",
   "platforms": {
     "osx-arm64": {
-      "url": "https://camra.fr/download/CAMRA-0.18.0-mac-apple-silicon.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.19.0-mac-apple-silicon.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-mac-apple-silicon.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.19.0/CAMRA-0.19.0-mac-apple-silicon.tar.gz"
       ],
-      "sha256": "57e246febc662778f9a6c14a05468410be023beb4c1a2057ff8aba1fb3b1c666"
+      "sha256": "b331c2a3215309509820d25ba0614ee685c6854c35c22223e2191f79317d5bc9"
     },
     "osx-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.18.0-mac-intel.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.19.0-mac-intel.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-mac-intel.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.19.0/CAMRA-0.19.0-mac-intel.tar.gz"
       ],
-      "sha256": "b74a139ff356e2a5d20d4dad14838ad6b6f5af620a4ed73ece5b9dff88912c13"
+      "sha256": "24314514779cab090c9764fdc0948485407f7da2d3930d875a95b9a37137da45"
     },
     "linux-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.18.0-linux-x64.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.19.0-linux-x64.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.18.0/CAMRA-0.18.0-linux-x64.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.19.0/CAMRA-0.19.0-linux-x64.tar.gz"
       ],
-      "sha256": "95f1a266eb8240ef9ef4ab9600f58859effffc3fcd8fc5488a278fe90b6d63b2"
+      "sha256": "a64949e5545febd3935a659b6d64416c0f7c2bd1fb28ddda481bdd805269d6e7"
     }
   }
 }
