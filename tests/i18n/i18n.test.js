@@ -7,7 +7,8 @@ const files = [...read("index.html").matchAll(/src="(i18n[^"]*\.js)"/g)].map(m =
 const LANGS = ["en", "es", "de", "pt", "it", "zh", "ru"];
 
 const entries = [];
-const doc = { documentElement: {}, body: { nodeType: 0 } };
+const label = { nodeType: 3, nodeValue: "Installer", parentElement: { closest: () => null } };
+const doc = { documentElement: {}, body: label };
 const I18N = new Function("document", "MutationObserver", "record", files.map(read).join("\n;")
   .replace("function add(dict, studied) {", "function add(dict, studied) { record(dict);") + "\n;return I18N;")(doc, class { observe() {} }, d => entries.push(...Object.entries(d)));
 
@@ -16,7 +17,7 @@ test("every file of translations is loaded by the page", () => {
 });
 
 test("update and status bar texts are translated whole, in every language", () => {
-  const seen = ["Téléchargement de la mise à jour… 100 %", "⬆ Mise à jour 0.20.1", "Version 0.20.1 disponible", "CAMRA GPT · Équilibré", "CAMRA GPT · Rapide", "CAMRA GPT · Approfondi", "Précis (large-v3-turbo), 575 Mo", "Aperçu — Claude Code",
+  const seen = ["Téléchargement de la mise à jour… 100 %", "⬆ Mise à jour 0.20.1", "Version 0.20.1 disponible", "CAMRA GPT · Équilibré", "CAMRA GPT · Rapide", "CAMRA GPT · Approfondi", "Écrire ou mettre à jour la documentation (README, guide, doc d'API, runbook)", "Précis (large-v3-turbo), 575 Mo", "Aperçu — Claude Code",
     "Vérification impossible : Vérification des mises à jour impossible (camra.fr : HTTP 502 ; raw.githubusercontent.com : HTTP 404)."];
   for (const l of LANGS) {
     I18N.set(l);
@@ -59,4 +60,10 @@ test("the entries of i18n-messages.js have the 7 languages, with the same values
     assert.equal(v.length, 7, k);
     for (const t of v) assert.equal(count(t), count(k), `${k} => ${t}`);
   }
+});
+
+test("changing the language starts again from the French text", () => {
+  I18N.set("en"); assert.equal(label.nodeValue, "Install");
+  I18N.set("de"); assert.equal(label.nodeValue, "Installieren");
+  I18N.set("fr"); assert.equal(label.nodeValue, "Installer");
 });

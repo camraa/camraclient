@@ -253,7 +253,7 @@ function updateStatus() {
   if (!$("#statusbar")) return;
   const all = [...S.sessions.values()].filter(s => !s.archived && !s.private);
   const run = S.running.size, wait = S.waiting.size;
-  $("#sb-sessions").textContent = `${all.length} conversation${all.length > 1 ? "s" : ""}` + (run ? ` · ${run} en cours` : "") + (wait ? ` · ${wait} en attente` : "");
+  $("#sb-sessions").textContent = I18N.f("{X} conversation{s}", all.length) + (run ? " · " + I18N.f("{X} en cours", run) : "") + (wait ? " · " + I18N.f("{X} en attente", wait) : "");
   const act = $("#sb-activity");
   act.classList.toggle("hidden", !S.procs.size);
   act.textContent = `● ${S.procs.size} processus en arrière-plan`;
@@ -1046,7 +1046,7 @@ window.renderSettings = function () {
         row("Envoyer", null, h("span", {}, h("kbd", {}, "Entrée"))), row("Nouvelle ligne", null, h("span", {}, h("kbd", {}, "Maj"), h("kbd", {}, "Entrée"))),
         row("Arrêter la réponse", null, h("kbd", {}, "Échap")), row("Aller à l'onglet 1 à 9", null, h("span", {}, h("kbd", {}, "Ctrl"), h("kbd", {}, "1…9")))),
       h("h4", {}, "Dans le champ de saisie"),
-      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, c.n), h("span", {}, c.d)))),
+      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, commandName(c.n)), h("span", {}, c.d)))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "@fichier"), h("span", {}, "Joint le contenu d'un fichier du projet (autocomplétion)"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "$skill"), h("span", {}, "Ajoute les instructions d'un skill"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "!commande"), h("span", {}, "Exécute une commande PowerShell dans le dossier du projet et l'ajoute au contexte")))));
@@ -1230,8 +1230,13 @@ function renderAccountPage(page, st) {
     page.append(h("h4", {}, "Détails du compte"), info);
     rpc("account.get").then(acc => {
       const kv = h("div", { class: "kv" });
-      const flat = (o, p = "") => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === "object" && !Array.isArray(v)) flat(v, p + k + "."); else kv.append(h("span", { class: "k" }, p + k), h("span", {}, typeof v === "number" ? v.toLocaleString(I18N.locale) : String(v))); } };
-      flat(acc);
+      const line = (label, v) => { if (v != null && v !== "") kv.append(h("span", { class: "k" }, I18N.t(label)), h("span", {}, typeof v === "number" ? v.toLocaleString(I18N.locale) : String(v))); };
+      const tokens = Object.values(acc || {}).find(v => v && typeof v === "object" && "remaining" in v) || { remaining: acc?.remaining_tokens }; // the balance has a name that changes: only its fields are shown
+      line("Nom de la clé", acc?.name);
+      line("Tokens achetés", tokens.limit);
+      line("Tokens utilisés", tokens.used);
+      line("Tokens réservés", tokens.reserved);
+      line("Tokens restants", tokens.remaining);
       info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl" }, kv), h("button", { class: "btn", onclick: () => { refreshAccount().then(renderSettings); } }, "Actualiser"))));
     }).catch(e => info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl", style: "color:var(--err)" }, e.message)))));
   }

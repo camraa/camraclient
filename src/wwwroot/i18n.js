@@ -322,6 +322,9 @@ const I18N = (() => {
   let lang = "fr", obs = null, busy = false;
   const orig = new WeakMap();        // node -> original French text
   const attrOrig = new WeakMap();    // element -> {attr: original}
+  /* What this layer wrote last: any other value comes from the app and becomes the original. Comparing with a new
+     translation instead would take the text of the previous language for an original when the language changes. */
+  const shown = new WeakMap(), attrShown = new WeakMap();
   /* Free text (conversation content, titles typed by the user, paths…) is never translated,
      except default titles written by the app itself. */
   const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-card strong,.art-err span,.ed-page,.ed-grid,.ed-bar,.mention-item,.act,.approval pre,.raw,.dict-test,.vo-text,.ch-box,.dv";
@@ -356,10 +359,12 @@ const I18N = (() => {
   function t(s) { if (lang === "fr" && !sys || !s) return s; const o = lookup(s.trim()); return sys ? sys(norm(s.trim()), o ?? s, lang) : o == null ? s : o; }
   function skip(el) { return !el || (el.closest && el.closest(SKIP)); }
   function doText(n) {
-    if (skip(n.parentElement) && !SAFE.has((orig.get(n) ?? n.nodeValue).trim().replace(/^⏰ /, ""))) return;
+    if (skip(n.parentElement) && !n.parentElement?.matches("[data-copy]") && // the button of a code block is ours
+       !SAFE.has((orig.get(n) ?? n.nodeValue).trim().replace(/^⏰ /, ""))) return;
     let o = orig.get(n);
-    if (o == null || (n.nodeValue !== tr(o) && n.nodeValue !== o)) { o = n.nodeValue; orig.set(n, o); }
+    if (o == null || (n.nodeValue !== shown.get(n) && n.nodeValue !== o)) { o = n.nodeValue; orig.set(n, o); }
     const v = tr(o);
+    shown.set(n, v);
     if (n.nodeValue !== v) n.nodeValue = v;
   }
   const ATTRS = ["placeholder", "title", "aria-label"];
@@ -367,11 +372,12 @@ const I18N = (() => {
     if (el.nodeType !== 1 || skip(el.parentElement) && el.tagName !== "TEXTAREA" && el.tagName !== "INPUT") return;
     for (const a of ATTRS) {
       if (!el.hasAttribute(a)) continue;
-      const m = attrOrig.get(el) || {};
+      const m = attrOrig.get(el) || {}, last = attrShown.get(el) || {};
       const cur = el.getAttribute(a);
-      if (m[a] == null || (cur !== tr(m[a]) && cur !== m[a])) m[a] = cur;
+      if (m[a] == null || (cur !== last[a] && cur !== m[a])) m[a] = cur;
       attrOrig.set(el, m);
-      const v = tr(m[a]);
+      const v = last[a] = tr(m[a]);
+      attrShown.set(el, last);
       if (cur !== v) el.setAttribute(a, v);
     }
   }
