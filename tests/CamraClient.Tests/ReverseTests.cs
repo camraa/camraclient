@@ -257,6 +257,19 @@ public class ReverseTests
         Assert.Equal((id, data.Length), (Path.GetFileName(Path.GetDirectoryName(at)), (int)new FileInfo(at).Length));
     }
 
+    [Fact]
+    public void Pasted_messages_are_a_file_with_one_sample_per_line()
+    {
+        var at = Reverse.Call("messages", new() { ["hex"] = "aa 05 01 68 69\naa 07 02 61 62 63 64" })!.ToString();
+        Assert.Equal(at, Reverse.Call("messages", new() { ["hex"] = "aa 05 01 68 69\naa 07 02 61 62 63 64\n" })!.ToString()); // same bytes, same project
+        var paths = new JsonArray(at);
+        Assert.Equal(2, (int)Reverse.Call("clues", new() { ["paths"] = paths.DeepClone() })!["samples"]!);
+        var st = JsonNode.Parse("""{"id":"m","fields":[{"name":"magic","type":"u8","value":"0xaa"},{"name":"length","type":"u8"},{"name":"rest","type":"bytes","size":"length-2"}]}""");
+        Assert.All(Reverse.Call("structure", new() { ["paths"] = paths, ["structure"] = st })!.AsArray(), r => Assert.True((bool)r!["ok"]!));
+        Assert.Throws<Exception>(() => Reverse.Call("messages", new() { ["hex"] = "  " }));
+        File.Delete(at);
+    }
+
     // ------------------------------------------------------------------ signed files: CAMRA_REVERSE_SAMPLES = a folder of real programs (not in the repository)
 
     [Fact]

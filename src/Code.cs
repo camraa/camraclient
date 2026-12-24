@@ -45,7 +45,7 @@ static class Code
             if (r.Code != null) return r.Code;
             var c = new ProgramCode();
             if (r.DotNet != null && Managed.Functions(r, c)) { }
-            else if (r.Kind != "pe") c.Note = "Les fonctions sont lues dans les programmes Windows (.exe, .dll, .sys) seulement.";
+            else if (r.Kind != "pe") c.Note = "Les fonctions sont lues dans les fichiers .exe, .dll et .sys seulement.";
             else if (r.Arch is not ("x64" or "x86")) c.Note = $"Code {r.Arch} : les fonctions ne sont pas encore lues.";
             else Native(r, c);
             c.Functions.Sort((a, b) => a.Rva.CompareTo(b.Rva));

@@ -711,6 +711,7 @@ function appMenu() {
       { label: "Fournisseurs & compte", run: () => openSettings("account") },
       { label: "Projets", run: () => openSettings("spaces") },
       { label: "Assistants", run: () => openSettings("assistants") },
+      { label: "Reverse", run: () => showReverse() },
       ...(recent.length ? ["-", { header: "Conversations récentes" }, ...recent.map(s => ({ label: s.title.length > 40 ? s.title.slice(0, 38) + "…" : s.title, run: () => activate(s.id) }))] : []),
     ] },
     { label: "Fenêtre", sub: [
@@ -901,7 +902,7 @@ function renderExtensions() {
       ...(S.settings.browserControl ? [["browser_open", "Piloter un navigateur à part", "Demande l'autorisation pour chaque site", "◎"]] : []),
       ...(S.settings.pcControl && S.settings.pcAvailable ? [["pc_open", "Utiliser les logiciels du PC", "Demande l'autorisation pour chaque logiciel", "▣"]] : []),
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
-      ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
+      ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["binary_report", "Analyser un programme sans le lancer", "Lecture seule", "01"], ["binary_diff", "Comparer deux versions d'un programme", "Lecture seule", "≠"], ["analysis_save", "Garder noms, notes et structures", "Dans le projet d'analyse", "✎"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
     for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
