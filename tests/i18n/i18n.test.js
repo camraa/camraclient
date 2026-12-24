@@ -7,7 +7,7 @@ const files = [...read("index.html").matchAll(/src="(i18n[^"]*\.js)"/g)].map(m =
 const LANGS = ["en", "es", "de", "pt", "it", "zh", "ru"];
 
 const entries = [];
-const label = { nodeType: 3, nodeValue: "Installer", parentElement: null };
+const label = { nodeType: 3, nodeValue: "Installer", parentElement: { closest: () => null } };
 const doc = { documentElement: {}, body: label };
 const I18N = new Function("document", "MutationObserver", "record", files.map(read).join("\n;")
   .replace("function add(dict, studied) {", "function add(dict, studied) { record(dict);") + "\n;return I18N;")(doc, class { observe() {} }, d => entries.push(...Object.entries(d)));
