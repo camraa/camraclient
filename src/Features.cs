@@ -280,7 +280,7 @@ public static class Features
         return u.IsDefaultPort ? host : host + ":" + u.Port;
     }
 
-    static HttpRequestMessage WebReq(string url)
+    internal static HttpRequestMessage WebReq(string url)
     {
         var r = new HttpRequestMessage(HttpMethod.Get, url);
         r.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) CamraClient/" + Bridge.Version);
@@ -288,25 +288,32 @@ public static class Features
         return r;
     }
 
-    public static async Task<string> WebSearch(string query, CancellationToken ct)
+    public static async Task<List<Research.Result>> SearchResults(string query, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(query)) return "Erreur : requête vide.";
         var url = (Environment.GetEnvironmentVariable("CAMRA_SEARCH_URL") is { Length: > 0 } su ? su : "https://html.duckduckgo.com/html/") + "?q=" + Uri.EscapeDataString(query);
         using var res = await Web.SendAsync(WebReq(url), ct);
         var html = await res.Content.ReadAsStringAsync(ct);
-        var sb = new StringBuilder($"Résultats pour « {query} » :\n\n");
-        int n = 0;
+        var list = new List<Research.Result>();
         foreach (Match m in Regex.Matches(html, "<a[^>]+class=\"result__a\"[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>.*?class=\"result__snippet\"[^>]*>(.*?)</(?:a|div|td)>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
         {
             var href = WebUtility.HtmlDecode(m.Groups[1].Value);
             var uddg = Regex.Match(href, "[?&]uddg=([^&]+)");
             if (uddg.Success) href = Uri.UnescapeDataString(uddg.Groups[1].Value);
             if (href.StartsWith("//")) href = "https:" + href;
-            sb.Append(++n).Append(". ").Append(Clean(m.Groups[2].Value)).Append('\n').Append("   ").Append(href).Append('\n')
-              .Append("   ").Append(Clean(m.Groups[3].Value)).Append("\n\n");
-            if (n >= 8) break;
+            list.Add(new(Clean(m.Groups[2].Value), href, Clean(m.Groups[3].Value)));
+            if (list.Count >= 8) break;
         }
-        if (n == 0) return $"Aucun résultat pour « {query} » (ou le moteur de recherche n'a pas répondu).";
+        return list;
+    }
+
+    public static async Task<string> WebSearch(string query, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return "Erreur : requête vide.";
+        var list = await SearchResults(query, ct);
+        if (list.Count == 0) return $"Aucun résultat pour « {query} » (ou le moteur de recherche n'a pas répondu).";
+        var sb = new StringBuilder($"Résultats pour « {query} » :\n\n");
+        for (int i = 0; i < list.Count; i++)
+            sb.Append(i + 1).Append(". ").Append(list[i].Title).Append("\n   ").Append(list[i].Url).Append("\n   ").Append(list[i].Snippet).Append("\n\n");
         return sb.Append("Utilise web_fetch pour lire une page.").ToString();
     }
 
@@ -329,8 +336,15 @@ public static class Features
         if (!type.Contains("html") && !type.Contains("text") && !type.Contains("json") && !type.Contains("xml") && type != "")
             return $"{(int)res.StatusCode} — contenu non textuel ({type}), non lu.";
         var body = await res.Content.ReadAsStringAsync(ct);
+        var text = PageText(body, type);
+        if (text.Length > 25000) text = text[..25000] + "\n… (page tronquée)";
+        return $"{u} ({(int)res.StatusCode})\n\n{text}";
+    }
+
+    /// <summary>The readable text of a page.</summary>
+    internal static string PageText(string body, string type)
+    {
         if (body.Length > 3_000_000) body = body[..3_000_000];
-        string text;
         if (type.Contains("html") || body.TrimStart().StartsWith("<"))
         {
             var title = Regex.Match(body, "<title[^>]*>(.*?)</title>", RegexOptions.Singleline | RegexOptions.IgnoreCase).Groups[1].Value;
@@ -338,12 +352,10 @@ public static class Features
             b = Regex.Replace(b, "<(br|/p|/div|/li|/h[1-6]|/tr|/section|/article)[^>]*>", "\n", RegexOptions.IgnoreCase);
             b = Regex.Replace(b, "<li[^>]*>", "\n• ", RegexOptions.IgnoreCase);
             b = Regex.Replace(b, "<h([1-6])[^>]*>", m => "\n" + new string('#', int.Parse(m.Groups[1].Value)) + " ", RegexOptions.IgnoreCase);
-            text = Clean(b, keepLines: true);
-            if (title != "") text = "# " + Clean(title) + "\n\n" + text;
+            var text = Clean(b, keepLines: true);
+            return title != "" ? "# " + Clean(title) + "\n\n" + text : text;
         }
-        else text = body;
-        if (text.Length > 25000) text = text[..25000] + "\n… (page tronquée)";
-        return $"{u} ({(int)res.StatusCode})\n\n{text}";
+        return body;
     }
 
     static string Clean(string html, bool keepLines = false)

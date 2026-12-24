@@ -3,7 +3,7 @@
    (Changes.UndoAfter), puis « Rétablir » (Changes.Redo) tant que l'agent n'a rien modifié d'autre.
    « Annuler » n'est proposé que sur la dernière réponse encore en place : on remonte réponse par réponse. */
 
-const isAsk = m => m && m.role === "user" && !m.shell;
+const isAsk = m => m && m.role === "user" && !m.shell && !CAMRA_ARTIFACTS.isManual(msgText(m.content));
 
 /* The answers that changed files, in order. A change belongs to the last message you sent before it. */
 function changedAnswers(messages, list) {

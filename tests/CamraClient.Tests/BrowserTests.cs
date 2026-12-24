@@ -144,6 +144,30 @@ public class BrowserTests
     }
 
     [Fact]
+    public void Writing_in_an_online_service_is_always_asked()
+    {
+        var st = Store.Instance.Settings;
+        var before = st.AutoAccept;
+        var clean = Agent();
+        var read = Agent(new JsonObject { ["role"] = "tool", ["name"] = "mcp__notion__search", ["site"] = "mcp.notion.com" });
+        bool Ask(Session s, string tool, Mcp.Service? to, bool always = false) => CamraClient.Agent.MustAsk(s, tool, false, always, to);
+        Mcp.Service reads = new("mcp.notion.com", true), writes = new("mcp.notion.com", false), other = new("mcp.slack.com", true);
+        try
+        {
+            st.AutoAccept = true;
+            Assert.False(Ask(clean, "mcp__notion__search", reads));
+            Assert.True(Ask(clean, "mcp__notion__update", writes));
+            Assert.False(Ask(clean, "mcp__notion__update", writes, always: true));
+            Assert.False(Ask(read, "mcp__notion__search", reads));  // more of the same service
+            Assert.True(Ask(read, "mcp__slack__search", other));    // what was read could leave for another one
+            Assert.True(Ask(read, "run_command", null));
+            st.AutoAccept = false;
+            Assert.True(Ask(clean, "mcp__notion__search", reads));
+        }
+        finally { st.AutoAccept = before; }
+    }
+
+    [Fact]
     public void Long_pages_are_split_without_losing_text()
     {
         var text = string.Join("\n", Enumerable.Range(0, 5000).Select(i => "ligne " + i));

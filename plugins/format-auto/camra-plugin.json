@@ -1,0 +1,19 @@
+{
+  "name": "format-auto",
+  "title": "Format automatique",
+  "version": "1.0.0",
+  "author": "Camra",
+  "description": "Met en forme chaque fichier Python, Go, C ou C++ que l'agent écrit, avec ruff, gofmt ou clang-format s'ils sont installés.",
+  "hooks": [
+    {
+      "name": "Mettre en forme",
+      "when": "after",
+      "on": "files",
+      "files": "*.py, *.go, *.c, *.h, *.cc, *.cpp, *.hpp",
+      "command": {
+        "windows": "$f = $env:CAMRA_FILE\n$tool, $opt = switch -Regex ($f) { '\\.py$' { 'ruff', 'format' } '\\.go$' { 'gofmt', '-w' } default { 'clang-format', '-i' } }\nif (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue) { & $tool $opt $f; exit $LASTEXITCODE }",
+        "unix": "case \"$CAMRA_FILE\" in *.py) set -- ruff format ;; *.go) set -- gofmt -w ;; *) set -- clang-format -i ;; esac\ncommand -v \"$1\" >/dev/null || exit 0\n\"$@\" \"$CAMRA_FILE\""
+      }
+    }
+  ]
+}

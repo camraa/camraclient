@@ -263,7 +263,7 @@ setInterval(() => { if (S.procs.size) renderActivity(); }, 1000);
 /* ------------------------------------------------------------------ status bar */
 function updateStatus() {
   if (!$("#statusbar")) return;
-  const all = [...S.sessions.values()].filter(s => !s.archived);
+  const all = [...S.sessions.values()].filter(s => !s.archived && !s.private);
   const run = S.running.size, wait = S.waiting.size;
   $("#sb-sessions").textContent = `${all.length} conversation${all.length > 1 ? "s" : ""}` + (run ? ` · ${run} en cours` : "") + (wait ? ` · ${wait} en attente` : "");
   const act = $("#sb-activity");
@@ -415,7 +415,7 @@ async function renderChanges() {
     const stat = h("span", { class: "stat" });
     const card = h("div", { class: "chg" + (c.reverted ? " rev" : "") });
     const head = h("div", { class: "chg-h", title: c.path },
-      h("span", { class: "t" }, c.existed ? (c.tool === "edit_file" ? "modifié" : "réécrit") : "créé"),
+      h("span", { class: "t" }, c.from ? "déplacé" : c.existed ? (c.tool === "edit_file" ? "modifié" : "réécrit") : "créé"),
       h("span", { class: "p" }, rel), stat, h("span", { class: "muted", style: "font-size:11px" }, timeAgo(c.ts)));
     let open = false, box = null;
     head.onclick = async () => {
@@ -425,8 +425,8 @@ async function renderChanges() {
       card.append(box);
       try {
         const d = await rpc("changes.diff", { id: S.cur.id, changeId: c.id });
-        const r = renderDiff(d);
-        stat.innerHTML = `<span class="a">+${r.add}</span> <span class="d">−${r.del}</span>`;
+        const r = d.from ? { add: 0, del: 0, el: h("div", { class: "diff raw" }, h("div", { class: "del" }, "- " + d.from), h("div", { class: "add" }, "+ " + d.path)) } : renderDiff(d);
+        if (!d.from) stat.innerHTML = `<span class="a">+${r.add}</span> <span class="d">−${r.del}</span>`;
         box.append(r.el, h("div", { class: "chg-actions" },
           h("button", { class: "btn sm", onclick: () => rpc("open.external", { url: "file:///" + c.path.replace(/\\/g, "/") }).catch(() => rpc("open.folder", { path: c.path })) }, "Ouvrir"),
           c.reverted ? h("span", { class: "muted", style: "font-size:12px;align-self:center" }, "Annulée") :
@@ -552,7 +552,7 @@ function toMarkdown(s) {
 }
 async function exportCurrent() {
   if (!S.cur) return toast("Ouvre une conversation à exporter.");
-  try { const p = await rpc("session.export", { id: S.cur.id, markdown: toMarkdown(S.cur) }); if (p) toast("Exporté : " + p, "ok"); }
+  try { const p = await rpc("session.export", { id: S.cur.id, markdown: toMarkdown(await withCharts(S.cur, "plain")) }); if (p) toast("Exporté : " + p, "ok"); }
   catch (e) { toast(e.message, "err"); }
 }
 
@@ -660,7 +660,7 @@ async function pasteInto() {
   } catch { toast("Utilise Ctrl+V pour coller."); }
 }
 function appMenu() {
-  const recent = [...S.sessions.values()].filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  const recent = [...S.sessions.values()].filter(s => !s.archived && !s.private).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
   return [
     { header: "CAMRA" },
     { label: "Fichier", sub: [
@@ -899,8 +899,10 @@ function renderExtensions() {
       ["ask_user", "Te poser une question", "Attend ta réponse", "?"], ["update_tasks", "Tenir la liste des tâches", "Affichée au-dessus du champ de saisie", "✓"],
       ["submit_plan", "Présenter son plan", "En mode Plan · attend ton accord", "▤"], ["schedule_task", "Créer une tâche programmée", "Demande toujours l'autorisation", "⏰"],
       ...(S.settings.browserControl ? [["browser_open", "Piloter un navigateur à part", "Demande l'autorisation pour chaque site", "◎"]] : []),
+      ...(S.settings.pcControl && S.settings.pcAvailable ? [["pc_open", "Utiliser les logiciels du PC", "Demande l'autorisation pour chaque logiciel", "▣"]] : []),
       ["run_subagent", "Confier une recherche à un sous-agent", "Lecture seule", "⇉"],
-      ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
+      ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
+      ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
     for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
     for (const m of S.mcp) for (const t of m.tools || []) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, "⚡"), h("div", {}, h("b", {}, t), h("span", {}, `MCP ${m.name} · demande l'autorisation`))));
@@ -952,7 +954,7 @@ window.renderSettings = function () {
       layouts.append(b);
     }
     const hk = h("button", { class: "btn kbd-btn" }, st.hotkey || "Ctrl+Alt+Space");
-    hk.onclick = () => recordKey(hk, async c => { if (!/^(Ctrl|Alt|Shift)\+/.test(c)) return toast("Utilise au moins Ctrl ou Alt.", "err"); await saveSettings({ hotkey: c }); const r = await rpc("window.hotkey"); toast(r === "ok" ? "Raccourci global : " + c : r === "taken" ? "Ce raccourci est déjà pris par une autre application." : "Raccourci invalide", r === "ok" ? "ok" : "err"); renderSettings(); });
+    hk.onclick = () => recordKey(hk, async c => { if (!/^(Ctrl|Alt|Shift)\+/.test(c)) return toast("Utilise au moins Ctrl ou Alt.", "err"); if (st.dictateAnywhere && c === st.dictateHotkey) return toast("Ce raccourci sert déjà à la dictée dans tous les logiciels.", "err"); await saveSettings({ hotkey: c }); const r = await rpc("window.hotkey"); toast(r === "ok" ? "Raccourci global : " + c : r === "taken" ? "Ce raccourci est déjà pris par une autre application." : "Raccourci invalide", r === "ok" ? "ok" : "err"); renderSettings(); });
     page.append(h("h2", {}, "Préférences"), h("p", { class: "sub" }, "Disposition, valeurs par défaut et comportement des conversations"),
       h("h4", {}, "Général"),
       h("div", { class: "card" },

@@ -313,7 +313,7 @@ const I18N = (() => {
   const attrOrig = new WeakMap();    // element -> {attr: original}
   /* Free text (conversation content, titles typed by the user, paths…) is never translated,
      except default titles written by the app itself. */
-  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-err span,.mention-item,.act,.approval pre,.raw,.dict-test,.vo-text";
+  const SKIP = "script,style,textarea,code,pre,.md,.term-out,.diff,.kv,.chat-head .t,.side-item .t,.tab .t,.recent-card,.art-title,.art-card strong,.art-err span,.ed-page,.ed-grid,.ed-bar,.mention-item,.act,.approval pre,.raw,.dict-test,.vo-text,.ch-box,.dv";
   const SAFE = new Set(["Nouvelle conversation", "Tâche programmée"]);
 
   /* macOS and Linux (desktop/wwwroot/os.js): last word on the app's own texts, in every language, French included.

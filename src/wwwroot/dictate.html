@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:">
+<title>CAMRA</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="dictate.css">
+</head>
+<body class="dictate">
+<div id="d" data-phase="idle">
+  <div class="d-bar">
+    <span class="dict-dot" aria-hidden="true"></span>
+    <span class="dict-time" id="d-time">0:00</span>
+    <canvas class="dict-wave" id="d-wave" height="28"></canvas>
+    <span class="d-state" id="d-state" role="status"></span>
+    <button class="btn sm" id="d-copy" hidden>Copier</button>
+    <button class="icon-btn sm" id="d-ok" title="Écrire le texte"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="icon-btn sm" id="d-close" title="Annuler"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="d-text dict-test"><span id="d-text"></span></div>
+</div>
+<script src="i18n.js"></script>
+<script src="i18n-more.js"></script>
+<script src="i18n-dictate.js"></script>
+<script src="dictation.js"></script>
+<script src="dictate.js"></script>
+</body>
+</html>
