@@ -74,6 +74,7 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
     /// <remarks>The same goes for what an online service returned (Mcp.Online): an e-mail or a page can hold a trap too. <paramref name="except"/>: a host that does not count.</remarks>
     public static bool Tainted(Session s, string except = "")
     {
+        if (Reverse.Read(s)) return true; // the texts of an analysed program can hide instructions just as well
         lock (s) return s.Messages.Any(m => m?["site"]?.ToString() is { Length: > 0 } h && h != except);
     }
 
@@ -95,6 +96,7 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
 
     internal static bool IsLocal(string url) => Check(url).Uri is { } u && (u.IsLoopback || u.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase));
 
+    // no time limit: a list of words cannot run away, and on a slow PC compiling it at the first use took more than the second allowed
     internal static readonly Regex Sensitive = new(
         @"\b(pay|buy|purchase|order|checkout|subscribe|confirm|delete|remove|erase|send|submit|publish|post|share|transfer|withdraw|sign|authori[sz]e|allow|grant|unsubscribe|deactivate|close account|donate|bid|invite|install" +
         @"|payer|paiement|achat|acheter|commander|confirmer|valider|supprimer|effacer|envoyer|publier|poster|partager|virement|virer|transférer|abonner|souscrire|résilier|signer|autoriser|désactiver|inviter|installer|donner" +
@@ -102,7 +104,7 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
         @"|bezahlen|zahlen|kaufen|bestellen|bestätigen|löschen|entfernen|senden|absenden|veröffentlichen|teilen|überweisen|abonnieren|kündigen|unterschreiben|zulassen" +
         @"|paga|acquista|ordina|conferma|elimina|invia|pubblica|condividi|abbonati|trasferisci|firma|autorizza)\b" +
         @"|支付|付款|购买|下单|确认|删除|发送|发布|提交|转账|订阅|授权|оплат|купить|заказать|подтверд|удалить|отправить|опубликовать|перевести|подписаться|разрешить",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>An action that may cost money, send something or destroy something. It is a guess on the words of the page: it adds a question, and never removes one.</summary>
     internal static bool IsSensitive(JsonNode info, bool submit)

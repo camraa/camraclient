@@ -278,9 +278,12 @@ const I18N = (() => {
      {X} takes the values in order; {1}, {2}… pick one explicitly. */
   const TPL = [], TK = {};
   const norm = s => s.replace(/\s+/g, " ");
-  function add(dict) {
+  /* studied: these texts speak of the file being studied, not of this PC: "Windows" stays "Windows" on macOS and Linux. */
+  const STUDIED = new Set();
+  function add(dict, studied) {
     for (const [k, v] of Object.entries(dict)) {
       const key = norm(k.trim());
+      if (studied) STUDIED.add(key);
       if (!key.includes("{X}")) { D[key] = v; continue; }
       TK[key] = v;
       const parts = key.split("{X}").map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -319,7 +322,7 @@ const I18N = (() => {
   /* macOS and Linux (desktop/wwwroot/os.js): last word on the app's own texts, in every language, French included.
      Never called on Windows, where nothing below changes. `keys`: shortcuts to pass through it too. */
   let sys = null, sysKeys = null;
-  function system(fn, keys) { sys = fn; sysKeys = keys; }
+  function system(fn, keys) { sys = (k, text, l) => STUDIED.has(k) ? text : fn(k, text, l); sysKeys = keys; }
 
   function tr(s) {
     if (lang === "fr" && !sys || !s) return s;

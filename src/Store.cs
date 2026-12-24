@@ -92,12 +92,14 @@ public sealed class Settings
 
     // ---- v0.15 ----
     public List<CommandRule> CommandRules { get; set; } = new();
+    public bool DebugTools { get; set; } = true;         // the agent may read crash dumps and stopped programs, asked each time (DebugTools.cs)
     public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
     public List<ProjectTests> ProjectTests { get; set; } = new();
 
     // ---- v0.19 ----
     public List<Hook> Hooks { get; set; } = new();       // written by the user (Hooks.cs)
     public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
+    public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
 }
 
 public sealed class ScheduledTask
@@ -189,6 +191,7 @@ public sealed class Session
     public string Style { get; set; } = "";             // writing style (Styles.cs), "" = normal
     public bool Private { get; set; }                   // only in memory: never written, synced or shown on the web, and always in Chat mode
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
+    public GuidedJob? Guided { get; set; }              // bug to reproduce or code to translate (Guided.cs)
     public JsonArray Messages { get; set; } = new();
 }
 
@@ -326,6 +329,7 @@ public sealed class Store
     public void ImportSession(Session s, bool keepInCache = true)
     {
         s.Private = false; // what comes from a file or from the account is not private
+        s.Guided = null;   // its commands are for the PC where it was started
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock)
@@ -414,6 +418,7 @@ public sealed class Store
         ["parallelSplit"] = s.ParallelSplit,
         ["taskId"] = s.TaskId,
         ["private"] = s.Private,
+        ["guided"] = Guided.Shown(s),
         ["style"] = s.Style,
         ["work"] = s.Work,
     };

@@ -1,5 +1,6 @@
 namespace CamraClient.Tests;
 
+[Collection("settings")] // CAMRA_REA_HOME is shared with ReverseToolsTests and FridaTests
 public class ReaTests
 {
     [Theory]

@@ -39,7 +39,7 @@ public static class Hooks
 
     /// <summary>The kind of action a tool is. "" = not an action (reading, searching…): no hook.</summary>
     public static string Kind(string tool) =>
-        tool is "write_file" or "edit_file" || tool == Documents.Create || tool == Work.Organize ? "files" : tool == "run_command" ? "commands"
+        tool is "write_file" or "edit_file" || tool == Documents.Create || tool == Work.Organize ? "files" : tool == "run_command" || Guided.Handles(tool) ? "commands"
         : tool.StartsWith("mcp__") ? "mcp" : tool.StartsWith("browser_") ? "browser" : "";
 
     static bool In(string folder, Session s)

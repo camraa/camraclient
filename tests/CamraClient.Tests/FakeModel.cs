@@ -18,7 +18,7 @@ static class FakeModel
     }
 
     /// <summary>Plays the model: each answer is a list of (tool, args), empty = "Fini.".</summary>
-    public static async Task<(Session S, List<string> Approvals, int Calls)> Play(string dir, Queue<(string, JsonObject)[]> answers, Func<string, string>? approve = null, string message = "Corrige add", List<McpServerConfig>? servers = null, Action<JsonObject>? request = null)
+    public static async Task<(Session S, List<string> Approvals, int Calls)> Play(string dir, Queue<(string, JsonObject)[]> answers, Func<string, string>? approve = null, string message = "Corrige add", List<McpServerConfig>? servers = null, Action<JsonObject>? request = null, Action<Session>? setup = null, Session? again = null)
     {
         using var http = FreePort.Listen(out var port);
         var calls = 0;
@@ -55,8 +55,9 @@ static class FakeModel
         {
             var host = new Host();
             var agent = new Agent(host);
-            var s = Store.Instance.CreateSession(dir);
+            var s = again ?? Store.Instance.CreateSession(dir);
             s.Mode = "agent";
+            setup?.Invoke(s);
             var asked = new List<string>();
             agent.Send(s, message, null);
             for (var i = 0; agent.IsRunning(s.Id); i++)
@@ -79,7 +80,6 @@ static class FakeModel
             Environment.SetEnvironmentVariable("CAMRA_API_KEY", oldKey);
             St.SiteUrl = site;
             St.McpServers = mcp;
-            http.Stop();
         }
     }
 }

@@ -1,0 +1,15 @@
+{
+  "IDAMetadataDescriptorVersion": 1,
+  "plugin": {
+    "name": "camra",
+    "version": "0.1.0",
+    "entryPoint": "camra_plugin.py",
+    "description": "Explain, rename and comment a function with the CAMRA models. You check every change before it is applied.",
+    "license": "Proprietary",
+    "idaVersions": ">=9.0",
+    "urls": { "repository": "https://github.com/camraa/camraclient", "homepage": "https://camra.fr" },
+    "authors": [{ "name": "CAMRA", "email": "camra.contact@gmail.com" }],
+    "categories": ["decompilation", "ui-ux-and-visualization"],
+    "keywords": ["ai", "decompiler", "rename", "comment"]
+  }
+}

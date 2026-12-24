@@ -69,7 +69,7 @@ public class WhisperTests
             Assert.Contains("404", ex.Message);
             Assert.Equal(3, calls);
         }
-        finally { Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", old); http.Stop(); }
+        finally { Environment.SetEnvironmentVariable("CAMRA_WHISPER_URL", old); }
     }
 }
 

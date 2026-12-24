@@ -21,6 +21,7 @@ public sealed class Bridge : IAgentHost
         _form = form;
         Tools.OnProc = (ev, data) => Emit(ev, data);
         Documents.Emit = Emit;
+        Reverse.OnSaved = id => Emit("reverse.saved", id);
         Mcp.Instance.OnStatus = st => Emit("mcp.status", st);
         McpConfig.OnChanged = () => { Mcp.Instance.StopChanged(); Emit("mcp.config", SettingsJson()); };
         McpConfig.Start();
@@ -250,6 +251,14 @@ public sealed class Bridge : IAgentHost
                 await Rea.Install(msg => Emit("rea.progress", msg), CancellationToken.None);
                 return new JsonObject { ["rea"] = Rea.Status(), ["settings"] = SettingsJson(), ["mcp"] = Mcp.Instance.Status() };
             }
+
+            case "reverse.status": return ReverseTools.Status();
+            case "reverse.set": await ReverseTools.Set(S(p, "id"), p["on"]?.GetValue<bool>() == true); return ReverseTools.Status();
+            case "reverse.refresh": await ReverseTools.Refresh(); return ReverseTools.Status();
+            case "reverse.install": await ReverseTools.Install(S(p, "id"), CancellationToken.None); return ReverseTools.Status();
+            case "frida.processes": return Frida.Processes();
+            case "frida.recipe": return Frida.Recipe(S(p, "recipe"), S(p, "module"), S(p, "function"), p["arguments"]?.GetValue<int>() ?? 4);
+            case "frida.observe": return await Frida.Observe(p, CancellationToken.None);
 
             case "mcp.status": return Mcp.Instance.Status();
             case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();
@@ -518,6 +527,8 @@ public sealed class Bridge : IAgentHost
                 return new JsonObject { ["detected"] = AutoTest.Detect(cwd), ["command"] = c?.Command ?? "", ["off"] = c?.Off == true };
             }
             case "tests.save": AutoTest.Save(S(p, "cwd"), S(p, "command"), p["off"]?.GetValue<bool>() == true); return SettingsJson();
+
+            case var m when m.StartsWith("security."): return await Security.Call(m, p, Emit);
 
             case "rules.get":
             {
@@ -826,6 +837,38 @@ public sealed class Bridge : IAgentHost
 
             case "research.estimate": return Research.Estimate(S(p, "model"), long.TryParse(S(p, "chars"), out var chars) ? chars : 0);
 
+            // guided jobs (Guided.cs)
+            case "guided.info":
+            {
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
+                var s = S(p, "id") != "" ? Sess(p) : new Session { Cwd = cwd };
+                var sized = S(p, "kind") != "translate" || S(p, "source") != "";
+                return await Task.Run(() => new JsonObject
+                {
+                    ["languages"] = Guided.LanguageNames(),
+                    ["missing"] = S(p, "target") is { Length: > 0 } lang ? Guided.Missing(lang) : "",
+                    ["estimate"] = sized ? Guided.Estimate(s, S(p, "model"), S(p, "kind"), S(p, "source")) : null,
+                });
+            }
+            case "guided.start":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Une réponse est déjà en cours dans cette session.");
+                Guided.Start(s, p["job"] as JsonObject ?? new());
+                _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
+                return true;
+            }
+            case "guided.stop":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                s.Guided = null;
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                return true;
+            }
+
             case "chat.stop": _agent.Stop(S(p, "id")); return true;
 
             case "tool.approve":
@@ -835,6 +878,31 @@ public sealed class Bridge : IAgentHost
             case "tool.plan":
                 _agent.AnswerPlan(S(p, "id"), S(p, "callId"), p["answer"]?.DeepClone() as JsonObject);
                 return true;
+
+            // ---------------- crashes, debuggers, drivers (debug.js): all of it stays on this PC
+            case "debug.status":
+                return await Task.Run(async () => new JsonObject
+                {
+                    ["windows"] = OperatingSystem.IsWindows(), ["cdb"] = Debugger.Cdb() != "", ["dumps"] = CrashFiles.List(),
+                    ["targets"] = new JsonArray(Debugger.Targets().Select(t => (JsonNode)t.ToJson()).ToArray()),
+                    ["driver"] = await DriverKit.Status(S(p, "cwd"), CancellationToken.None),
+                });
+            case "debug.unlock": await CrashFiles.Unlock(); return CrashFiles.List();
+            case "debug.pick":
+                return (await OnUi(() => _form.AskFiles(L.T("Choisir un fichier de crash"), "Crash (*.dmp)|*.dmp", S(p, "initial"))))?.FirstOrDefault();
+            case "debug.open":
+            {
+                var path = S(p, "path");
+                if (S(p, "data") is { Length: > 0 } b64) path = CrashFiles.Keep(S(p, "name"), Convert.FromBase64String(b64[(b64.IndexOf(',') + 1)..]));
+                var o = await Task.Run(() => Dump.Open(path).ToJson());
+                o["path"] = path;
+                o["file"] = Path.GetFileName(path);
+                return o;
+            }
+            case "debug.analyze": return await Debugger.Analyze(S(p, "path"), CancellationToken.None);
+            case "debug.process": return await Debugger.ReadProcess(p["pid"]!.GetValue<int>(), p["tid"]?.GetValue<int>() ?? 0, null, CancellationToken.None);
+            case "driver.build":
+                return await DriverKit.Build(S(p, "cwd"), S(p, "project"), S(p, "configuration"), S(p, "platform"), p["analysis"]?.GetValue<bool>() == true, CancellationToken.None);
 
             case "tool.answer":
                 _agent.Answer(S(p, "id"), S(p, "callId"), p["answers"]?.DeepClone() as JsonArray);
@@ -846,6 +914,11 @@ public sealed class Bridge : IAgentHost
                 await _agent.RunShell(s, S(p, "command"));
                 return true;
             }
+
+            case "reverse.pick":
+                return new JsonArray((await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à analyser"), "", S(p, "initial"))) ?? []).Select(f => (JsonNode)f).ToArray());
+            case "reverse.drop": return p["paths"]?.DeepClone(); // put there by the window (Program.cs)
+            case var _ when method.StartsWith("reverse."): return await Task.Run(() => Reverse.Call(method[8..], p));
 
             case "dialog.folder":
                 return await OnUi(() => _form.AskFolder(L.T("Choisir le dossier du projet"), S(p, "initial")));
@@ -882,6 +955,41 @@ public sealed class Bridge : IAgentHost
                     }
                 }
                 return arr;
+            }
+
+            // ---------------- malware sheet, YARA and Sigma rules (Malware.cs, Rules.cs) ----------------
+            case "malware.open":
+            {
+                var picked = S(p, "path") is { Length: > 0 } known ? [known] : await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à étudier"), "", ""));
+                if (picked == null) return null;
+                return new JsonObject { ["sheet"] = await Task.Run(() => Malware.Json(Malware.Read(picked[0]))), ["file"] = Rules.Add(picked[..1])[0]!.DeepClone() };
+            }
+            case "malware.save": // in the analysis project shared with Reverse mode, IDA and Ghidra
+                await Task.Run(() =>
+                {
+                    var r = Binary.Read(Rules.PathOf(p["id"]!.GetValue<int>()));
+                    if (r.Sha256 != S(p, "sha256")) throw new Exception("Ce fichier a changé depuis l'analyse : rouvre-le.");
+                    Analysis.Open(r);
+                    Analysis.SetSection(r.Sha256, "malware", S(p, "title"), S(p, "markdown"), p["data"], 50);
+                    Reverse.OnSaved?.Invoke(r.Sha256);
+                });
+                return true;
+            case "detect.pick":
+            {
+                var picked = p["folder"]?.GetValue<bool>() == true
+                    ? await OnUi(() => _form.AskFolder(L.T("Choisir un dossier de fichiers"), "")) is { Length: > 0 } dir ? [dir] : null
+                    : await OnUi(() => _form.AskFiles(L.T("Ajouter des fichiers"), "", ""));
+                return picked == null ? null : await Task.Run(() => Rules.Add(picked));
+            }
+            case "detect.bytes": return await Task.Run(() => Rules.Bytes(p["id"]!.GetValue<int>()));
+            case "detect.sigma": return await Task.Run(() => Rules.TestSigma(S(p, "text"), (p["ids"] as JsonArray ?? []).Select(x => x!.GetValue<int>())));
+            case "detect.save":
+            {
+                var sigma = S(p, "kind") == "sigma";
+                var path = await OnUi(() => _form.AskSave(sigma ? "regle.yml" : "regle.yar", sigma ? ".yml" : ".yar", sigma ? "Sigma|*.yml" : "YARA|*.yar", ""));
+                if (path == null) return false;
+                await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
+                return path;
             }
 
             case "open.external":

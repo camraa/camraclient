@@ -159,14 +159,8 @@ public sealed class ResearchTests
     [Fact]
     public async Task The_report_is_one_message_with_its_steps_and_its_usage()
     {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        using var http = FreePort.Listen(out var port);
         var root = $"http://127.0.0.1:{port}";
-        using var http = new HttpListener();
-        http.Prefixes.Add(root + "/");
-        http.Start();
         var calls = 0;
         var searched = new ConcurrentQueue<string>();
         _ = Task.Run(async () =>
@@ -233,7 +227,6 @@ public sealed class ResearchTests
         {
             for (var i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], old[i]);
             (St.SiteUrl, St.WebTools) = (site, web);
-            http.Stop();
         }
     }
 }

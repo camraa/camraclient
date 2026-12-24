@@ -9,7 +9,7 @@ public static class Tools
 {
     public const int MaxOutput = 30000;
 
-    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize };
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize, Guided.BugTool, Guided.CompareTool };
 
     static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
     {
@@ -29,7 +29,7 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze, Reverse.Report, Reverse.Look, Reverse.Diff, Reverse.Save };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
@@ -155,7 +155,10 @@ public static class Tools
     public static string Describe(string name, JsonNode? args) => name switch
     {
         "run_command" => Arg(args, "command"),
-        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze => Arg(args, "path"),
+        Guided.BugTool or Guided.CompareTool => Guided.Describe(name, args),
+        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze or Reverse.Report or Reverse.Save => Arg(args, "path"),
+        Reverse.Look => $"{Arg(args, "path")} · {Arg(args, "what")} {Arg(args, "address")}{Arg(args, "filter")}".TrimEnd(),
+        Reverse.Diff => $"{Arg(args, "old")} → {Arg(args, "new")} {Arg(args, "function")}".TrimEnd(),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
         ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
@@ -173,6 +176,7 @@ public static class Tools
         "pc_click" => $"[{Arg(args, "ref")}]",
         "pc_type" => $"[{Arg(args, "ref")}] {Arg(args, "text")}",
         "pc_key" => Arg(args, "keys"),
+        DebugTools.Tool => new[] { Arg(args, "dump"), Arg(args, "build"), Arg(args, "pid") is { Length: > 0 } pid ? "PID " + pid : "" }.FirstOrDefault(x => x != "") ?? "",
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -188,6 +192,7 @@ public static class Tools
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
+            if (ReverseTools.OffFor(name) is { } off) return Frida.Disabled(off.Name);
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
             if (name is "remember" or "forget" && s.Private) return "Refusé : une conversation privée n'a pas accès à la mémoire.";
@@ -201,6 +206,7 @@ public static class Tools
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
             if (name == ProjectMap.Tool)
                 return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
+            if (Reverse.Handles(name)) return Trunc(await Task.Run(() => Reverse.Execute(name, args, P, s, ct), ct));
             if (name == Work.Organize) return jail == null ? await Task.Run(() => Work.OrganizeFiles(s, args)) : "Refusé : indisponible depuis camra.fr.";
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
@@ -413,7 +419,7 @@ public static class Tools
 
     static string? _shell;
     /// <summary>No PowerShell 7 on this PC: the one of Windows, where scripts (npm.ps1) are refused by default.</summary>
-    internal static bool WindowsPowerShell => Shell == "powershell.exe";
+    internal static bool WindowsPowerShell => OperatingSystem.IsWindows() && Shell == "powershell.exe";
     static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
 
     static string? FindPwsh()

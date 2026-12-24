@@ -124,7 +124,7 @@ public static class AutoTest
     // ------------------------------------------------------------------ one turn
 
     static readonly HashSet<string> Docs = new(StringComparer.OrdinalIgnoreCase) { ".md", ".mdx", ".txt", ".rst", ".adoc", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf" };
-    static bool IsTest(string path) => Regex.IsMatch(path.Replace('\\', '/'), @"(^|/)(tests?|specs?|__tests__|__snapshots__)/|([._-](test|spec)s?|Tests?)\.\w+$|(^|/)test_[^/]*$", RegexOptions.None, TimeSpan.FromSeconds(1));
+    internal static bool IsTest(string path) => Regex.IsMatch(path.Replace('\\', '/'), @"(^|/)(tests?|specs?|__tests__|__snapshots__)/|([._-](test|spec)s?|Tests?)\.\w+$|(^|/)test_[^/]*$", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     /// <summary>What happened since the user's message: which changes are not tested yet, how many corrections were made.</summary>
     public sealed class Turn

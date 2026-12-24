@@ -11,6 +11,7 @@
 #                              also as CAMRA-mac-apple-silicon.dmg, CAMRA-mac-intel.dmg, CAMRA-linux-x64.deb and .tgz for the site
 #   camra-jetbrains.zip        (plugin for the JetBrains IDEs, same rule)
 #   camra-cli.tgz              (camra command for the terminal, installed with npm, same rule)
+#   camra-ida.zip, camra-ghidra.zip  (plugins for IDA and Ghidra, same rule)
 #   version.json               (manifest, written last so clients never see a manifest without its exe)
 # and writes the same version.json at the repository root (fallback for clients that cannot reach camra.fr):
 # commit it to main afterwards.
@@ -45,7 +46,7 @@ if ((Get-Item $exe).Length -lt 5MB) { throw "Exe trop petit, publication annulé
 
 # Extensions for the editors: an older release or a local build may not have them, the app is published all the same
 $extensions = @()
-foreach ($e in @(@{ name = "camra-vscode.vsix"; local = "vscode/camra-vscode.vsix" }, @{ name = "camra-jetbrains.zip"; local = "jetbrains/build/distributions/camra-jetbrains.zip" }, @{ name = "camra-cli.tgz"; local = "cli/camra-cli.tgz" })) {
+foreach ($e in @(@{ name = "camra-vscode.vsix"; local = "vscode/camra-vscode.vsix" }, @{ name = "camra-jetbrains.zip"; local = "jetbrains/build/distributions/camra-jetbrains.zip" }, @{ name = "camra-cli.tgz"; local = "cli/camra-cli.tgz" }, @{ name = "camra-ida.zip"; local = "reverse/dist/camra-ida.zip" }, @{ name = "camra-ghidra.zip"; local = "reverse/dist/camra-ghidra.zip" })) {
   $file = Join-Path $tmp $e.name
   Remove-Item $file -ErrorAction SilentlyContinue
   if ($Local) {

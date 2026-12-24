@@ -54,6 +54,22 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - Pages **Modèles** (masquer des modèles du sélecteur), **Projets**, **Serveur** (test de connexion), **Extensions**.
 - La clé API est **chiffrée** avec Windows DPAPI (liée à ta session Windows) et n'est envoyée qu'à l'URL de l'API.
 
+### Nouveautés v0.20
+
+- **Outils de reverse** (Extensions > MCP, sous REA) : Frida, Rizin / radare2, ILSpy, JADX, Apktool, ADB et Wireshark, activables un par un et détectés s'ils sont déjà sur le PC. Rien n'est embarqué dans l'exe : ILSpy et JADX se téléchargent à la demande (SHA-256 fixé), les autres s'installent avec winget dans une fenêtre visible. **Frida** est coupé par défaut. Le client voit le programme visé et le script complet, et donne son accord avant chaque injection, même quand l'agent accepte tout automatiquement ; refusé dans les tâches planifiées et depuis camra.fr. Les programmes protégés par un anti-cheat, les navigateurs, les gestionnaires de mots de passe et la sécurité du système sont refusés. « Observer un programme » montre fichiers, réseau, registre, programmes, bibliothèques ou une fonction, sans appel de modèle. Test réel : `CAMRA_FRIDA_E2E=1`.
+- **Mode Reverse** (onglet Reverse de l'accueil, `/reverse`, ou un .exe / .dll déposé dans une conversation) : étudier un programme **sans jamais le lancer**. Rapport (empreintes, signature, protections, sections, imports, exports, chaînes, ressources, .NET), code des fonctions x86, x64 et .NET, comparaison de deux versions fonction par fonction, schéma d'un format ou d'un protocole vérifié sur les vrais octets, projet d'analyse gardé sur le PC, rapport Word ou PDF. Tout est calculé sur le PC, sans tokens ; « Expliquer avec CAMRA » prépare un message que la personne envoie elle-même. L'agent a les mêmes outils (`binary_report`, `binary_read`, `binary_diff`, `analysis_save`), et ce qui vient d'un fichier est traité comme des données, jamais comme des consignes. Format du projet : [docs/ANALYSIS_PROJECT.md](docs/ANALYSIS_PROJECT.md).
+- **Fiche malware** (`/malware`, onglet du mode Reverse) : un fichier suspect est lu sur le PC, jamais lancé ni envoyé. La fiche sépare ce qui est constaté (empreintes, adresses, clés de registre, commandes, avec leur position) de ce qui est supposé (comportements et techniques MITRE ATT&CK v20, avec la force de l'indice et ses preuves). Aucun appel de modèle ; « Synthèse par Camra » prépare un seul message, à relire avant l'envoi. La fiche peut rejoindre le projet d'analyse.
+- **Règles YARA et Sigma** (`/regles`, bouton « Tester la règle » sous une règle écrite par Camra) : on choisit des fichiers à détecter et des fichiers sains, l'essai montre ce qui manque et les fausses alertes. YARA : moteur officiel YARA-X en WebAssembly (`yara-x.js`, `yara-x.wasm`, paquet npm `@virustotal/yara-x` 1.25.0, BSD-3), dans un worker arrêté après 30 secondes. Sigma : journaux JSON, JSONL, CSV, XML, texte, et .evtx sur Windows ; les conditions avec `| count()` ne sont pas prises en charge.
+- **Crashs** (`/crash`, ou un `.dmp` déposé dans le champ de saisie) : écran bleu ou programme planté, lu sur le PC (`src/Dump.cs`, `src/CrashCauses.cs`), avec la cause probable, un degré de confiance et quoi faire. Gratuit, rien n'est envoyé. Copier les écrans bleus de `C:\Windows\Minidump` passe par la demande d'accord de Windows. « Analyser avec WinDbg » utilise `cdb.exe` de Microsoft s'il est installé, et télécharge les symboles chez Microsoft.
+- **Débogueur** (`/debogueur`) : lit les registres, la pile et le code d'un programme déjà arrêté dans x64dbg, WinDbg ou Visual Studio. `cdb.exe` s'y attache en lecture (`-pv`), et seules les commandes de lecture d'une liste fermée sont acceptées (`src/Debugger.cs`).
+- **Drivers** (`/driver`) : compile avec Visual Studio et le WDK, explique les erreurs, vérifie le `.inf` et relit les points sensibles (`src/DriverKit.cs`). Les commandes de Driver Verifier sont affichées à copier, jamais lancées. L'app ne charge et ne signe aucun driver.
+- **Envoi au modèle, crashs et drivers** : seul le texte affiché, modifiable, part au modèle, jamais le fichier. Les noms d'utilisateur et de PC, les e-mails et les clés reconnues en sont retirés. L'outil `windows_debug` de l'agent demande l'accord à chaque fois ; il n'est pas proposé au pilotage à distance ni aux tâches qui agissent seules.
+- **Exercices de reverse et coach CTF** : « Exercices de reverse ↗ » (Skills et menu Espace client) ouvre camra.fr/exercices ; le skill officiel `$coach-ctf` donne des indices à ouvrir un par un, la solution en dernier.
+- **Reproduire un bug** (`/bug`, `src/Guided.cs`) : l'agent écrit un test, CAMRA vérifie qu'il échoue bien à cause du bug (3 essais), et seulement alors le programme se déverrouille. Le même test doit ensuite passer (3 corrections au plus), puis ceux du projet. Le test qui prouve le bug est verrouillé.
+- **Traduire du code** (`/traduire`, `src/Guided.cs`) : par exemple de C++ vers Rust. CAMRA lance l'original et la traduction sur les mêmes cas (8 au moins) et compare réponses et codes de sortie, 5 comparaisons en échec au plus. L'original n'est pas modifiable par l'agent. Pour ces deux parcours, le coût estimé et le solde s'affichent avant de lancer, et le nombre d'appels au modèle est plafonné (30 et 40).
+- **Audit de sécurité** (`/securite`, `src/Audit.cs`) : une première analyse sur le PC, sans tokens, repère les secrets écrits dans le code et les endroits à risque. L'audit par le modèle est facultatif, tient en un seul appel et montre son prix avant de partir. Il rend un rapport et des correctifs à cocher, appliqués sans nouvel appel, avec les tests du projet avant et après. Les secrets sont masqués avant l'envoi.
+- **Dépendances vulnérables** (`/dependances`, `src/Deps.cs` et `src/Vulns.cs`) : les paquets du projet sont comparés à la base publique osv.dev, sans modèle. CAMRA montre les commandes, puis met à jour, teste et peut tout annuler. npm, pnpm, yarn, bun, pip, Poetry, uv, Pipenv, Cargo, Go, Composer, Bundler, Maven et NuGet.
+
 ### Nouveautés v0.19
 
 - **Fichiers Word, Excel, PowerPoint et PDF** : dans le chat, un artifact `docx`, `xlsx`, `pptx` ou `pdf` s'ouvre à droite avec un aperçu et se télécharge. En mode Agent, `create_document` l'écrit dans le projet (autorisation demandée, annulable).
@@ -251,7 +267,7 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
-`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+`CAMRA_OSV_URL` remplace la base de failles osv.dev. `CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
 
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 
@@ -265,6 +281,9 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Tools.cs` | Implémentation des outils (fichiers, recherche, PowerShell), registre des processus |
 | `src/Browser.cs` | Navigateur de l'agent : outils, autorisations, règles de sécurité (`wwwroot/browser-page.js` : lecture de la page, `wwwroot/browser.js` : demandes et réglage) |
 | `src/BrowserWindow.cs` | Fenêtre du navigateur de l'agent (WebView2, profil séparé) |
+| `src/Reverse.cs` | Mode Reverse : outils de l'agent et demandes de la page (interface : `wwwroot/reverse.js`) |
+| `src/Binary.cs`, `Authenticode.cs`, `Code.cs`, `Managed.cs` | Lecture d'un programme : en-têtes et listes, signature, fonctions x86 et x64, .NET |
+| `src/BinaryDiff.cs`, `Structure.cs`, `Analysis.cs` | Comparaison de deux versions, schéma d'un format, projet d'analyse |
 | `src/Work.cs` | Mode Travail : consignes, rangement et remise des fichiers |
 | `src/Pc.cs`, `src/PcWindows.cs` | Logiciels du PC : règles et accords, puis lecture et actions par l'accessibilité de Windows |
 | `src/Changes.cs` | Copies avant modification, diff, annulation et rétablissement des changements de l'agent (interface : `wwwroot/undo.js`) |
@@ -275,10 +294,15 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
 | `src/Items.cs`, `src/wwwroot/items.js` | Bibliothèque : artifacts, fichiers et images |
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
+| `src/Security.cs`, `src/Audit.cs`, `src/Deps.cs`, `src/Vulns.cs` | Sécurité du projet : audit du code, dépendances vulnérables (interface : `wwwroot/security.js`) |
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Hooks.cs`, `src/Plugins.cs` | Hooks et plugins ; ceux de Camra sont dans `plugins/` |
+| `src/Malware.cs` | Fiche malware : textes, indicateurs, comportements MITRE, brouillon YARA (interface : `wwwroot/malware.js`) |
+| `src/Sigma.cs`, `src/Logs.cs`, `src/Rules.cs` | Moteur Sigma, lecture des journaux, essai des règles sur les fichiers choisis (interface : `wwwroot/rules.js`, `yara.js`) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
+| `src/ReverseTools.cs` | Outils de reverse : catalogue, détection, installation, interrupteurs |
+| `src/Frida.cs` | Frida : programmes refusés, accord avant chaque injection, scripts d'observation |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |
 | `src/Features.cs` | Statistiques, git et worktrees, règles du projet, outils web, dictée (API + Windows) |

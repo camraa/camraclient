@@ -55,9 +55,10 @@ jobs:
 
       - uses: ./.github/actions/dictation-model
 
-      - name: Unit tests (+ real Whisper transcription)
+      - name: Unit tests (+ real Whisper transcription and Frida observation)
         env:
           CAMRA_WHISPER_E2E: '1'
+          CAMRA_FRIDA_E2E: '1'
         run: dotnet test tests/CamraClient.Tests/CamraClient.Tests.csproj -c Release --logger "console;verbosity=normal"
 
       - name: Mock API answers (python tools/mock_api.py)
@@ -168,9 +169,10 @@ jobs:
 
       - uses: ./.github/actions/dictation-model
 
-      - name: Unit tests (+ real Whisper transcription)
+      - name: Unit tests (+ real Whisper transcription and Frida observation)
         env:
           CAMRA_WHISPER_E2E: '1'
+          CAMRA_FRIDA_E2E: '1'
         run: dotnet test desktop/tests -c Debug --logger "console;verbosity=normal"
 
       - name: The app in a real window
@@ -297,3 +299,84 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"
           elif [ "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" != "$GITHUB_SHA" ]; then echo "$tag comes from another commit"; exit 0; fi
           gh release upload "$tag" camra-jetbrains.zip --clobber
+
+  reverse-ida:   # plugin for IDA, against a fake IDA: the real one needs a licence
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: '3.13', ida: '9.5', qt: PySide6 }
+          - { os: ubuntu-latest, python: '3.11', ida: '9.1', qt: 'PyQt5==5.15.11' }   # 5.15.12 crashes in QApplication([]) alone
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: What Qt needs (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - run: pip install ${{ matrix.qt }}
+      - name: Tests
+        env:
+          CAMRA_TEST_IDA: ${{ matrix.ida }}
+        run: python -m unittest discover -s reverse/ida/tests -v
+
+  reverse:   # extension for Ghidra, in the oldest and the latest supported versions, then both packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Ghidra 11.4.2 and 12.2
+        run: |
+          cd "$RUNNER_TEMP"
+          for v in 11.4.2_PUBLIC_20250826 12.2_PUBLIC_20261016; do
+            curl -fsSL --retry 3 -o g.zip "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${v%%_*}_build/ghidra_$v.zip"
+            unzip -q g.zip && rm g.zip
+          done
+      - name: Extension, compiled with the oldest one
+        working-directory: reverse/ghidra
+        run: GHIDRA_INSTALL_DIR="$RUNNER_TEMP/ghidra_11.4.2_PUBLIC" gradle buildExtension testJar --console=plain
+      - name: Tests in Ghidra 11.4.2
+        run: sh reverse/ghidra/tests/run.sh "$RUNNER_TEMP/ghidra_11.4.2_PUBLIC"
+      - name: Tests in Ghidra 12.2
+        run: JAVA_HOME="$JAVA_HOME_25_X64" sh reverse/ghidra/tests/run.sh "$RUNNER_TEMP/ghidra_12.2_PUBLIC"
+      - name: Packages
+        run: |
+          python3 reverse/package.py dist
+          GHIDRA_INSTALL_DIR="$RUNNER_TEMP/ghidra_11.4.2_PUBLIC" gradle -p reverse/ghidra buildExtension -PforGhidra=12.2 --console=plain
+          cp reverse/ghidra/build/distributions/camra-ghidra.zip dist/
+          pip install --quiet ida-hcli && hcli plugin lint dist/camra-ida.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camra-reverse-${{ github.sha }}
+          path: dist
+          retention-days: 14
+
+  reverse-release:   # adds both plugins to the release that build-test has just created from this commit
+    needs: [build-test, reverse, reverse-ida]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: camra-reverse-${{ github.sha }}
+      - run: |
+          tag="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/CamraClient.csproj | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"
+          elif [ "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" != "$GITHUB_SHA" ]; then echo "$tag comes from another commit"; exit 0; fi
+          gh release upload "$tag" camra-ida.zip camra-ghidra.zip --clobber

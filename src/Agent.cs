@@ -123,7 +123,7 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
-    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false)
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false, JsonObject? frida = null)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _approvals[s.Id + ":" + callId] = tcs;
@@ -139,6 +139,7 @@ public sealed class Agent(IAgentHost bridge)
             ["site"] = site,
             ["rules"] = rules,
             ["browser"] = browser,
+            ["frida"] = frida,
             // tells why it is asked although "accept automatically" is on
             ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
             ["online"] = online && Store.Instance.Settings.AutoAccept,
@@ -259,7 +260,9 @@ public sealed class Agent(IAgentHost bridge)
         sb.Append(Work.Prompt(s));
         if (!s.Work && !_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
         sb.Append(Browser.Prompt(s));
+        sb.Append(Reverse.Prompt(s));
         sb.Append(Pc.Prompt(s, IsRemote(s.Id)));
+        sb.Append(ReverseTools.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -327,9 +330,12 @@ public sealed class Agent(IAgentHost bridge)
             Plan.AddTools(defs, s, IsRemote(s.Id));
             Schedule.AddTools(defs, s, IsRemote(s.Id));
             Browser.AddTools(defs, s);
+            Reverse.AddTools(defs, s);
             Pc.AddTools(defs, s, IsRemote(s.Id));
             Work.AddTools(defs, s);
-            if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
+            Guided.AddTools(defs, s);
+            DebugTools.AddTools(defs, s, IsRemote(s.Id));
+            if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) if (ReverseTools.OffFor(d!["function"]!["name"]!.ToString()) == null) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
         if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
@@ -352,6 +358,7 @@ public sealed class Agent(IAgentHost bridge)
             if (s.Mode != "chat" && !s.Work) await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
             var noTools = false; // the model refused them
             var tests = new AutoTest.Turn();
+            var guided = new Guided.Turn(s);
             var acted = false; // something was really done: the hooks of the end run
             void Partial(StringBuilder to, string ev, string t)
             {
@@ -360,11 +367,13 @@ public sealed class Agent(IAgentHost bridge)
             }
             for (int step = 0; step < 60; step++)
             {
-                var useTools = !noTools;
+                var last = guided.Next();   // the limit of a guided job: this answer has no tools
+                var useTools = !noTools && !last;
+                if (guided.State() is { } job) bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = job });
                 ChatResult r;
                 try
                 {
-                    r = await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s)), useTools),
+                    r = await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
                         t => Partial(text, "msg.delta", t),
                         t => Partial(think, "msg.reasoning", t),
                         cts.Token);
@@ -383,8 +392,14 @@ public sealed class Agent(IAgentHost bridge)
                 s.CompletionTokens += r.CompletionTokens;
 
                 // done after changing code: the app adds the test run to the answer, and it goes through the same path as any command
-                string? autoTest = null;
-                if (r.ToolCalls.Count == 0 && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
+                string? autoTest = null, autoGuided = null;
+                if (last) r.ToolCalls.Clear();
+                if (r.ToolCalls.Count == 0 && guided.Due)
+                {
+                    autoGuided = "guided_" + Guid.NewGuid().ToString("N")[..12];
+                    r.ToolCalls.Add(new ToolCall { Id = autoGuided, Name = guided.Tool, Args = new StringBuilder(guided.AutoArgs().ToJsonString()) });
+                }
+                if ((r.ToolCalls.Count == 0 && !guided.Holds || autoGuided != null) && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
                 {
                     autoTest = "tests_" + Guid.NewGuid().ToString("N")[..12];
                     r.ToolCalls.Add(new ToolCall { Id = autoTest, Name = "run_command", Args = new StringBuilder(new JsonObject { ["command"] = testCommand, ["timeout_seconds"] = AutoTest.Timeout }.ToJsonString()) });
@@ -420,7 +435,7 @@ public sealed class Agent(IAgentHost bridge)
                     SubResult? sub = null;
                     JsonArray? asked = null;
                     JsonObject? plan = null;
-                    JsonObject? tested = null;
+                    JsonObject? tested = null, checkedJob = null;
                     JsonArray? files = null;
                     var readSite = ""; // public site whose content is in the result (Browser.Tainted)
                     var done = false;
@@ -431,6 +446,16 @@ public sealed class Agent(IAgentHost bridge)
                     {
                         result = refused;
                         if (tc.Id == autoTest) _noTests[s.Id] = finished = true; // the work is done, only the check was refused
+                        if (tc.Id == autoGuided) { guided.Off(); finished = true; }
+                    }
+                    else if (guided.Refuse(tc.Name, args) is { } locked)
+                        result = locked;
+                    else if (tc.Id == autoTest && guided.Holds)
+                        result = "Tests du projet pas encore lancés : ils attendent la fin de la vérification précédente.";
+                    else if (Guided.Handles(tc.Name))
+                    {
+                        (result, checkedJob, done) = await CheckGuided(s, guided, tc, args, tc.Id == autoGuided, cts.Token);
+                        if (tc.Id == autoGuided) finished = done || checkedJob == null;
                     }
                     else if (subs.TryGetValue(tc.Id, out var running))
                     {
@@ -452,6 +477,16 @@ public sealed class Agent(IAgentHost bridge)
                         result = "Refusé : pas de tâche programmée depuis cette conversation.";
                     else if (tc.Name == Schedule.Tool && Schedule.Read(args, s, DateTime.Now) is { Task: null } bad)
                         result = bad.Error;
+                    else if (tc.Name == DebugTools.Tool)
+                        result = !DebugTools.CanUse(s, remoteTurn) ? "Refusé : pas de lecture de crash depuis cette conversation."
+                            : await DebugTools.Run(args, s.Cwd, async (kind, detail) =>
+                            {
+                                // asked every time, "accept automatically" or not: what a dump or a program holds is private (debug.js shows the card)
+                                var d = await Decision(s, tc.Id, tc.Name, detail, args, null, null, new JsonObject { ["kind"] = "debug", ["action"] = kind, ["detail"] = detail }, cts.Token);
+                                cts.Token.ThrowIfCancellationRequested();
+                                bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                                return d is "allow" or "always";
+                            }, cts.Token);
                     else if (Browser.Handles(tc.Name) || Pc.Handles(tc.Name))
                     {
                         var busy = () => bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
@@ -467,9 +502,20 @@ public sealed class Agent(IAgentHost bridge)
                             : await Web.Run(s, tc.Name, args, May, remoteTurn || Spaces.Foreign(s), cts.Token);
                         done = !Failed(result) && !result.StartsWith("L'utilisateur a refusé");
                     }
+                    else if (Frida.Acts(tc.Name))
+                        result = await Frida.Run(s, tc.Name, args, remoteTurn || Spaces.Foreign(s), async card =>
+                        {
+                            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, null, null, null, cts.Token, frida: card);
+                            cts.Token.ThrowIfCancellationRequested();
+                            bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                            return d == "allow"; // each injection on its own: "always" does not exist here
+                        }, (n, a) => Tools.Execute(n, a, s, cts.Token));
+                    else if (tc.Name == "run_command" && s.AutoApprove && Frida.InCommand(args["command"]?.ToString() ?? ""))
+                        result = Frida.NoOneToAsk;
                     else
                     {
                         var allowed = true;
+                        var injects = tc.Name == "run_command" && Frida.InCommand(args["command"]?.ToString() ?? ""); // asked every time
                         var isTest = tc.Name == "run_command" && s.Mode == "agent" && !(args["background"]?.ToString() ?? "").Equals("true", StringComparison.OrdinalIgnoreCase)
                             && AutoTest.Same(args["command"]?.ToString() ?? "", AutoTest.Command(s));
                         var remote = _remote.ContainsKey(s.Id);
@@ -480,12 +526,12 @@ public sealed class Agent(IAgentHost bridge)
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
-                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool)
+                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool || injects)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
-                                remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign);
+                                remote || foreign || injects || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign);
                             _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                            var keep = d == "always" && !foreign;   // an answer given to somebody else's assistant only counts once
+                            var keep = d == "always" && !foreign && !injects;   // an answer given to somebody else's assistant only counts once
                             if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
                             else if (keep) _alwaysAllow[alwaysKey] = true;
                             allowed = d is "allow" or "always";
@@ -508,6 +554,7 @@ public sealed class Agent(IAgentHost bridge)
                         if (allowed && tc.Name is "write_file" or "edit_file" && !Failed(result))
                             tests.Changed(args["path"]?.ToString() ?? "");
                         done = allowed && !Failed(result);
+                        if (done && tc.Name is "write_file" or "edit_file" or "run_command" && !isTest) guided.Changed();
                     }
                     JsonArray? hooks = before?.Runs;
                     if (done && Hooks.Kind(tc.Name) != "")
@@ -527,6 +574,7 @@ public sealed class Agent(IAgentHost bridge)
                     };
                     if (plan != null) tm["plan"] = plan;   // idem
                     if (tested != null) tm["tests"] = tested; // idem
+                    if (checkedJob != null) tm["guided"] = checkedJob; // idem
                     if (files != null) tm["files"] = files;  // idem
                     if (hooks is { Count: > 0 }) tm["hooks"] = hooks.DeepClone(); // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
@@ -542,7 +590,7 @@ public sealed class Agent(IAgentHost bridge)
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
-                if (finished) break;
+                if (finished || last) break;
                 await MaybeCompact(s, cts.Token, false);
             }
             if (acted && await Hooks.End(s, cts.Token) is { Count: > 0 } ended)
@@ -649,6 +697,33 @@ public sealed class Agent(IAgentHost bridge)
         AddMsg(s, am);
         text.Clear(); think.Clear();
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = am.DeepClone() });
+    }
+
+    /// <summary>The check of a guided job: it runs commands, so it asks like them, once for the same ones.</summary>
+    /// <returns>Shown = null when the user refused.</returns>
+    async Task<(string Text, JsonObject? Shown, bool Ok)> CheckGuided(Session s, Guided.Turn guided, ToolCall tc, JsonNode args, bool auto, CancellationToken ct)
+    {
+        args = guided.Real(args);
+        // each injection is shown on its own (Frida.cs), and this check runs its commands again without asking
+        if (args.AsObject().Any(a => Frida.InCommand(a.Value?.ToString() ?? "")))
+            return ("Refusé : cette vérification ne peut pas utiliser Frida. Passe par run_command, l'utilisateur donnera son accord à chaque fois.", null, false);
+        // nothing to run yet, only something to say
+        var runs = Tools.Describe(tc.Name, args) != "";
+        if (runs && MustAsk(s, tc.Name, IsRemote(s.Id) || Spaces.Foreign(s), guided.Allowed(args) || tc.Name == Guided.BugTool && Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")))
+        {
+            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, null, new JsonArray(), null, ct);
+            ct.ThrowIfCancellationRequested();
+            if (d is not ("allow" or "always"))
+            {
+                if (auto) guided.Off();
+                return ("L'utilisateur a refusé cette vérification. Ne la relance pas sans son accord.", null, false);
+            }
+            guided.Allow(args);
+        }
+        bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+        var r = await guided.Run(args, auto, ct);
+        bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = guided.State() });
+        return (r.Text, r.Shown, r.Ok);
     }
 
     static bool Failed(string result) => result.StartsWith("Erreur") || result.StartsWith("Refusé");
