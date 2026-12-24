@@ -13,7 +13,7 @@ namespace CamraClient;
 public static class Crash
 {
     const int MaxPending = 20, MaxJsPerRun = 5;
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromSeconds(15) };
     static int _js;
 
     static string Dir => Path.Combine(Store.Instance.DataDir, "crashes");

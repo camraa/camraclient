@@ -14,7 +14,7 @@ public static class Updater
     static string[] ManifestUrls => Environment.GetEnvironmentVariable("CAMRA_UPDATE_URL") is { Length: > 0 } u ? [u]
         : ["https://camra.fr/download/version.json", "https://raw.githubusercontent.com/camraa/camraclient/main/version.json"];
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
 
     public static void CleanupOld()
     {

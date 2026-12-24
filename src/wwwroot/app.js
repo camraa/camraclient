@@ -1459,4 +1459,16 @@ const Mock = {
   },
 };
 
-document.addEventListener("DOMContentLoaded", () => init().catch(e => { console.error(e); toast("Erreur au démarrage : " + e.message, "err"); }));
+/* Without the answer to "init" nothing on the page works: say so, and leave a way out, instead of a window that looks frozen. */
+function startProblem(detail) {
+  $("#start-problem")?.remove();
+  if (!S.settings.language) I18N.set((navigator.language || "fr").slice(0, 2)); // the settings did not come
+  document.body.append(h("div", { id: "start-problem", role: "alert" },
+    h("b", {}, "CAMRA n'a pas fini de démarrer"),
+    h("p", {}, detail),
+    h("button", { class: "btn primary", onclick: () => location.reload() }, "Réessayer")));
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const slow = setTimeout(() => startProblem("Le programme ne répond pas. Réessaie, ou ferme CAMRA et relance-la."), 10_000);
+  init().then(() => $("#start-problem")?.remove(), e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
+});

@@ -33,6 +33,7 @@ public static class ApiClient
 {
     static readonly HttpClient Http = new(new SocketsHttpHandler
     {
+        ConnectCallback = Net.Connect,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = System.Net.DecompressionMethods.All,
     })
@@ -215,7 +216,7 @@ public static class ApiClient
 /// <summary>camra.fr website endpoints used to link the desktop app to a customer account.</summary>
 public static class SiteClient
 {
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromSeconds(20) };
 
     public static string Site => (Environment.GetEnvironmentVariable("CAMRA_SITE_URL") is { Length: > 0 } s ? s : Store.Instance.Settings.SiteUrl).TrimEnd('/');
 

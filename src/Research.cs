@@ -283,7 +283,7 @@ public static class Research
     }
 
     // ------------------------------------------------------------------ pages
-    static readonly HttpClient Pages = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false })
+    static readonly HttpClient Pages = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false })
     { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 5_000_000 };
 
     /// <summary>The text of a page found by the search engine; "" when it cannot be read. Nobody chose this address, so it never

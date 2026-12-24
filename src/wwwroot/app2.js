@@ -546,12 +546,21 @@ async function exportCurrent() {
 
 /* ------------------------------------------------------------------ updates */
 async function checkUpdate(manual) {
+  if (S.updateBusy) return;
+  const show = () => { if (S.view === "settings" && setPage === "about") renderSettings(); };
+  S.updateBusy = true;
+  if (manual) show(); // the button says that it is working
   try {
     S.update = await rpc("update.check");
+    S.updateError = "";
     if (manual) toast(S.update.available ? `Version ${S.update.latest} disponible` : "CAMRA est à jour ✓", S.update.available ? "" : "ok");
-  } catch (e) { if (manual) toast("Vérification impossible : " + e.message, "err"); }
+  } catch (e) {
+    S.updateError = e.message;
+    if (manual) toast("Vérification impossible : " + e.message, "err");
+  }
+  S.updateBusy = false;
   updateStatus();
-  if (S.view === "settings" && setPage === "about") renderSettings();
+  show();
 }
 // what is new, in the interface language: French, or English for every other language (nothing when it was not written)
 const updateNotes = () => (S.update && (I18N.lang === "fr" ? S.update.notes : S.update.notes_en)) || "";
@@ -1136,9 +1145,9 @@ window.renderSettings = function () {
     const u = S.update;
     page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
       h("div", { class: "card" },
-        row("Version", u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
+        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
           h("div", { style: "display:flex;gap:8px;align-items:center" }, h("span", { class: "muted" }, S.version),
-            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", onclick: () => checkUpdate(true) }, "Rechercher"))),
+            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
         row("Données locales", "Conversations, réglages et historique des modifications", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
         row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
         row("Code source", "github.com/camraa/camraclient", h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://github.com/camraa/camraclient" }) }, "GitHub ↗")),
@@ -1277,6 +1286,7 @@ init = async function () {
   renderSidebar();
   if (S.settings.autoUpdate) {
     setTimeout(() => checkUpdate(false), 4000);
+    setTimeout(() => { if (S.updateError) checkUpdate(false); }, 5 * 60_000); // the connection was down at the start
     // left open for days (tray, autostart): look again every 6 h, the update itself is installed at the next start
     setInterval(() => { if (S.settings.autoUpdate) checkUpdate(false); }, 6 * 3600 * 1000);
   }

@@ -53,7 +53,12 @@ public static class Launcher
     {
         JsonObject info;
         try { info = await Updater.Check(CheckTimeout, ct); }
-        catch { return false; } // offline or camra.fr slow: start the current version, no waiting
+        catch
+        {
+            // offline or camra.fr slow: start the current version, but say it (otherwise it looks up to date)
+            if (ui != null && !ct.IsCancellationRequested) await ui.Failed(L.T("Vérification impossible. La version {0} démarre.", Bridge.Version));
+            return false;
+        }
         if (info["available"]?.GetValue<bool>() != true) return false;
 
         ui?.Status(L.T("Mise à jour vers la version {0}…", info["latest"]?.ToString() ?? ""), true);
@@ -62,7 +67,12 @@ public static class Launcher
             await Updater.Apply(info, p => ui?.Progress(p), ct);
             return true;
         }
-        catch { return false; } // download cut, bad SHA-256, "Plus tard": keep the current version, retry next start
+        catch
+        {
+            // download cut, bad SHA-256: keep the current version, retry next start. "Plus tard": the user knows
+            if (ui != null && !ct.IsCancellationRequested) await ui.Failed(L.T("Mise à jour échouée. La version {0} démarre.", Bridge.Version));
+            return false;
+        }
     }
 
     static bool CanWrite(string dir)
@@ -121,6 +131,13 @@ sealed class Splash : Form
         _label.Text = text;
         if (downloading) { _bar.Style = ProgressBarStyle.Continuous; _bar.Value = 0; _later.Visible = true; }
     });
+
+    /// <summary>Leaves the time to read why the old version starts.</summary>
+    public Task Failed(string text)
+    {
+        Ui(() => { _label.Text = text; _bar.Visible = _later.Visible = false; });
+        return Task.Delay(1800);
+    }
 
     public void Progress(double p) => Ui(() =>
     {

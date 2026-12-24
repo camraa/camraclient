@@ -33,7 +33,7 @@ public static class McpAuth
         public long Expires { get; set; }                // unix seconds, 0 = unknown
     }
 
-    static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
+    static readonly HttpClient Http = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
     static readonly object Lock = new();
     static readonly SemaphoreSlim RefreshGate = new(1, 1);
     static Dictionary<string, Entry>? _all;
