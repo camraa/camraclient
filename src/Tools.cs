@@ -418,7 +418,7 @@ public static class Tools
 
     static string? _shell;
     /// <summary>No PowerShell 7 on this PC: the one of Windows, where scripts (npm.ps1) are refused by default.</summary>
-    internal static bool WindowsPowerShell => Shell == "powershell.exe";
+    internal static bool WindowsPowerShell => OperatingSystem.IsWindows() && Shell == "powershell.exe";
     static string Shell => _shell ??= FindPwsh() ?? "powershell.exe";
 
     static string? FindPwsh()

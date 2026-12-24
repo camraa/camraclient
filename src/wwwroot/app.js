@@ -437,6 +437,7 @@ function bindComposer(c) {
       { label: "Traduire du code", run: () => openTranslate() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
+      { label: "Sécurité du projet", run: () => openSecurity() },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
     ], "up");
   };

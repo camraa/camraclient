@@ -528,6 +528,8 @@ public sealed class Bridge : IAgentHost
             }
             case "tests.save": AutoTest.Save(S(p, "cwd"), S(p, "command"), p["off"]?.GetValue<bool>() == true); return SettingsJson();
 
+            case var m when m.StartsWith("security."): return await Security.Call(m, p, Emit);
+
             case "rules.get":
             {
                 var cwd = S(p, "cwd");
