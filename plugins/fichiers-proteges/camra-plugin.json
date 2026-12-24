@@ -1,0 +1,28 @@
+{
+  "name": "fichiers-proteges",
+  "title": "Fichiers protégés",
+  "version": "1.0.0",
+  "author": "Camra",
+  "description": "L'agent ne peut plus écrire dans les fichiers de secrets (.env, clés, certificats) avec ses outils de fichiers, ni forcer un envoi git.",
+  "hooks": [
+    {
+      "name": "Protéger les secrets",
+      "when": "before",
+      "on": "files",
+      "files": ".env, .env.*, *.pem, *.key, *.pfx, *.p12, id_rsa, id_ed25519",
+      "command": {
+        "windows": "Write-Output 'Fichier de secrets : seul l''utilisateur le modifie.'; exit 1",
+        "unix": "echo \"Fichier de secrets : seul l'utilisateur le modifie.\"; exit 1"
+      }
+    },
+    {
+      "name": "Pas d'envoi git forcé",
+      "when": "before",
+      "on": "commands",
+      "command": {
+        "windows": "if ($env:CAMRA_DETAIL -match 'git\\s[^;|&]*push[^;|&]*\\s(--force|-f)(\\s|=|$)') { Write-Output 'Envoi git forcé interdit.'; exit 1 }",
+        "unix": "if printf '%s' \"$CAMRA_DETAIL\" | grep -Eq 'git[[:space:]][^;|&]*push[^;|&]*[[:space:]](--force|-f)([[:space:]]|=|$)'; then echo 'Envoi git forcé interdit.'; exit 1; fi"
+      }
+    }
+  ]
+}

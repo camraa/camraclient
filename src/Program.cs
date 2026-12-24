@@ -44,6 +44,7 @@ public sealed partial class MainForm : Form
     Bridge? _bridge;
     CoreWebView2Environment? _env;
     QuickWindow? _quick;
+    DictateWindow? _dictate;
 
     readonly bool _startHidden;
 
@@ -133,18 +134,27 @@ public sealed partial class MainForm : Form
         _fullscreen = !_fullscreen;
     }
 
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-    const int HotkeyId = 0xCA3A;
+    [DllImport("user32.dll")] internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    const int HotkeyId = 0xCA3A, DictateHotkeyId = 0xCA3B;
 
-    public string ApplyHotkey()
+    public string ApplyHotkey() => ApplyHotkey(HotkeyId, Store.Instance.Settings.HotkeyEnabled, Store.Instance.Settings.Hotkey);
+    public string ApplyDictateHotkey() => ApplyHotkey(DictateHotkeyId, Store.Instance.Settings.DictateAnywhere, Store.Instance.Settings.DictateHotkey);
+
+    string ApplyHotkey(int id, bool on, string combo)
     {
-        UnregisterHotKey(Handle, HotkeyId);
-        var st = Store.Instance.Settings;
-        if (!st.HotkeyEnabled || string.IsNullOrWhiteSpace(st.Hotkey)) return "off";
+        UnregisterHotKey(Handle, id);
+        if (!on || string.IsNullOrWhiteSpace(combo)) return "off";
+        var (mods, key) = ParseHotkey(combo);
+        if (key == Keys.None) return "invalid";
+        return RegisterHotKey(Handle, id, mods, (uint)key) ? "ok" : "taken";
+    }
+
+    internal static (uint Mods, Keys Key) ParseHotkey(string combo)
+    {
         uint mods = 0x4000; // MOD_NOREPEAT
         Keys key = Keys.None;
-        foreach (var part in st.Hotkey.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in combo.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             switch (part.ToLowerInvariant())
             {
@@ -158,8 +168,7 @@ public sealed partial class MainForm : Form
                     break;
             }
         }
-        if (key == Keys.None) return "invalid";
-        return RegisterHotKey(Handle, HotkeyId, mods, (uint)key) ? "ok" : "taken";
+        return (mods, key);
     }
 
     protected override void WndProc(ref Message m)
@@ -174,8 +183,26 @@ public sealed partial class MainForm : Form
             else if (Visible && Form.ActiveForm == this && WindowState != FormWindowState.Minimized) { if (Store.Instance.Settings.CloseToTray) Hide(); else WindowState = FormWindowState.Minimized; }
             else { ShowFromTray(); _bridge?.Emit("app.quickask", null); }
         }
+        else if (m.Msg == 0x0312 && m.WParam.ToInt32() == DictateHotkeyId) _ = ShowDictate();
         base.WndProc(ref m);
     }
+
+    /// <summary>Dictation into the application in front (DictateWindow.cs). In CAMRA itself: the dictation of the message field.</summary>
+    async Task ShowDictate()
+    {
+        if (_bridge == null || _env == null) return; // still starting
+        if (_dictate is not { Busy: true } && Form.ActiveForm == this) { _bridge.Emit("dictate.here", null); return; }
+        if (_dictate is { Failed: true }) { _dictate.Dispose(); _dictate = null; }
+        try { await (_dictate ??= new DictateWindow(_bridge.Attach, _bridge.Emit)).Toggle(_env); }
+        catch (Exception ex)
+        {
+            Crash.Capture(ex, "dictate");
+            _dictate?.Dispose();
+            _dictate = null;
+            Balloon("CAMRA", L.T("La dictée dans les autres logiciels n'a pas pu s'ouvrir."));
+        }
+    }
+    public DictateWindow? Dictate => _dictate;
 
     /// <summary>The small question window (QuickWindow.cs). If it cannot open, the main window does the job.</summary>
     public async Task ShowQuick()
@@ -233,23 +260,26 @@ public sealed partial class MainForm : Form
             if (a.Frame.Name != "camra-artifact") return;
             a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
         };
-        core.PermissionRequested += (_, a) =>
-        {
-            // microphone for dictation, clipboard for paste; only for the app's own pages
-            if (a.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase) &&
-                a.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead)
-            {
-                a.State = CoreWebView2PermissionState.Allow;
-                a.SavesInProfile = true;
-            }
-        };
+        AllowMicrophone(core);
         core.WebMessageReceived += (_, e) => OnMessage?.Invoke(e.WebMessageAsJson);
         _bridge = new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
+        ApplyDictateHotkey();
         core.Navigate(Origin + "index.html");
         if (_startHidden) BeginInvoke(Hide);
     }
+
+    /// <summary>Microphone for the dictation, clipboard for paste; only for the app's own pages.</summary>
+    internal static void AllowMicrophone(CoreWebView2 core) => core.PermissionRequested += (_, a) =>
+    {
+        if (a.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase) &&
+            a.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead)
+        {
+            a.State = CoreWebView2PermissionState.Allow;
+            a.SavesInProfile = true;
+        }
+    };
 
     /// <summary>The pages come from the exe, and nothing else is ever loaded in the window.</summary>
     internal static void Serve(CoreWebView2 core)

@@ -9,7 +9,7 @@ public static class Tools
 {
     public const int MaxOutput = 30000;
 
-    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command" };
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize };
 
     static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
     {
@@ -29,7 +29,7 @@ public static class Tools
 
     static JsonObject P(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
 
-    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool };
+    public static readonly HashSet<string> ReadOnly = new() { "list_dir", "read_file", "search", "web_search", "web_fetch", "run_subagent", "remember", "forget", "use_skill", "search_project_files", "read_project_file", "command_output", "stop_command", ProjectMap.Tool, Documents.Analyze };
 
     /// <summary>What a sub-agent may use: reading only, never something that needs an authorization (nobody is asked inside a sub-agent, and opening a page can send files out).</summary>
     static readonly HashSet<string> SubAgent = new() { "list_dir", "read_file", "search", "web_search", ProjectMap.Tool };
@@ -101,6 +101,24 @@ public static class Tools
                 ["old_string"] = P("string", "Exact text to replace (must be unique)"),
                 ["new_string"] = P("string", "Replacement text"),
             }, "path", "old_string", "new_string"),
+        Fn(Documents.Create, "Create a real Word, Excel, PowerPoint or PDF file in the project from text. The extension of the path chooses the format. Same content rules as the docx, xlsx, pptx and pdf artifacts, ```chart blocks included (\"file\" = a spreadsheet of the project). Use it instead of a script or a library.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path ending in .docx, .xlsx, .pptx or .pdf"),
+                ["content"] = P("string", "docx, pdf: Markdown. pptx: Markdown with a --- line between slides. xlsx: ## Sheet name, then CSV with formulas"),
+                ["title"] = P("string", "Title of the document"),
+            }, "path", "content"),
+        Fn(Documents.Analyze, "Exact summary and calculations on all the rows of a CSV or Excel file. Without queries: columns, types, totals, first rows. With queries: one table of results each.",
+            new JsonObject
+            {
+                ["path"] = P("string", "File path (.csv, .tsv, .xlsx, .xlsm)"),
+                ["queries"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Up to 12 objects with the same fields as a ```chart block: x, by, y, split, where, sort, limit, columns, sheet, title. Example: {\"x\":\"Region\",\"y\":\"sum(Amount)\",\"sort\":\"-y\"}",
+                    ["items"] = new JsonObject { ["type"] = "object" },
+                },
+            }, "path"),
         Fn("search", "Search file contents with a regular expression (recursive).",
             new JsonObject
             {
@@ -119,10 +137,10 @@ public static class Tools
             new JsonObject { ["id"] = P("string", "Id returned by run_command"), ["wait_seconds"] = P("integer", "Wait for its end, at most this long (default 0, max 300)") }, "id"),
         Fn("stop_command", "Stop a background command.", new JsonObject { ["id"] = P("string", "Id returned by run_command") }, "id"),
         Fn("run_subagent", "Give a research task to a sub-agent that only reads (files, search, web search; it cannot open web pages) with its own context, and get back its summary. Use it for wide explorations that would fill the conversation. Several calls in the same answer run in parallel.",
-            new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }, "task")
+            Plugins.AddAgentChoice(new JsonObject { ["task"] = P("string", "Self-contained task: the sub-agent does not see the conversation. Say what to find and what to report."), ["title"] = P("string", "A few words shown to the user") }), "task")
     );
 
-    static string Resolve(string cwd, string? path)
+    internal static string Resolve(string cwd, string? path)
     {
         var baseDir = string.IsNullOrEmpty(cwd) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : cwd;
         if (string.IsNullOrWhiteSpace(path)) return baseDir;
@@ -137,7 +155,7 @@ public static class Tools
     public static string Describe(string name, JsonNode? args) => name switch
     {
         "run_command" => Arg(args, "command"),
-        "write_file" or "edit_file" or "read_file" => Arg(args, "path"),
+        "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),
         ProjectMap.Tool => Arg(args, "symbol") is { Length: > 0 } sy ? sy : Arg(args, "path") is { Length: > 0 } mp ? mp : ".",
@@ -150,6 +168,11 @@ public static class Tools
         "use_skill" or "read_project_file" => Arg(args, "name"),
         "forget" or "command_output" or "stop_command" => Arg(args, "id"),
         Schedule.Tool => Arg(args, "name"),
+        Work.Organize => Work.DescribeMoves(args),
+        "pc_open" or "pc_read" => Arg(args, "app"),
+        "pc_click" => $"[{Arg(args, "ref")}]",
+        "pc_type" => $"[{Arg(args, "ref")}] {Arg(args, "text")}",
+        "pc_key" => Arg(args, "keys"),
         _ => args?.ToJsonString() ?? ""
     };
 
@@ -167,6 +190,7 @@ public static class Tools
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
+            if (name is "remember" or "forget" && s.Private) return "Refusé : une conversation privée n'a pas accès à la mémoire.";
             if (name is "remember" or "forget" && Spaces.Foreign(s)) return "Refusé : un assistant ou un skill créé par une autre personne n'a pas accès à la mémoire.";
             if (AccountAi.Handles(name)) return await AccountAi.Execute(name, args, ct);
             if (name == "command_output") return await Background.Output(Arg(args, "id"), s.Id, IntArg(args, "wait_seconds", 0), ct);
@@ -177,13 +201,16 @@ public static class Tools
                 return ReadDoc(doc, IntArg(args, "offset", 1), IntArg(args, "limit", 2000));
             if (name == ProjectMap.Tool)
                 return Trunc(await ProjectMap.Answer(cwd, Arg(args, "path") is { Length: > 0 } mapped ? P(mapped) : null, Arg(args, "symbol"), jail, ct));
+            if (name == Work.Organize) return jail == null ? await Task.Run(() => Work.OrganizeFiles(s, args)) : "Refusé : indisponible depuis camra.fr.";
             if (name == "web_search") return await Features.WebSearch(Arg(args, "query"), ct);
             if (name == "web_fetch") return await Features.WebFetch(Arg(args, "url"), ct);
             if (jail != null && name == "search" && !SafeGlob(Arg(args, "glob")))
                 return "Refusé : le filtre de fichiers ne peut pas contenir de dossier ni « .. ».";
+            if (Documents.Handles(name)) return Trunc(await Documents.Execute(name, P(Arg(args, "path")), args, s, jail ?? cwd, ct));
             if (name is "write_file" or "edit_file")
             {
                 var path = P(Arg(args, "path"));
+                if (Plugins.Protected(path)) return "Refusé : les réglages et les plugins de CAMRA se modifient dans l'application, pas par l'agent.";
                 Changes.Record(s, path, name);
                 try { return name == "write_file" ? WriteFile(path, Arg(args, "content")) : EditFile(path, Arg(args, "old_string"), Arg(args, "new_string")); }
                 finally { Changes.Done(s.Id, path); }
@@ -466,9 +493,10 @@ public static class Tools
 
     /// <param name="tests">A test run: its end matters more than its start, and it must neither watch files nor draw colors.</param>
     /// <returns>The output, and the exit code (null = stopped after the time limit).</returns>
-    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false)
+    internal static async Task<(string Text, int? Exit)> Capture(string command, string cwd, int timeoutSec, CancellationToken ct, string? sessionId, string source, bool tests = false, Dictionary<string, string>? env = null)
     {
         var psi = ShellInfo(command, ref cwd);
+        if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
         if (tests) { psi.Environment["CI"] = "true"; psi.Environment["NO_COLOR"] = "1"; }
         using var p = new Process { StartInfo = psi };
         var output = new StringBuilder();

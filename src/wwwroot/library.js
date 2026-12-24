@@ -117,7 +117,7 @@ function sideItems(q, arch) {
   drawLibrary();
   if (Find.q !== q.trim()) findSoon(q.trim());
   const inView = id => !Lib.view || (Lib.view === "fav" ? markOf(id).favorite : markOf(id).folder === Lib.view);
-  const all = [...S.sessions.values()].filter(s => !!s.archived === arch && inSpace(s.id) && inView(s.id)
+  const all = [...S.sessions.values()].filter(s => !s.private && !!s.archived === arch && inSpace(s.id) && inView(s.id)
     && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q) || Find.items.has(s.id)))
     .sort((a, b) => (isPinned(b) - isPinned(a)) || (b.updatedAt - a.updatedAt));
   const view = JSON.stringify([q, arch, Lib.view, $("#side-space")?.value]);
@@ -181,6 +181,7 @@ appendMessage = function (m, index, animate) {
   const el = last();
   if (!el || el === before || typeof index !== "number") return;
   el.dataset.at = String(index);
+  if (m.role === "user" && CAMRA_ARTIFACTS.isManual(msgText(m.content))) return;
   if (m.role === "user" && !m.shell) (el.firstElementChild || el).append(h("div", { class: "rw-row" }, $(".rewind", el), h("button", { class: "rewind", title: "Réécrire ce message dans une nouvelle conversation, sans toucher à celle-ci", onclick: () => branchAt(index, true) }, "⑂ Modifier dans une branche")));
   else if (m.role === "assistant" && !m.error && !(m.tool_calls || []).length) $(".meta", el)?.append(h("button", { title: "Nouvelle conversation qui garde tout jusqu'ici, sans toucher à celle-ci", onclick: () => branchAt(index + 1, false) }, "⑂ Repartir d'ici"));
 };
@@ -207,9 +208,9 @@ function toDocx(s) {
 }
 async function exportAs(id, ext) {
   try {
-    const s = S.cur && S.cur.id === id ? S.cur : await rpc("session.get", { id });
+    const s = await withCharts(S.cur && S.cur.id === id ? S.cur : await rpc("session.get", { id }), "plain");
     let data;
-    if (ext === "docx") { const bytes = toDocx(s); data = ""; for (let i = 0; i < bytes.length; i += 32768) data += String.fromCharCode(...bytes.subarray(i, i + 32768)); data = btoa(data); }
+    if (ext === "docx") data = toB64(toDocx(s));
     const p = await rpc("session.export", { id, ext, ...(data ? { data } : { markdown: ext === "pdf" ? toHtml(s, true) : toMarkdown(s) }) });
     if (p) toast("Exporté : " + p, "ok");
   } catch (e) { toast(e.message, "err"); }
