@@ -1,0 +1,56 @@
+// gradle buildExtension -PGHIDRA_INSTALL_DIR=<folder of Ghidra>   (or the GHIDRA_INSTALL_DIR environment variable)
+//
+// Compiled for Java 21 whatever the Ghidra: the same jar runs in Ghidra 11.4 to 12.2. Not the buildExtension.gradle of
+// Ghidra: it compiles for the Java of the Ghidra it is built with, and an older one could not load the result.
+import org.apache.tools.ant.filters.ReplaceTokens
+
+plugins {
+	id 'java'
+}
+
+def ghidra = project.findProperty('GHIDRA_INSTALL_DIR') ?: System.getenv('GHIDRA_INSTALL_DIR')
+if (!ghidra) {
+	throw new GradleException('GHIDRA_INSTALL_DIR is needed: the folder where Ghidra is installed')
+}
+def properties = new Properties()
+file("${ghidra}/Ghidra/application.properties").withReader { properties.load(it) }
+
+dependencies {
+	compileOnly fileTree(dir: "${ghidra}/Ghidra", include: ['Framework/*/lib/*.jar', 'Features/Base/lib/*.jar', 'Features/Decompiler/lib/*.jar'])
+	testCompileOnly configurations.compileOnly.dependencies
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 21
+	options.encoding = 'UTF-8'
+}
+
+processResources {
+	from('../shared') {
+		into 'camra'
+	}
+}
+
+jar {
+	archiveFileName = 'Camra.jar'
+}
+
+tasks.register('testJar', Jar) { // for tests/run.sh
+	archiveFileName = 'CamraTest.jar'
+	from sourceSets.test.output
+}
+
+tasks.register('buildExtension', Zip) {
+	archiveFileName = 'camra-ghidra.zip'
+	destinationDirectory = layout.buildDirectory.dir('distributions')
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+	from('extension.properties') {
+		filter(ReplaceTokens, tokens: [extversion: properties.getProperty('application.version')])
+	}
+	from('Module.manifest')
+	from(jar) {
+		into 'lib'
+	}
+	into 'Camra'
+}

@@ -5,3 +5,5 @@ dist/
 .vs/
 __pycache__/
 desktop/out/
+reverse/ghidra/build/
+reverse/ghidra/.gradle/
