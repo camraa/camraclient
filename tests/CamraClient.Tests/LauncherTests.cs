@@ -133,4 +133,15 @@ public class LauncherTests : IDisposable
         }
         finally { Environment.SetEnvironmentVariable("CAMRA_UPDATE_URL", null); }
     }
+
+    /// <summary>What the old process uses after the swap (restart, crash report) must be loaded before it.</summary>
+    [Fact]
+    public void Everything_the_restart_needs_is_loaded_before_the_swap()
+    {
+        var seen = new HashSet<string>();
+        Updater.LoadAll(typeof(Updater).Assembly, seen);
+        Assert.Contains("System.Diagnostics.Process", seen);
+        Assert.Contains("System.Text.RegularExpressions", seen);
+        Assert.Contains("System.Threading", seen); // only reached through another assembly
+    }
 }

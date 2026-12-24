@@ -177,6 +177,19 @@ public static class Updater
             }
         }
         if (!ok) throw new Exception("Mise à jour annulée : " + last?.Message);
+        LoadAll(typeof(Updater).Assembly, []);
+    }
+
+    /// <summary>
+    /// Loads every assembly the app can still need, before its exe is replaced. A single-file exe reads its assemblies from
+    /// its own path on first use: after the swap that path holds the new version, the load fails, and the old process died
+    /// before it could start the new one ("installs but does not restart", up to 0.20.2).
+    /// </summary>
+    internal static void LoadAll(System.Reflection.Assembly from, HashSet<string> seen)
+    {
+        foreach (var name in from.GetReferencedAssemblies())
+            if (seen.Add(name.Name ?? ""))
+                try { LoadAll(System.Reflection.Assembly.Load(name), seen); } catch { /* optional reference, not shipped */ }
     }
 
     static async Task Download(string url, string tmp, Action<double>? progress, CancellationToken ct)
