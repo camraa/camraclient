@@ -53,6 +53,7 @@ public static class Rewind
             // a compaction summary or a background checkpoint that covers removed messages is no longer true
             if (s.SummaryUpTo > index) { s.Summary = ""; s.SummaryUpTo = 0; }
             if (s.PrepUpTo > index || s.PrepBase >= index) { s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1; }
+            Guided.Rewound(s, index);
         }
         return new JsonObject { ["content"] = content, ["restored"] = restored };
     }
@@ -87,6 +88,7 @@ public static class Rewind
             s.Messages = new JsonArray();
             s.Summary = ""; s.SummaryUpTo = 0;
             s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1;
+            s.Guided = null;
         }
     }
 }

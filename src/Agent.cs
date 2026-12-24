@@ -331,6 +331,7 @@ public sealed class Agent(IAgentHost bridge)
             Reverse.AddTools(defs, s);
             Pc.AddTools(defs, s, IsRemote(s.Id));
             Work.AddTools(defs, s);
+            Guided.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -354,6 +355,7 @@ public sealed class Agent(IAgentHost bridge)
             if (s.Mode != "chat" && !s.Work) await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
             var noTools = false; // the model refused them
             var tests = new AutoTest.Turn();
+            var guided = new Guided.Turn(s);
             var acted = false; // something was really done: the hooks of the end run
             void Partial(StringBuilder to, string ev, string t)
             {
@@ -362,11 +364,13 @@ public sealed class Agent(IAgentHost bridge)
             }
             for (int step = 0; step < 60; step++)
             {
-                var useTools = !noTools;
+                var last = guided.Next();   // the limit of a guided job: this answer has no tools
+                var useTools = !noTools && !last;
+                if (guided.State() is { } job) bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = job });
                 ChatResult r;
                 try
                 {
-                    r = await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s)), useTools),
+                    r = await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
                         t => Partial(text, "msg.delta", t),
                         t => Partial(think, "msg.reasoning", t),
                         cts.Token);
@@ -385,8 +389,14 @@ public sealed class Agent(IAgentHost bridge)
                 s.CompletionTokens += r.CompletionTokens;
 
                 // done after changing code: the app adds the test run to the answer, and it goes through the same path as any command
-                string? autoTest = null;
-                if (r.ToolCalls.Count == 0 && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
+                string? autoTest = null, autoGuided = null;
+                if (last) r.ToolCalls.Clear();
+                if (r.ToolCalls.Count == 0 && guided.Due)
+                {
+                    autoGuided = "guided_" + Guid.NewGuid().ToString("N")[..12];
+                    r.ToolCalls.Add(new ToolCall { Id = autoGuided, Name = guided.Tool, Args = new StringBuilder(guided.AutoArgs().ToJsonString()) });
+                }
+                if ((r.ToolCalls.Count == 0 && !guided.Holds || autoGuided != null) && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
                 {
                     autoTest = "tests_" + Guid.NewGuid().ToString("N")[..12];
                     r.ToolCalls.Add(new ToolCall { Id = autoTest, Name = "run_command", Args = new StringBuilder(new JsonObject { ["command"] = testCommand, ["timeout_seconds"] = AutoTest.Timeout }.ToJsonString()) });
@@ -422,7 +432,7 @@ public sealed class Agent(IAgentHost bridge)
                     SubResult? sub = null;
                     JsonArray? asked = null;
                     JsonObject? plan = null;
-                    JsonObject? tested = null;
+                    JsonObject? tested = null, checkedJob = null;
                     JsonArray? files = null;
                     var readSite = ""; // public site whose content is in the result (Browser.Tainted)
                     var done = false;
@@ -433,6 +443,16 @@ public sealed class Agent(IAgentHost bridge)
                     {
                         result = refused;
                         if (tc.Id == autoTest) _noTests[s.Id] = finished = true; // the work is done, only the check was refused
+                        if (tc.Id == autoGuided) { guided.Off(); finished = true; }
+                    }
+                    else if (guided.Refuse(tc.Name, args) is { } locked)
+                        result = locked;
+                    else if (tc.Id == autoTest && guided.Holds)
+                        result = "Tests du projet pas encore lancés : ils attendent la fin de la vérification précédente.";
+                    else if (Guided.Handles(tc.Name))
+                    {
+                        (result, checkedJob, done) = await CheckGuided(s, guided, tc, args, tc.Id == autoGuided, cts.Token);
+                        if (tc.Id == autoGuided) finished = done || checkedJob == null;
                     }
                     else if (subs.TryGetValue(tc.Id, out var running))
                     {
@@ -510,6 +530,7 @@ public sealed class Agent(IAgentHost bridge)
                         if (allowed && tc.Name is "write_file" or "edit_file" && !Failed(result))
                             tests.Changed(args["path"]?.ToString() ?? "");
                         done = allowed && !Failed(result);
+                        if (done && tc.Name is "write_file" or "edit_file" or "run_command" && !isTest) guided.Changed();
                     }
                     JsonArray? hooks = before?.Runs;
                     if (done && Hooks.Kind(tc.Name) != "")
@@ -529,6 +550,7 @@ public sealed class Agent(IAgentHost bridge)
                     };
                     if (plan != null) tm["plan"] = plan;   // idem
                     if (tested != null) tm["tests"] = tested; // idem
+                    if (checkedJob != null) tm["guided"] = checkedJob; // idem
                     if (files != null) tm["files"] = files;  // idem
                     if (hooks is { Count: > 0 }) tm["hooks"] = hooks.DeepClone(); // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
@@ -544,7 +566,7 @@ public sealed class Agent(IAgentHost bridge)
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
-                if (finished) break;
+                if (finished || last) break;
                 await MaybeCompact(s, cts.Token, false);
             }
             if (acted && await Hooks.End(s, cts.Token) is { Count: > 0 } ended)
@@ -651,6 +673,30 @@ public sealed class Agent(IAgentHost bridge)
         AddMsg(s, am);
         text.Clear(); think.Clear();
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = am.DeepClone() });
+    }
+
+    /// <summary>The check of a guided job: it runs commands, so it asks like them, once for the same ones.</summary>
+    /// <returns>Shown = null when the user refused.</returns>
+    async Task<(string Text, JsonObject? Shown, bool Ok)> CheckGuided(Session s, Guided.Turn guided, ToolCall tc, JsonNode args, bool auto, CancellationToken ct)
+    {
+        args = guided.Real(args);
+        // nothing to run yet, only something to say
+        var runs = Tools.Describe(tc.Name, args) != "";
+        if (runs && MustAsk(s, tc.Name, IsRemote(s.Id) || Spaces.Foreign(s), guided.Allowed(args) || tc.Name == Guided.BugTool && Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")))
+        {
+            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, null, new JsonArray(), null, ct);
+            ct.ThrowIfCancellationRequested();
+            if (d is not ("allow" or "always"))
+            {
+                if (auto) guided.Off();
+                return ("L'utilisateur a refusé cette vérification. Ne la relance pas sans son accord.", null, false);
+            }
+            guided.Allow(args);
+        }
+        bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+        var r = await guided.Run(args, auto, ct);
+        bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = guided.State() });
+        return (r.Text, r.Shown, r.Ok);
     }
 
     static bool Failed(string result) => result.StartsWith("Erreur") || result.StartsWith("Refusé");

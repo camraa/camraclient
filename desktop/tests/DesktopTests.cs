@@ -106,10 +106,7 @@ public class DesktopTests
         var archive = Path.Combine(dir, "a.tar.gz");
         await using (var gz = new GZipStream(File.Create(archive), CompressionLevel.Fastest)) await TarFile.CreateFromDirectoryAsync(Path.Combine(dir, "build"), gz, false);
         var bytes = File.ReadAllBytes(archive);
-        using var server = new System.Net.HttpListener();
-        var port = Random.Shared.Next(20000, 60000);
-        server.Prefixes.Add($"http://127.0.0.1:{port}/");
-        server.Start();
+        using var server = CamraClient.Tests.FreePort.Listen(out var port);
         _ = Task.Run(async () => { while (true) { var c = await server.GetContextAsync(); await c.Response.OutputStream.WriteAsync(bytes); c.Response.Close(); } });
         JsonObject Info(string sha) => new() { ["url"] = $"http://127.0.0.1:{port}/a.tar.gz", ["sha256"] = sha };
 

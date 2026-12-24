@@ -3,7 +3,8 @@ using System.Net.Sockets;
 
 namespace CamraClient.Tests;
 
-/// <summary>A local server on a free port. Another test can take the port between the moment it is found and the moment it is used: another one is tried.</summary>
+/// <summary>A local server on a free port. Another test can take the port between the moment it is found and the moment it is used: another one is tried.
+/// Close it with "using" alone: Stop() then Dispose() opens the port again for a moment on Mac and Linux, and fails if another test took it.</summary>
 static class FreePort
 {
     public static HttpListener Listen(out int port)
