@@ -322,7 +322,7 @@ const I18N = (() => {
   /* macOS and Linux (desktop/wwwroot/os.js): last word on the app's own texts, in every language, French included.
      Never called on Windows, where nothing below changes. `keys`: shortcuts to pass through it too. */
   let sys = null, sysKeys = null;
-  function system(fn, keys) { sys = fn; sysKeys = keys; }
+  function system(fn, keys) { sys = (k, text, l) => STUDIED.has(k) ? text : fn(k, text, l); sysKeys = keys; }
 
   function tr(s) {
     if (lang === "fr" && !sys || !s) return s;
@@ -331,7 +331,6 @@ const I18N = (() => {
     let out = lookup(t);
     if (sys) {
       const k = norm(t);
-      if (STUDIED.has(k)) return out == null ? s : s.replace(t, out);
       if (out != null || D[k] != null) out = sys(k, out ?? t, lang);
       else if (sysKeys && sysKeys.test(t)) out = sys(k, t, lang);
     }
