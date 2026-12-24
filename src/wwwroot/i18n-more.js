@@ -1076,6 +1076,7 @@ I18N.add({
   "Retour": ["Back", "Volver", "Zurück", "Voltar", "Indietro", "返回", "Назад"],
   "Supprimer ce prompt ?": ["Delete this prompt?", "¿Eliminar este prompt?", "Diesen Prompt löschen?", "Excluir este prompt?", "Eliminare questo prompt?", "删除此提示词？", "Удалить этот промпт?"],
   "boutique": ["shop", "tienda", "Shop", "loja", "negozio", "商店", "магазин"],
+  "Exercices de reverse ↗": ["Reverse exercises ↗", "Ejercicios de reversing ↗", "Reverse-Übungen ↗", "Exercícios de reversing ↗", "Esercizi di reversing ↗", "逆向练习 ↗", "Упражнения по реверсу ↗"],
   "Boutique ↗": ["Shop ↗", "Tienda ↗", "Shop ↗", "Loja ↗", "Negozio ↗", "商店 ↗", "Магазин ↗"],
   "Voir ↗": ["View ↗", "Ver ↗", "Ansehen ↗", "Ver ↗", "Vedi ↗", "查看 ↗", "Открыть ↗"],
   "Voir dans la boutique ↗": ["View in the shop ↗", "Ver en la tienda ↗", "Im Shop ansehen ↗", "Ver na loja ↗", "Vedi nel negozio ↗", "在商店中查看 ↗", "Открыть в магазине ↗"],

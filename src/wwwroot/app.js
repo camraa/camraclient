@@ -76,6 +76,7 @@ const siteMenuItems = () => [
   { label: "Mes clés API", run: () => site("keys") },
   { label: "Consommation", run: () => site("logs") },
   { label: "Portefeuille", run: () => site("wallet") },
+  { label: "Exercices de reverse ↗", run: () => site("/exercices/") },
   { label: "Support", run: () => site("support") },
 ];
 const baseName = p => (p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
