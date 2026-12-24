@@ -109,10 +109,12 @@ public sealed class RemoteCalls(Agent agent, Scheduler? scheduler, Bridge? bridg
     /// <summary>Works in the remote-control folder, or is a plain chat that the account already sees on the web.</summary>
     internal static bool Visible(string mode, string cwd) => RemoteService.Inside(Root, cwd) || (mode == "chat" && St.SyncEnabled);
 
+    internal static bool Visible(Session s) => !s.Private && Visible(s.Mode, s.Cwd);
+
     static Session Sess(JsonObject p)
     {
         var s = Store.Instance.GetSession(S(p, "id"));
-        if (s == null || !Visible(s.Mode, s.Cwd)) throw new Exception("Conversation introuvable, ou hors du dossier de pilotage : ouvre-la sur le PC.");
+        if (s == null || !Visible(s)) throw new Exception("Conversation introuvable, ou hors du dossier de pilotage : ouvre-la sur le PC.");
         return s;
     }
 

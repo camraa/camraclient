@@ -34,6 +34,13 @@ public static class Platform
         else Open("xdg-open", Path.GetDirectoryName(file)!);
     }
 
+    /// <summary>Opens a document in the program the user chose for it.</summary>
+    public static void OpenFile(string file)
+    {
+        if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose();
+        else Open(OperatingSystem.IsMacOS() ? "open" : "xdg-open", file);
+    }
+
     public static void EditFile(string file)
     {
         if (OperatingSystem.IsMacOS()) { Open("open", "-t", file); return; } // the default text editor

@@ -70,9 +70,9 @@ public static class Rewind
             if (index > 0 && index < s.Messages.Count && s.Messages[index]?["role"]?.ToString() == "tool") throw new Exception("On ne peut pas repartir du milieu d'une étape de l'agent.");
             for (int i = 0; i < index; i++) messages.Add(s.Messages[i]?.DeepClone());
         }
-        var b = Store.Instance.CreateSession(s.Worktree != "" ? s.WorktreeRoot : s.Cwd);
-        (b.Model, b.Mode, b.Effort, b.BranchOf, b.Messages) = (s.Model, s.Mode, s.Effort, s.Id, messages);
-        if (index > 0) b.Title = "⑂ " + (s.Title.StartsWith("⑂ ", StringComparison.Ordinal) ? s.Title[2..] : s.Title);
+        var b = Store.Instance.CreateSession(s.Worktree != "" ? s.WorktreeRoot : s.Cwd, s.Private);
+        (b.Model, b.Mode, b.Effort, b.Style, b.BranchOf, b.Messages) = (s.Model, s.Mode, s.Effort, s.Style, s.Id, messages);
+        if (index > 0 && !s.Private) b.Title = "⑂ " + (s.Title.StartsWith("⑂ ", StringComparison.Ordinal) ? s.Title[2..] : s.Title);
         if (s.Summary != "" && s.SummaryUpTo <= index) (b.Summary, b.SummaryUpTo) = (s.Summary, s.SummaryUpTo);
         Store.Instance.SaveSession(b);
         return b;

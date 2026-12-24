@@ -17,6 +17,7 @@ public sealed class Settings
     public string DefaultModel { get; set; } = "camra-gpt";
     public string DefaultMode { get; set; } = "agent"; // agent | chat
     public string Effort { get; set; } = "default";    // default | low | medium | high
+    public string Style { get; set; } = "";            // last writing style chosen, for a new conversation (Styles.cs)
     public string CustomInstructions { get; set; } = "";
     public bool AutoAccept { get; set; } = false;
     public bool SpellCheck { get; set; } = true;
@@ -70,12 +71,15 @@ public sealed class Settings
     public string DictationEngine { get; set; } = "auto";   // auto (local Whisper, then Windows) | local | windows
     public string WhisperModel { get; set; } = "small";     // base | small | turbo (LocalWhisper.Models)
     public string DictationLang { get; set; } = "";         // "" = interface language
+    public bool DictateAnywhere { get; set; } = true;       // shortcut that dictates into any application (DictateWindow.cs)
+    public string DictateHotkey { get; set; } = "Ctrl+Alt+D";
     public bool WebTools { get; set; } = true;
     public bool ProjectMap { get; set; } = true;
     public string CrashReports { get; set; } = "ask";   // ask | always | never — crash reports to camra.fr (Crash.cs)
     public bool SyncEnabled { get; set; } = true;     // conversation sync with the camra.fr account (needs a key)
     public bool WebApproval { get; set; }
     public bool BrowserControl { get; set; }          // the agent may drive its own browser window (Browser.cs), off by default
+    public bool PcControl { get; set; }               // the agent may use the programs of this PC (Pc.cs), off by default
     public bool RemoteEnabled { get; set; }           // "Pilotage depuis camra.fr" (Remote.cs), off by default
     public string RemoteFolder { get; set; } = "";    // the only folder where conversations started from the web may work
     public bool RemoteTerminal { get; set; }          // commands typed on camra.fr/app/ may run in that folder: only switched on this PC
@@ -90,6 +94,10 @@ public sealed class Settings
     public List<CommandRule> CommandRules { get; set; } = new();
     public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
     public List<ProjectTests> ProjectTests { get; set; } = new();
+
+    // ---- v0.19 ----
+    public List<Hook> Hooks { get; set; } = new();       // written by the user (Hooks.cs)
+    public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
 }
 
 public sealed class ScheduledTask
@@ -176,7 +184,10 @@ public sealed class Session
     public bool ParallelSplit { get; set; }            // each has its own task: keeping one never removes the others
     public bool AutoApprove { get; set; }              // scheduled tasks allowed to run tools unattended
     public string TaskId { get; set; } = "";
+    public bool Work { get; set; }                     // Work mode (Work.cs): for people who do not write code
     public string BranchOf { get; set; } = "";          // conversation this one was branched from (Rewind.Branch, CAMRA Web)
+    public string Style { get; set; } = "";             // writing style (Styles.cs), "" = normal
+    public bool Private { get; set; }                   // only in memory: never written, synced or shown on the web, and always in Chat mode
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public JsonArray Messages { get; set; } = new();
 }
@@ -284,7 +295,8 @@ public sealed class Store
         }
     }
 
-    public Session CreateSession(string? cwd = null)
+    /// <param name="secret">Private conversation: it stays in memory and disappears with the application.</param>
+    public Session CreateSession(string? cwd = null, bool secret = false)
     {
         var s = new Session
         {
@@ -293,6 +305,7 @@ public sealed class Store
             Effort = Settings.Effort,
             Cwd = cwd ?? Settings.LastCwd,
         };
+        if (secret) (s.Private, s.Mode, s.Cwd, s.Title) = (true, "chat", "", L.T("Conversation privée"));
         lock (_lock) _cache[s.Id] = s;
         SaveSession(s);
         return s;
@@ -301,6 +314,7 @@ public sealed class Store
     public void SaveSession(Session s)
     {
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (s.Private) return;
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock) if (!_deleted.Contains(s.Id)) AtomicWrite(SessionPath(s.Id), text);
@@ -311,6 +325,7 @@ public sealed class Store
     /// the whole history does not stay in memory.</param>
     public void ImportSession(Session s, bool keepInCache = true)
     {
+        s.Private = false; // what comes from a file or from the account is not private
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock)
@@ -398,5 +413,8 @@ public sealed class Store
         ["parallelId"] = s.ParallelId,
         ["parallelSplit"] = s.ParallelSplit,
         ["taskId"] = s.TaskId,
+        ["private"] = s.Private,
+        ["style"] = s.Style,
+        ["work"] = s.Work,
     };
 }

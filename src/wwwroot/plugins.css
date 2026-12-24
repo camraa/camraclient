@@ -1,0 +1,21 @@
+/* CAMRA Client — hooks et plugins (hooks.js, plugins.js) */
+.hook-cmd{margin:8px 0 0;padding:8px 10px;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.skill-card .top .switch{margin-left:auto;flex:none}
+.hook-runs{margin:4px 0 10px;font-size:12.5px;color:var(--muted)}
+.hook-runs summary{cursor:pointer}
+.hook-runs .fail{color:var(--err)}
+.hook-out{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.hook-out.ok b{color:var(--ok)}
+.hook-out.fail b{color:var(--err)}
+.hook-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dialog.plug{width:min(680px,94vw);max-height:88vh;display:flex;flex-direction:column}
+.dialog.plug .plug-body{overflow:auto;min-height:0;padding-right:4px}
+.dialog.plug h4{margin:16px 0 6px;font-size:13px}
+.plug-item{padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px}
+.plug-item label.chk{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;cursor:pointer}
+.plug-item .badge{font-size:10.5px;padding:1px 7px;border-radius:99px;background:var(--surface3);color:var(--muted)}
+.plug-item .field{margin:10px 0 0}
+.plug-item summary{cursor:pointer}
+.plug-warn{padding:10px 12px;border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);border-radius:10px;font-size:13px}
+.plug-group{margin:22px 0 10px;font-size:13px;color:var(--muted)}
+@media (max-width:560px){.hook-two{grid-template-columns:1fr}}

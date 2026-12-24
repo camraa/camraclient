@@ -253,9 +253,20 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
+    // Writing styles, shared with CAMRA Web. See camra-api styles.js.
+    static readonly System.Text.RegularExpressions.Regex StylePath = new(@"^/api/styles(/delete)?\z");
+
+    public static async Task<JsonNode?> Styles(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!StylePath.IsMatch(path)) throw new ArgumentException("Chemin de style invalide.");
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les styles.");
+        return await Account(path, body, ct, key);
+    }
+
     // Projects (instructions, files, conversations), assistants and prompts, shared with CAMRA Web. See camra-api spaces.js,
-    // assistants.js and prompts.js. The last path reads a shared assistant before it is added.
-    static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(/delete|/file|/file/delete|/move)?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");
+    // assistants.js and prompts.js; team/shared: the conversations of the customer's team (team-share.js). The last path reads a shared assistant before it is added.
+    static readonly System.Text.RegularExpressions.Regex SpacePath = new(@"^/api/(spaces(\?team=1|/delete|/file|/file/delete|/move|/team)?|team/shared(/delete|/[0-9a-f]{12})?|assistants(/delete|/share|/add|/use)?|prompts(\?lang=[a-z]{2}|/mine|/mine/delete)?|app/share/[A-Za-z0-9_-]{16})\z");
 
     internal static bool IsSpacePath(string path) => SpacePath.IsMatch(path);
 
@@ -271,14 +282,26 @@ public static class SiteClient
     public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
 
     // Folders, pins and favourites, shared with CAMRA Web. See camra-api library.js. (The search stays on the PC: Search.cs)
-    static readonly System.Text.RegularExpressions.Regex LibraryPath = new("^/api/library(/folder|/folder/delete|/mark|/file)?$");
+    static readonly System.Text.RegularExpressions.Regex LibraryPath = new(@"^/api/library(/folder|/folder/delete|/mark|/file|/item\?space=[a-zA-Z0-9_-]{1,64}&file=[0-9]{1,15})?\z");
+
+    internal static bool IsLibraryPath(string path) => LibraryPath.IsMatch(path);
 
     public static async Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct)
     {
-        if (!LibraryPath.IsMatch(path)) throw new ArgumentException("Chemin de dossier invalide.");
+        if (!IsLibraryPath(path)) throw new ArgumentException("Chemin de dossier invalide.");
         var key = Store.Instance.ApiKey;
         if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les dossiers et les favoris.");
         return await Account(path, body, ct, key);
+    }
+
+    /// <summary>What an artifact keeps, on the account: { data } without `data`, otherwise replaces it ({} erases it). See camra-api artifacts.js.</summary>
+    public static async Task<JsonNode?> ArtifactData(string conversation, string reference, JsonObject? data, CancellationToken ct)
+    {
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour garder les données d'un artifact.");
+        return data == null
+            ? await Account($"/api/artifacts/data?conversation={Uri.EscapeDataString(conversation)}&ref={Uri.EscapeDataString(reference)}", null, ct, key)
+            : await Account("/api/artifacts/data", new JsonObject { ["conversation"] = conversation, ["ref"] = reference, ["data"] = data.DeepClone() }, ct, key);
     }
 
     /// <summary>A request to camra.fr with the account's key: POST with a body, GET (or `method`) without.</summary>

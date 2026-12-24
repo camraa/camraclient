@@ -103,3 +103,8 @@ async function voiceToggle() {
 }
 ACTIONS.push({ id: "voice", label: "Conversation vocale", def: "Ctrl+Shift+Y", run: voiceToggle });
 document.addEventListener("click", e => { if (e.target.closest("#btn-voice")) { e.preventDefault(); voiceToggle(); } });
+
+/* The shortcut that dictates into any application (DictateWindow.cs): in CAMRA it uses the message field, elsewhere it
+   takes the microphone over from what CAMRA was listening to. */
+on("dictate.here", () => dictToggle(true));
+on("dictate.start", () => { if (CAMRA_VOICE.on) CAMRA_VOICE.stop(); else if (Dict.on) dictStop(false); });
