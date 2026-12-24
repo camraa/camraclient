@@ -114,6 +114,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Recharge depuis l'app** : après « Acheter des tokens », l'app surveille le solde et confirme dès que le paiement est arrivé.
 - **Plan à valider** : en mode Plan, l'agent explore sans rien modifier puis présente son plan (`submit_plan`, `src/Plan.cs`). Tu le valides, tu le corriges à la main ou tu demandes des changements ; une fois validé, il l'exécute dans la foulée.
 - **Tester et corriger seul** (`src/AutoTest.cs`) : quand l'agent termine après avoir modifié du code, CAMRA lance les tests du projet, lui renvoie les échecs, et recommence (3 corrections au plus). La commande est détectée (npm, pnpm, yarn, bun, dotnet, cargo, go, pytest, Gradle, Maven, composer) ou choisie avec `/tests`. Le premier lancement demande l'autorisation, comme toute commande. Réglages → Préférences pour couper.
+- **Audit de sécurité** (`/securite`, `src/Audit.cs`) : une première analyse sur le PC, sans tokens, repère les secrets écrits dans le code et les endroits à risque. L'audit par le modèle est facultatif, tient en un seul appel et montre son prix avant de partir. Il rend un rapport et des correctifs à cocher, appliqués sans nouvel appel, avec les tests du projet avant et après. Les secrets sont masqués avant l'envoi.
+- **Dépendances vulnérables** (`/dependances`, `src/Deps.cs` et `src/Vulns.cs`) : les paquets du projet sont comparés à la base publique osv.dev, sans modèle. CAMRA montre les commandes, puis met à jour, teste et peut tout annuler. npm, pnpm, yarn, bun, pip, Poetry, uv, Pipenv, Cargo, Go, Composer, Bundler, Maven et NuGet.
 - **Tâches programmées** : prompts lancés tous les jours, en semaine, certains jours, à une date précise ou toutes les N heures (CAMRA doit être ouvert ; un bouton active le lancement avec Windows et la fermeture dans la zone de notification). L'agent peut en créer une à ta demande (`schedule_task`, `src/Schedule.cs`) : il demande toujours l'autorisation, et la tâche n'agit jamais sans demander tant que tu ne l'as pas permis dans les Réglages.
 - **Agents en parallèle** (`/parallel`) : jusqu'à 4 agents, chacun dans sa copie du projet (git worktree), avec une tâche chacun ou la même pour tous. Une barre montre où en est chacun et ce qu'il a changé (`src/ParallelAgents.cs`).
 - **Commit et pull request** : panneau Git, `/commit` et `/pr` (`src/GitPublish.cs`). Branche, messages et description sont écrits par CAMRA. La pull request est créée avec `gh` s'il est installé et connecté, sinon la page GitHub, GitLab ou Bitbucket s'ouvre déjà remplie. Jamais d'envoi forcé ; les nouveaux fichiers qui ressemblent à des secrets (`.env`, clés…) sont laissés de côté.
@@ -234,7 +236,7 @@ Pour tester la connexion au site, ne mets pas `CAMRA_API_KEY` et ajoute `$env:CA
 
 Variables reconnues : `CAMRA_BASE_URL`, `CAMRA_SITE_URL`, `CAMRA_API_KEY`, `CAMRA_DATA_DIR`, `CAMRA_UPDATE_URL` (manifeste de mise à jour), `CAMRA_HOME` (dossier utilisé à la place de ton profil pour tester la configuration de Claude Code / Codex) et `CAMRA_DRYRUN_ENV=1` (ne modifie pas les vraies variables d'environnement).
 
-`CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
+`CAMRA_OSV_URL` remplace la base de failles osv.dev. `CAMRA_SEARCH_URL` remplace le moteur de recherche web (la fausse API en fournit un sur `/search`). La fausse API simule aussi `/api/app/share` et `/api/app/shares`. Le message « CHERCHE … » déclenche `web_search` puis `web_fetch`.
 
 Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse API (test du panneau des modifications et de l'annulation). `tools/mcp_echo.py` est un petit serveur MCP de test (outil `echo`).
 
@@ -254,6 +256,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Pdf.cs` | Export PDF par un second WebView2, invisible et sans réseau |
 | `src/wwwroot/library.js` | Dossiers, favoris, recherche, branches, export (interface) |
 | `src/ProjectMap.cs` | Carte du projet : définitions par langage, classement des fichiers, outil `project_map` |
+| `src/Security.cs`, `src/Audit.cs`, `src/Deps.cs`, `src/Vulns.cs` | Sécurité du projet : audit du code, dépendances vulnérables (interface : `wwwroot/security.js`) |
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
