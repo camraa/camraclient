@@ -137,6 +137,9 @@ public sealed partial class MainForm : Form
         try { _tray.ShowBalloonTip(5000, title, text, ToolTipIcon.None); } catch { }
     }
 
+    /// <summary>For the tests: the result of a script in the page, as JSON. On the window's thread.</summary>
+    internal Task<string> Eval(string js) => _web.CoreWebView2?.ExecuteScriptAsync(js) ?? Task.FromResult("null");
+
     public void SetZoom(double z) { if (_web.CoreWebView2 != null) _web.ZoomFactor = Math.Clamp(z, 0.5, 2.0); }
 
     public async Task<bool> SavePdf(string html, string path) { await Pdf.Save(_web.CoreWebView2.Environment, Handle, html, path); return true; }
@@ -299,8 +302,9 @@ public sealed partial class MainForm : Form
     static string WithPaths(CoreWebView2WebMessageReceivedEventArgs e)
     {
         var json = e.WebMessageAsJson;
-        if (e.AdditionalObjects.Count == 0) return json;
-        var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => (System.Text.Json.Nodes.JsonNode?)f.Path).ToArray();
+        // null, not an empty list, for an ordinary message: that is every call of the page
+        if (e.AdditionalObjects is not { Count: > 0 } files) return json;
+        var paths = files.OfType<CoreWebView2File>().Select(f => (System.Text.Json.Nodes.JsonNode?)f.Path).ToArray();
         if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject m || m["params"] is not System.Text.Json.Nodes.JsonObject p) return json;
         p["paths"] = new System.Text.Json.Nodes.JsonArray(paths);
         return m.ToJsonString();
