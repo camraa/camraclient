@@ -132,7 +132,16 @@ public class SelfTest {
 		check(saved.getAsJsonArray("functions").size() == 1 && saved.getAsJsonArray("functions").get(0).getAsJsonObject().get("name").getAsString().equals("check_packet"), saved.toString());
 		check(!Files.exists(Path.of(project + ".lock")), "lock left");
 
+		// what the automatic analysis does because of the changes goes with them, what the user does since stays
+		int t = currentProgram.startTransaction("Auto Analysis");
+		script.createBookmark(f.getEntryPoint(), "test", "x");
+		currentProgram.endTransaction(t, true);
+		t = currentProgram.startTransaction("Mine");
+		script.createBookmark(f.getEntryPoint(), "test", "y");
+		currentProgram.endTransaction(t, true);
+		check(!Programs.undo(currentProgram, "CAMRA test"), "undid the work of the user");
 		currentProgram.undo();
+		check(Programs.undo(currentProgram, "CAMRA test"), "undo refused");
 		check(f.getName().equals(original), f.getName());
 		check(decompiled(f).equals(source), "undo does not give the first text back");
 		for (String lang : List.of("en", "fr", "es", "de", "it", "pt", "ru", "zh")) {

@@ -75,6 +75,7 @@ class CamraProvider extends ComponentProviderAdapter {
 	/** Names and strings of the binary are shown in the window: a JTextArea never reads them as HTML, a JLabel would. */
 	private static JTextArea text(boolean bold) {
 		JTextArea area = new JTextArea();
+		area.setFocusable(false);
 		area.setEditable(false);
 		area.setLineWrap(true);
 		area.setWrapStyleWord(true);
@@ -105,11 +106,10 @@ class CamraProvider extends ComponentProviderAdapter {
 		ask.add(question, BorderLayout.CENTER);
 		JPanel row = new JPanel(new BorderLayout(6, 6));
 		row.add(go, BorderLayout.WEST);
-		row.add(balance, BorderLayout.CENTER);
 		row.add(signOut, BorderLayout.EAST);
 		JPanel top = new JPanel();
 		top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-		for (JComponent c : new JComponent[] { head, ask, row, note, status }) {
+		for (JComponent c : new JComponent[] { head, ask, row, balance, note, status }) {
 			c.setAlignmentX(Component.LEFT_ALIGNMENT);
 			top.add(c);
 			top.add(Box.createVerticalStrut(6));
@@ -126,7 +126,7 @@ class CamraProvider extends ComponentProviderAdapter {
 		};
 		plain.putClientProperty("html.disable", Boolean.TRUE);
 		table.setDefaultRenderer(String.class, plain);
-		int[] widths = { 28, 130, 130, 260, 160 };
+		int[] widths = { 28, 170, 110, 260, 140 };
 		for (int i = 0; i < widths.length; i++) {
 			table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
 		}
@@ -135,9 +135,13 @@ class CamraProvider extends ComponentProviderAdapter {
 		rows.addTableModelListener(e -> buttons());
 
 		explanation.setMargin(new Insets(6, 6, 6, 6));
-		JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(explanation), new JScrollPane(table));
+		explanation.setFocusable(true); // can be copied
+		JScrollPane above = new JScrollPane(explanation), below = new JScrollPane(table);
+		above.setPreferredSize(new Dimension(400, 220));
+		below.setPreferredSize(new Dimension(400, 260));
+		JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, above, below);
 		split.setResizeWeight(0.45);
-		JPanel foot = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		JPanel foot = new JPanel(new GridLayout(0, 1, 6, 6));
 		foot.add(applyButton);
 		foot.add(undoButton);
 		panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -241,6 +245,7 @@ class CamraProvider extends ComponentProviderAdapter {
 
 	private void say(String text) {
 		status.setText(text);
+		status.setVisible(!text.isEmpty());
 		panel.revalidate();
 	}
 
@@ -250,7 +255,7 @@ class CamraProvider extends ComponentProviderAdapter {
 		go.setText(texts.get(busy ? "cancel" : !key ? "signin" : r != null ? "again" : "analyze"));
 		go.setEnabled(busy || !key || function != null);
 		signOut.setVisible(key && !busy);
-		balance.setVisible(key);
+		balance.setVisible(key && !balance.getText().isEmpty());
 		model.setEnabled(!busy);
 		question.setEnabled(!busy);
 		applyButton.setEnabled(!busy && r != null && r.applied < 0 && r.answer.changes().stream().anyMatch(c -> c.checked));
@@ -453,6 +458,7 @@ class CamraProvider extends ComponentProviderAdapter {
 
 	private void setBalance(Long n) {
 		balance.setText(n == null ? "" : texts.get("balance", "n", texts.number(n)));
+		buttons();
 	}
 
 	private void readBalance() {
@@ -548,12 +554,11 @@ class CamraProvider extends ComponentProviderAdapter {
 	private void undo() {
 		Result r = found();
 		Program program = function.getProgram();
-		if (!program.canUndo() || !r.title.equals(program.getUndoName())) {
-			say(texts.get("undo.other"));
-			return;
-		}
 		try {
-			program.undo();
+			if (!Programs.undo(program, r.title)) {
+				say(texts.get("undo.other"));
+				return;
+			}
 		}
 		catch (IOException e) {
 			say(e.toString());

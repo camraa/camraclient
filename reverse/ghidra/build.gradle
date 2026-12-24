@@ -1,5 +1,7 @@
 // gradle buildExtension -PGHIDRA_INSTALL_DIR=<folder of Ghidra>   (or the GHIDRA_INSTALL_DIR environment variable)
 //
+// -PforGhidra=12.2 writes another version in the package: Ghidra asks for a confirmation when it is not its own.
+//
 // Compiled for Java 21 whatever the Ghidra: the same jar runs in Ghidra 11.4 to 12.2. Not the buildExtension.gradle of
 // Ghidra: it compiles for the Java of the Ghidra it is built with, and an older one could not load the result.
 import org.apache.tools.ant.filters.ReplaceTokens
@@ -46,7 +48,7 @@ tasks.register('buildExtension', Zip) {
 	preserveFileTimestamps = false
 	reproducibleFileOrder = true
 	from('extension.properties') {
-		filter(ReplaceTokens, tokens: [extversion: properties.getProperty('application.version')])
+		filter(ReplaceTokens, tokens: [extversion: project.findProperty('forGhidra') ?: properties.getProperty('application.version')])
 	}
 	from('Module.manifest')
 	from(jar) {

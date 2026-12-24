@@ -1,6 +1,7 @@
 package camra;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
 
 import com.google.gson.JsonObject;
@@ -95,11 +96,11 @@ final class Programs {
 		});
 		for (ClangLine line : DecompilerUtils.toLines(results.getCCodeMarkup())) {
 			StringBuilder text = new StringBuilder(line.getIndentString());
-			Address address = null;
+			Address address = null; // the last one: Ghidra prints a comment before the statement that ends at its address or after
 			for (ClangToken token : line.getAllTokens()) {
 				text.append(token.getText());
-				Address a = token.getMinAddress();
-				if (a != null && function.getBody().contains(a) && (address == null || a.compareTo(address) < 0)) {
+				Address a = token.getMaxAddress();
+				if (a != null && function.getBody().contains(a) && (address == null || a.compareTo(address) > 0)) {
 					address = a;
 				}
 			}
@@ -196,6 +197,25 @@ final class Programs {
 		String before = unit.getComment(CommentType.PRE);
 		unit.setComment(CommentType.PRE, before == null || before.isEmpty() ? text : before + "\n" + text);
 		return null;
+	}
+
+	/** Undoes these changes, and what the automatic analysis of Ghidra did because of them. false: something else came after. */
+	static boolean undo(Program program, String title) throws IOException {
+		if (!program.canUndo()) {
+			return false;
+		}
+		List<String> names = new ArrayList<>(program.getAllUndoNames());
+		if (!names.get(0).equals(program.getUndoName())) {
+			Collections.reverse(names);
+		}
+		int n = names.indexOf(title);
+		if (n < 0 || !names.subList(0, n).stream().allMatch("Auto Analysis"::equals)) {
+			return false;
+		}
+		for (int i = 0; i <= n; i++) {
+			program.undo();
+		}
+		return true;
 	}
 
 	/** This binary, as the analysis project of the app writes it. null when Ghidra does not know its hash. */
