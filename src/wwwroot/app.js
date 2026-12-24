@@ -432,6 +432,8 @@ function bindComposer(c) {
       { label: "Images et fichiers", key: "Ctrl+U", run: () => pickFiles(false) },
       { label: "Bibliothèque de prompts", run: () => openPrompts() },
       { label: "Recherche approfondie", run: () => openResearch() },
+      { label: "Reproduire un bug", run: () => openBug() },
+      { label: "Traduire du code", run: () => openTranslate() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
       { label: "Contexte (fichier du projet)", key: "@", run: () => pickFiles(false) },
       { label: "Commande shell", key: "!", run: () => { ta.value = "!"; ta.focus(); } },
@@ -820,7 +822,7 @@ function appendMessage(m, index, animate = true) {
   if (live) tl.insertBefore(el, live); else tl.append(el);
 }
 
-const toolLabel = n => ({ create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
+const toolLabel = n => ({ check_bug_test: "Test du bug", compare_versions: "Comparer les versions", create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
   run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");

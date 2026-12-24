@@ -9,7 +9,7 @@ public static class Tools
 {
     public const int MaxOutput = 30000;
 
-    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize };
+    public static readonly HashSet<string> NeedsApproval = new() { "write_file", "edit_file", "run_command", Documents.Create, Work.Organize, Guided.BugTool, Guided.CompareTool };
 
     static JsonObject Fn(string name, string desc, JsonObject props, params string[] required) => new()
     {
@@ -155,6 +155,7 @@ public static class Tools
     public static string Describe(string name, JsonNode? args) => name switch
     {
         "run_command" => Arg(args, "command"),
+        Guided.BugTool or Guided.CompareTool => Guided.Describe(name, args),
         "write_file" or "edit_file" or "read_file" or Documents.Create or Documents.Analyze => Arg(args, "path"),
         "list_dir" => Arg(args, "path") is { Length: > 0 } p ? p : ".",
         "search" => Arg(args, "pattern"),

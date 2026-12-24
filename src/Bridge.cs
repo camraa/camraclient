@@ -826,6 +826,38 @@ public sealed class Bridge : IAgentHost
 
             case "research.estimate": return Research.Estimate(S(p, "model"), long.TryParse(S(p, "chars"), out var chars) ? chars : 0);
 
+            // guided jobs (Guided.cs)
+            case "guided.info":
+            {
+                var cwd = S(p, "cwd");
+                if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
+                var s = S(p, "id") != "" ? Sess(p) : new Session { Cwd = cwd };
+                var sized = S(p, "kind") != "translate" || S(p, "source") != "";
+                return await Task.Run(() => new JsonObject
+                {
+                    ["languages"] = Guided.LanguageNames(),
+                    ["missing"] = S(p, "target") is { Length: > 0 } lang ? Guided.Missing(lang) : "",
+                    ["estimate"] = sized ? Guided.Estimate(s, S(p, "model"), S(p, "kind"), S(p, "source")) : null,
+                });
+            }
+            case "guided.start":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Une réponse est déjà en cours dans cette session.");
+                Guided.Start(s, p["job"] as JsonObject ?? new());
+                _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
+                return true;
+            }
+            case "guided.stop":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                s.Guided = null;
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                return true;
+            }
+
             case "chat.stop": _agent.Stop(S(p, "id")); return true;
 
             case "tool.approve":
