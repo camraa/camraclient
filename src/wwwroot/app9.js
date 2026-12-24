@@ -204,6 +204,7 @@ renderExtensions = function () {
       h("button", { class: "btn sm primary", onclick: () => newSkill() }, "+ Nouveau skill"),
       h("button", { class: "btn sm", onclick: () => importDialog() }, "Importer"),
       h("button", { class: "btn sm", onclick: librariesDialog }, "Bibliothèques"),
+      h("button", { class: "btn sm", onclick: () => site("/exercices/") }, "Exercices de reverse ↗"),
       h("button", { class: "btn sm", onclick: () => openShop("?kind=skill") }, "Boutique ↗"),
       S.settings.hasKey ? h("button", { class: "btn sm", onclick: async () => { await loadAcctSkills(true); renderExtensions(); } }, "Actualiser") : null),
     S.settings.hasKey ? null : h("p", { class: "sub" }, "Connecte l'app à ton compte camra.fr pour retrouver les skills officiels et tes skills de CAMRA Web.")].filter(Boolean));
