@@ -329,6 +329,7 @@ public sealed class Agent(IAgentHost bridge)
             Browser.AddTools(defs, s);
             Pc.AddTools(defs, s, IsRemote(s.Id));
             Work.AddTools(defs, s);
+            DebugTools.AddTools(defs, s, IsRemote(s.Id));
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
@@ -452,6 +453,16 @@ public sealed class Agent(IAgentHost bridge)
                         result = "Refusé : pas de tâche programmée depuis cette conversation.";
                     else if (tc.Name == Schedule.Tool && Schedule.Read(args, s, DateTime.Now) is { Task: null } bad)
                         result = bad.Error;
+                    else if (tc.Name == DebugTools.Tool)
+                        result = !DebugTools.CanUse(s, remoteTurn) ? "Refusé : pas de lecture de crash depuis cette conversation."
+                            : await DebugTools.Run(args, s.Cwd, async (kind, detail) =>
+                            {
+                                // asked every time, "accept automatically" or not: what a dump or a program holds is private (debug.js shows the card)
+                                var d = await Decision(s, tc.Id, tc.Name, detail, args, null, null, new JsonObject { ["kind"] = "debug", ["action"] = kind, ["detail"] = detail }, cts.Token);
+                                cts.Token.ThrowIfCancellationRequested();
+                                bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                                return d is "allow" or "always";
+                            }, cts.Token);
                     else if (Browser.Handles(tc.Name) || Pc.Handles(tc.Name))
                     {
                         var busy = () => bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });

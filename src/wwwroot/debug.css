@@ -1,0 +1,51 @@
+/* CAMRA Client — crashs, débogueur, drivers (debug.js) */
+.dbg-dialog{width:min(760px,94vw);max-height:90vh;overflow-y:auto}
+.dbg-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line2);margin-bottom:14px}
+.dbg-tabs button{padding:8px 14px;border-bottom:2px solid transparent;color:var(--muted);font-size:13px}
+.dbg-tabs button.active{border-color:var(--accent);color:var(--text);font-weight:600}
+.dbg-body{display:flex;flex-direction:column;gap:12px}
+.dbg-body p{margin:0}
+.dbg-dialog .btn{flex:none;white-space:nowrap}
+.dbg-body h4{margin:4px 0 6px;font-size:13.5px}
+.dbg-body p.dbg-err{color:var(--err)}
+.dbg-body p.dbg-warn{color:var(--warn);margin:10px 0}
+.dbg-lock{display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--surface)}
+.dbg-lock p{flex:1;font-size:12.5px}
+.dbg-list{border:1px solid var(--line2);border-radius:10px;max-height:38vh;overflow-y:auto}
+.dbg-file{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+.dbg-file:last-child{border-bottom:0}
+.dbg-file:hover{background:var(--surface)}
+.dbg-file b{flex:1;font-weight:500;overflow-wrap:anywhere}
+.dbg-kind{flex:none;min-width:84px;padding:2px 8px;border-radius:6px;background:var(--surface);color:var(--muted);font-size:11.5px;text-align:center}
+.dbg-kind.blue{background:color-mix(in srgb,#3b82f6 22%,transparent);color:var(--text)}
+.dbg-report{padding:14px 16px;border:1px solid var(--line2);border-radius:12px;background:var(--surface)}
+.dbg-facts{font-size:12.5px;overflow-wrap:anywhere}
+.dbg-body p.dbg-cause{margin:6px 0 8px;font-size:16px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.dbg-body p.dbg-cause.ok{color:var(--ok)} .dbg-body p.dbg-cause.fail{color:var(--err)}
+.dbg-sure{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;border:1px solid var(--line2);color:var(--muted)}
+.dbg-sure.high{border-color:var(--ok);color:var(--ok)} .dbg-sure.medium{border-color:var(--warn);color:var(--warn)}
+.dbg-report ol{margin:12px 0 0;padding-left:20px;font-size:13px;line-height:1.55}
+.dbg-report li+li{margin-top:6px}
+.dbg-back{align-self:flex-start}
+.dbg-deep{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px}
+.dialog textarea.dbg-text{min-height:200px;margin-top:8px;font:12px/1.5 var(--mono);white-space:pre;overflow:auto}
+.dbg-send p{font-size:12.5px}
+.dbg-pre{max-height:240px;overflow:auto;margin:0;padding:10px 12px;border-radius:10px;background:var(--bg);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.dbg-target{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--surface)}
+.dbg-target div{display:flex;flex-direction:column;min-width:0} .dbg-target span{font-size:12px}
+.dbg-check{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.dbg-check li{display:flex;flex-wrap:wrap;gap:2px 8px} .dbg-check li::before{content:"✕";color:var(--err)} .dbg-check li.ok::before{content:"✓";color:var(--ok)}
+.dbg-build{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dbg-build select:first-child{flex:1;min-width:180px}
+.dbg-verifier{border:1px solid var(--line2);border-radius:10px;padding:10px 14px;font-size:13px}
+.dbg-verifier summary{cursor:pointer;font-weight:600}
+.dbg-verifier input{margin:10px 0}
+.dbg-cmds{display:flex;flex-direction:column;gap:8px}
+.dbg-cmds div{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.dbg-cmds div span{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.dbg-cmds code{padding:6px 10px;border-radius:8px;background:var(--bg);font:12px var(--mono);overflow-wrap:anywhere;user-select:text}
+.dbg-issues{list-style:none;margin:0;padding:0;border:1px solid var(--line2);border-radius:10px;max-height:44vh;overflow-y:auto;font-size:12.5px}
+.dbg-issues li{display:flex;flex-direction:column;gap:3px;padding:9px 12px;border-bottom:1px solid var(--line);border-left:3px solid var(--warn);overflow-wrap:anywhere}
+.dbg-issues li:last-child{border-bottom:0} .dbg-issues li.bad{border-left-color:var(--err)}
+.dbg-issues b{font:600 12px var(--mono)} .dbg-hint{color:var(--accent)}
+@media(max-width:560px){.dbg-lock{flex-direction:column;align-items:flex-start}}

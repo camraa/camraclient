@@ -836,6 +836,31 @@ public sealed class Bridge : IAgentHost
                 _agent.AnswerPlan(S(p, "id"), S(p, "callId"), p["answer"]?.DeepClone() as JsonObject);
                 return true;
 
+            // ---------------- crashes, debuggers, drivers (debug.js): all of it stays on this PC
+            case "debug.status":
+                return await Task.Run(async () => new JsonObject
+                {
+                    ["windows"] = OperatingSystem.IsWindows(), ["cdb"] = Debugger.Cdb() != "", ["dumps"] = CrashFiles.List(),
+                    ["targets"] = new JsonArray(Debugger.Targets().Select(t => (JsonNode)t.ToJson()).ToArray()),
+                    ["driver"] = await DriverKit.Status(S(p, "cwd"), CancellationToken.None),
+                });
+            case "debug.unlock": await CrashFiles.Unlock(); return CrashFiles.List();
+            case "debug.pick":
+                return (await OnUi(() => _form.AskFiles(L.T("Choisir un fichier de crash"), "Crash (*.dmp)|*.dmp", S(p, "initial"))))?.FirstOrDefault();
+            case "debug.open":
+            {
+                var path = S(p, "path");
+                if (S(p, "data") is { Length: > 0 } b64) path = CrashFiles.Keep(S(p, "name"), Convert.FromBase64String(b64[(b64.IndexOf(',') + 1)..]));
+                var o = await Task.Run(() => Dump.Open(path).ToJson());
+                o["path"] = path;
+                o["file"] = Path.GetFileName(path);
+                return o;
+            }
+            case "debug.analyze": return await Debugger.Analyze(S(p, "path"), CancellationToken.None);
+            case "debug.process": return await Debugger.ReadProcess(p["pid"]!.GetValue<int>(), p["tid"]?.GetValue<int>() ?? 0, null, CancellationToken.None);
+            case "driver.build":
+                return await DriverKit.Build(S(p, "cwd"), S(p, "project"), S(p, "configuration"), S(p, "platform"), p["analysis"]?.GetValue<bool>() == true, CancellationToken.None);
+
             case "tool.answer":
                 _agent.Answer(S(p, "id"), S(p, "callId"), p["answers"]?.DeepClone() as JsonArray);
                 return true;

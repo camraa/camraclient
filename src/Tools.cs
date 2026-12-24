@@ -173,6 +173,7 @@ public static class Tools
         "pc_click" => $"[{Arg(args, "ref")}]",
         "pc_type" => $"[{Arg(args, "ref")}] {Arg(args, "text")}",
         "pc_key" => Arg(args, "keys"),
+        DebugTools.Tool => new[] { Arg(args, "dump"), Arg(args, "build"), Arg(args, "pid") is { Length: > 0 } pid ? "PID " + pid : "" }.FirstOrDefault(x => x != "") ?? "",
         _ => args?.ToJsonString() ?? ""
     };
 
