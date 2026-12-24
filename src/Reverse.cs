@@ -130,7 +130,7 @@ public static partial class Reverse
         var structure = args?["structure"] as JsonObject;
         if (structure != null)
         {
-            var samples = Arg("sample") is { Length: > 0 } hex ? Structure.Hex(hex) : [r.Data];
+            var samples = Arg("sample") is { Length: > 0 } hex ? Structure.Hex(hex) : SamplesOf(r);
             var tried = samples.Select(b => (b, r: Structure.Read(structure, b))).ToList();
             var bad = tried.Find(t => !t.r.Ok);
             var (bytes, shown) = bad.b != null ? bad : tried.First(); // First: there is always one
@@ -165,6 +165,9 @@ public static partial class Reverse
 
     /// <summary>The agent changed a project (Bridge.cs tells the page).</summary>
     public static Action<string>? OnSaved;
+
+    /// <summary>A .hex file holds one message per line; any other file is one sample.</summary>
+    static List<byte[]> SamplesOf(BinaryReport r) => r.Name.EndsWith(".hex", StringComparison.OrdinalIgnoreCase) && r.Size < 5_000_000 ? Structure.Hex(Encoding.UTF8.GetString(r.Data)) : [r.Data];
 
     static CodeFunction Find(BinaryReport r, string which)
     {
@@ -251,7 +254,7 @@ public static partial class Reverse
         if (strings.Count > 0) L($"Chaînes les plus parlantes ({r.Strings.Count} en tout)", "\n" + string.Join("\n", strings.Select(s => $"  {s.Offset:x}  {(s.Text.Length > 160 ? s.Text[..160] + "…" : s.Text)}")));
         var project = Analysis.Load(r.Sha256);
         var known = Known(project);
-        return $"{Marker} {r.Sha256}]\n" + Framed("Rapport statique fait sur ce PC, sans lancer le fichier.", Cut(sb.ToString(), 14000) + (known == "" ? "" : "\n" + known));
+        return $"{Marker} {r.Sha256}]\n" + (r.Path != "" ? $"Chemin : {r.Path}\n" : "") + Framed("Rapport statique fait sur ce PC, sans lancer le fichier.", Cut(sb.ToString(), 14000) + (known == "" ? "" : "\n" + known));
     }
 
     /// <summary>What the project already says, briefly.</summary>
@@ -291,7 +294,11 @@ public static partial class Reverse
     {
         static HashSet<string> Imports(BinaryReport r) => r.Imports.SelectMany(i => i.Functions.Select(f => i.Dll.ToLowerInvariant() + "!" + f)).ToHashSet();
         static HashSet<string> Exports(BinaryReport r) => r.Exports.Select(e => e.Name != "" ? e.Name : "#" + e.Ordinal).ToHashSet();
-        static HashSet<string> Texts(BinaryReport r) => r.Strings.Where(s => Interest(s.Text) > 0).Select(s => s.Text.Length > 200 ? s.Text[..200] + "…" : s.Text).ToHashSet();
+        static HashSet<string> Texts(BinaryReport r)
+        {
+            var code = r.Sections.Where(s => s.Flags.Contains('x')).Select(s => s.Name).ToHashSet(); // short texts there are instructions read as letters
+            return r.Strings.Where(s => Interest(s.Text) > (s.Text.Length < 12 && code.Contains(s.Section) ? 1 : 0)).Select(s => s.Text.Length > 200 ? s.Text[..200] + "…" : s.Text).ToHashSet();
+        }
         var res = new List<(string, List<string>)>();
         foreach (var (name, of) in new (string, Func<BinaryReport, HashSet<string>>)[] { ("Imports", Imports), ("Exports", Exports), ("Chaînes", Texts) })
         {
@@ -360,7 +367,7 @@ public static partial class Reverse
         int I(string k, int or) => int.TryParse(S(k), out var v) ? v : or;
         List<byte[]> Samples()
         {
-            var l = S("hex").Trim() != "" ? Structure.Hex(S("hex")) : (p["paths"] as JsonArray ?? new()).Select(x => Binary.Read(x!.ToString()).Data).ToList();
+            var l = (p["paths"] as JsonArray ?? new()).Take(50).SelectMany(x => SamplesOf(Binary.Read(x!.ToString()))).Take(200).ToList();
             return l.Count > 0 ? l : throw new Exception("Choisis un fichier ou colle des octets.");
         }
         switch (method)
@@ -409,7 +416,7 @@ public static partial class Reverse
                 var pair = d.Changed.Find(x => Analysis.Hex(x.New.Rva) == S("rva") && (S("name") == "" || x.New.Name == S("name"))) ?? throw new Exception("Fonction introuvable : " + S("rva"));
                 return Node(d.Lines(pair.Old, pair.New, 6).Take(4000).Select(l => new[] { l.Mark.ToString(), l.Old, l.New }));
             }
-            case "diff.text": return $"{Marker} {Binary.Read(S("new")).Sha256}]\n" + Framed("Comparaison faite sur ce PC.", DiffText(DiffOf(S("old"), S("new"))));
+            case "diff.text": return $"{Marker} {Binary.Read(S("new")).Sha256}]\nAncienne version : {S("old")}\nNouvelle version : {S("new")}\n" + Framed("Comparaison faite sur ce PC.", DiffText(DiffOf(S("old"), S("new"))));
 
             case "clues":
             {
@@ -427,12 +434,12 @@ public static partial class Reverse
             {
                 var samples = Samples();
                 var o = Structure.Clues(samples);
-                var id = p["paths"] is JsonArray { Count: > 0 } l ? Binary.Read(l[0]!.ToString()).Sha256 : "octets collés";
+                var paths = ((JsonArray)p["paths"]!).Select(x => x!.ToString()).ToList();
                 var sb = new StringBuilder($"Échantillons : {samples.Count}, tailles {string.Join(", ", samples.Take(20).Select(b => b.Length))}\n");
                 if (o["fixed"]!.ToString() is { Length: > 0 } fix) sb.Append("Octets identiques partout (.. = variable) : ").Append(fix).Append('\n');
                 foreach (var x in o["lengths"]!.AsArray()) sb.Append("Longueur possible : ").Append(x).Append('\n');
                 foreach (var b in samples.Take(8)) sb.Append('\n').Append(Structure.Dump(b.AsSpan(0, Math.Min(b.Length, samples.Count > 1 ? 160 : 768))));
-                return $"{Marker} {id}]\n" + Framed("Octets d'un format ou d'un protocole à décrire.", sb.ToString());
+                return $"{Marker} {Binary.Read(paths[0]).Sha256}]\nFichier(s) : {string.Join(" ; ", paths)}\n" + Framed("Octets d'un format ou d'un protocole à décrire.", sb.ToString());
             }
 
             case "projects": return Analysis.List();
@@ -462,6 +469,12 @@ public static partial class Reverse
                     }
                 });
             }
+            case "messages": // bytes pasted by the user become a file, so that they have a project like any other
+            {
+                if (Structure.Hex(S("hex")).Count == 0) throw new Exception("Choisis un fichier ou colle des octets.");
+                var text = Encoding.UTF8.GetBytes(S("hex").Trim() + "\n");
+                return Upload(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(text))[..16], "messages.hex", text, true);
+            }
             case "upload": return Upload(S("id"), S("name"), Convert.FromBase64String(S("data")), S("last") == "true");
         }
         throw new Exception("Méthode inconnue : reverse." + method);
@@ -481,6 +494,7 @@ public static partial class Reverse
             var safe = Path.GetFileName(name.Replace('\\', '/'));
             return Path.Combine(dir, safe is "" or "." or ".." ? "fichier.bin" : safe);
         });
+        if (name == "messages.hex" && File.Exists(file)) return file;
         if (File.Exists(file) && new FileInfo(file).Length + data.Length > Binary.MaxFile) { File.Delete(file); throw new Exception("Fichier trop gros (256 Mo max)."); }
         using (var f = new FileStream(file, FileMode.Append)) f.Write(data);
         if (last) Uploads.TryRemove(id, out _);
