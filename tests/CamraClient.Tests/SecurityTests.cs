@@ -300,17 +300,14 @@ public sealed class SecurityTests : IDisposable
 
     sealed class Server : IDisposable
     {
-        readonly HttpListener _l = new();
+        readonly HttpListener _l;
         public readonly string Url;
         public Func<HttpListenerContext, string> Answer;
         public Server(Func<HttpListenerContext, string> answer)
         {
             Answer = answer;
-            for (var tries = 0; ; tries++)
-            {
-                Url = $"http://127.0.0.1:{Random.Shared.Next(20000, 60000)}";
-                try { _l.Prefixes.Clear(); _l.Prefixes.Add(Url + "/"); _l.Start(); break; } catch (HttpListenerException) when (tries < 20) { }
-            }
+            _l = FreePort.Listen(out var port);
+            Url = $"http://127.0.0.1:{port}";
             _ = Task.Run(async () =>
             {
                 while (_l.IsListening)
