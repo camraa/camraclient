@@ -6,7 +6,7 @@ namespace CamraClient;
 
 /// <summary>
 /// Self-update. The manifest (version.json) and the exe are hosted on camra.fr/download (tools/publish-update.ps1);
-/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, date, mirrors[].
+/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, notes_en, date, mirrors[].
 /// At every start, Launcher.cs uses this to install a newer version before the window opens.
 /// </summary>
 public static class Updater
@@ -37,6 +37,7 @@ public static class Updater
         var o = m["platforms"]?[rid]?.DeepClone() as JsonObject ?? new JsonObject();
         o["version"] = o["url"] == null ? Bridge.Version : m["version"]?.DeepClone();
         o["notes"] = m["notes"]?.DeepClone();
+        o["notes_en"] = m["notes_en"]?.DeepClone();
         o["source"] = m["source"]?.DeepClone();
         return o;
     }
@@ -84,6 +85,7 @@ public static class Updater
             ["latest"] = latest,
             ["available"] = IsNewer(latest, Bridge.Version),
             ["notes"] = m["notes"]?.DeepClone(),
+            ["notes_en"] = m["notes_en"]?.DeepClone(),
             ["url"] = m["url"]?.DeepClone(),
             ["mirrors"] = m["mirrors"]?.DeepClone(),
             ["sha256"] = m["sha256"]?.DeepClone(),

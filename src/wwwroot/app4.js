@@ -80,7 +80,7 @@ function refreshSyncCard() {
   info.textContent = !st.available ? "Connecte ton compte camra.fr (ou colle ta clé) pour activer la synchronisation."
     : !st.enabled ? "Désactivée : tes conversations restent uniquement sur ce PC."
     : st.unavailable ? "Le site camra.fr ne propose pas encore la synchronisation : elle démarrera automatiquement dès qu'elle sera en ligne."
-    : st.error ? "⚠ " + st.error
+    : st.error ? "⚠ " + I18N.t(st.error)
     : st.lastRun ? I18N.f("Dernière synchronisation {X} · {X} conversation(s) sur ton compte", syncAgo(st.lastRun), st.remote) + (st.pending ? I18N.f(" · {X} en attente d'envoi", st.pending) : "") + "."
     : "En attente de la première synchronisation…";
 }

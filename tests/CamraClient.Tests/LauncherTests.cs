@@ -122,13 +122,14 @@ public class LauncherTests : IDisposable
     [Fact]
     public async Task Check_reads_the_manifest_and_compares_with_the_running_version()
     {
-        _files["version.json"] = System.Text.Encoding.UTF8.GetBytes("""{ "version": "99.0.0", "url": "https://camra.fr/download/x.exe", "sha256": "ab" }""");
+        _files["version.json"] = System.Text.Encoding.UTF8.GetBytes("""{ "version": "99.0.0", "url": "https://camra.fr/download/x.exe", "sha256": "ab", "notes": "Corrections", "notes_en": "Fixes" }""");
         Environment.SetEnvironmentVariable("CAMRA_UPDATE_URL", _base + "version.json");
         try
         {
             var info = await Updater.Check(TimeSpan.FromSeconds(5), CancellationToken.None);
             Assert.True(info["available"]!.GetValue<bool>());
             Assert.Equal("99.0.0", info["latest"]!.ToString());
+            Assert.Equal("Fixes", info["notes_en"]!.ToString());
         }
         finally { Environment.SetEnvironmentVariable("CAMRA_UPDATE_URL", null); }
     }

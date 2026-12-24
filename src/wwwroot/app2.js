@@ -553,9 +553,11 @@ async function checkUpdate(manual) {
   updateStatus();
   if (S.view === "settings" && setPage === "about") renderSettings();
 }
+// what is new, in the interface language: French, or English for every other language (nothing when it was not written)
+const updateNotes = () => (S.update && (I18N.lang === "fr" ? S.update.notes : S.update.notes_en)) || "";
 async function installUpdate() {
   if (!S.update || !S.update.available) return checkUpdate(true);
-  if (!(await confirmDialog(`Installer la version ${S.update.latest} ?`, (S.update.notes ? S.update.notes + "\n\n" : "") + "CAMRA va se relancer. Les réponses en cours seront arrêtées.", "Installer et relancer"))) return;
+  if (!(await confirmDialog(`Installer la version ${S.update.latest} ?`, (updateNotes() ? updateNotes() + "\n\n" : "") + I18N.t("CAMRA va se relancer. Les réponses en cours seront arrêtées."), "Installer et relancer"))) return;
   const t = h("div", { class: "toast" }, "Téléchargement de la mise à jour… 0 %");
   $("#toasts").append(t);
   const off = p => { t.textContent = `Téléchargement de la mise à jour… ${Math.round(p * 100)} %`; };
@@ -894,7 +896,7 @@ function renderExtensions() {
       ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["binary_report", "Analyser un programme sans le lancer", "Lecture seule", "01"], ["binary_diff", "Comparer deux versions d'un programme", "Lecture seule", "≠"], ["analysis_save", "Garder noms, notes et structures", "Dans le projet d'analyse", "✎"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
-    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
+    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${I18N.t(d)}`))));
     for (const m of S.mcp) for (const t of m.tools || []) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, "⚡"), h("div", {}, h("b", {}, t), h("span", {}, `MCP ${m.name} · demande l'autorisation`))));
     inner.append(card);
     const rules = S.settings.commandRules || [];
@@ -1134,7 +1136,7 @@ window.renderSettings = function () {
     const u = S.update;
     page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
       h("div", { class: "card" },
-        row("Version", u ? (u.available ? `Version ${u.latest} disponible${u.notes ? " — " + u.notes : ""}` : "À jour") : null,
+        row("Version", u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
           h("div", { style: "display:flex;gap:8px;align-items:center" }, h("span", { class: "muted" }, S.version),
             u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", onclick: () => checkUpdate(true) }, "Rechercher"))),
         row("Données locales", "Conversations, réglages et historique des modifications", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
@@ -1160,7 +1162,7 @@ function renderAccountPage(page, st) {
   const camra = h("div", { class: "prov-card" },
     h("div", { class: "top" }, st.linkedAvatar ? h("img", { src: st.linkedAvatar, class: "avatar" }) : h("div", { class: "brand-mark", style: "width:26px;height:26px;margin:0" }),
       h("b", {}, "CAMRA"), h("span", { class: "pill " + (st.hasKey ? "ok" : "warn") }, st.hasKey ? (linked ? "connecté" : "clé manuelle") : "non connecté")),
-    h("p", {}, st.hasKey ? `${st.linkedName ? st.linkedName + " · " : ""}clé ${st.linkedKeyName || st.keyMasked}` : "Connecte ton compte camra.fr pour utiliser tes tokens."),
+    h("p", {}, st.hasKey ? `${st.linkedName ? st.linkedName + " · " : ""}${I18N.f("clé {X}", st.linkedKeyName || st.keyMasked)}` : "Connecte ton compte camra.fr pour utiliser tes tokens."),
     b ? h("div", {}, h("div", { style: "font-size:20px;font-weight:600" }, b.value.toLocaleString(I18N.locale)), h("div", { class: "muted", style: "font-size:12px" }, "tokens restants")) : null,
     h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
       linked
