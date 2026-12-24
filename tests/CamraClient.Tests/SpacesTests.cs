@@ -65,7 +65,20 @@ public class SpacesTests
     [InlineData("/api/skills?shared=1&x=1", false)]
     public void The_page_reaches_the_skills_and_nothing_else(string path, bool ok) => Assert.Equal(ok, SiteClient.IsSkillPath(path));
 
+    [Fact]
+    public void A_copy_of_a_colleagues_conversation_is_limited_and_an_import_is_not()
+    {
+        static Session From(string via) => new() { Messages = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "bonjour", ["via"] = via }, new JsonObject { ["role"] = "user", ["content"] = "suite" }) };
+        Assert.True(Spaces.Foreign(From("team")));
+        Assert.False(Spaces.Foreign(From("claude")));
+    }
+
     [Theory]
+    [InlineData("/api/spaces?team=1")]
+    [InlineData("/api/spaces/team")]
+    [InlineData("/api/team/shared")]
+    [InlineData("/api/team/shared/0123456789ab")]
+    [InlineData("/api/team/shared/delete")]
     [InlineData("/api/assistants")]
     [InlineData("/api/assistants/share")]
     [InlineData("/api/prompts?lang=fr")]
@@ -82,6 +95,11 @@ public class SpacesTests
     [InlineData("/api/app/shares/abcdefghijklmnop")]
     [InlineData("/api/spaces/../memory")]
     [InlineData("/api/spaces?x=1")]
+    [InlineData("/api/spaces?team=1&x=1")]
+    [InlineData("/api/team")]
+    [InlineData("/api/team/remove")]
+    [InlineData("/api/team/shared/../remove")]
+    [InlineData("/api/team/shared/0123456789abc")]
     [InlineData("https://exemple.fr/api/spaces")]
     public async Task The_page_only_reaches_the_paths_it_needs(string path) =>
         await Assert.ThrowsAsync<ArgumentException>(() => SiteClient.Spaces(path, null, CancellationToken.None));

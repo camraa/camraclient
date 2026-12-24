@@ -55,7 +55,10 @@
     answer.replaceChildren();
     for (const p of CAMRA_ARTIFACTS.has(text) ? CAMRA_ARTIFACTS.parse(text) : [{ text }]) {
       if (p.art) answer.append(button(I18N.f("{X} : ouvrir dans CAMRA", p.art.title || "Artifact"), open)); // shown by the main window
-      else answer.insertAdjacentHTML("beforeend", MD.render(p.text));
+      else p.text.split(/(?:^|\n)[ \t]*```[ \t]*chart[^\n]*\n[\s\S]*?(?:\n[ \t]*```|$)/).forEach((part, i) => {
+        if (i) answer.append(button(I18N.t("Graphique : ouvrir dans CAMRA"), open));   // drawn by the main window
+        answer.insertAdjacentHTML("beforeend", MD.render(part));
+      });
     }
     if (low) log.scrollTop = log.scrollHeight;
     fit();

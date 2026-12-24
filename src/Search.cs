@@ -33,7 +33,7 @@ public static class Search
         return sb.ToString();
     }
 
-    static string TextOf(JsonNode m)
+    internal static string TextOf(JsonNode m)
     {
         var text = m["content"] is JsonArray parts
             ? string.Join("\n", parts.Where(p => p?["type"]?.ToString() == "text").Select(p => p!["text"]?.ToString()))

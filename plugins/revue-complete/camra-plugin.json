@@ -1,0 +1,7 @@
+{
+  "name": "revue-complete",
+  "title": "Revue complète",
+  "version": "1.0.0",
+  "author": "Camra",
+  "description": "Trois agents relisent ton travail en même temps : bugs, sécurité, tests. Tape $revue-complete pour lancer."
+}

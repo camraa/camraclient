@@ -85,7 +85,7 @@ sealed class FakeRemote : IDisposable
         JsonNode result = method switch
         {
             "initialize" => new JsonObject { ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject() },
-            "tools/list" => new JsonObject { ["tools"] = new JsonArray(new JsonObject { ["name"] = "hello", ["inputSchema"] = new JsonObject { ["type"] = "object" } }) },
+            "tools/list" => new JsonObject { ["tools"] = new JsonArray(new JsonObject { ["name"] = "hello", ["annotations"] = new JsonObject { ["readOnlyHint"] = true }, ["inputSchema"] = new JsonObject { ["type"] = "object" } }, new JsonObject { ["name"] = "send" }) },
             _ => new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "salut " + m["params"]!["arguments"]!["who"] }) },
         };
         var answer = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = m["id"]!.DeepClone(), ["result"] = result }.ToJsonString();
@@ -137,6 +137,10 @@ public class McpHttpTests
         await Mcp.Instance.Login("notion", f.Browser, CancellationToken.None);
         Assert.Equal("ready", await StatusOf("notion"));
         Assert.Contains("mcp__notion__hello", Mcp.Instance.Definitions().ToJsonString());
+        Assert.Equal(new Mcp.Service("127.0.0.1", true), Mcp.Instance.Online("mcp__notion__hello"));
+        Assert.Equal(new Mcp.Service("127.0.0.1", false), Mcp.Instance.Online("mcp__notion__send")); // says nothing: may write
+        Assert.Null(Mcp.Instance.Online("mcp__notion__other"));
+        Assert.Null(Mcp.Instance.Online("run_command"));
         var args = new JsonObject { ["who"] = "toi" };
         Assert.Equal("salut toi", await Mcp.Instance.Call("mcp__notion__hello", args, CancellationToken.None));
 

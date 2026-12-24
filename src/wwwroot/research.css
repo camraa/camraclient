@@ -1,0 +1,13 @@
+/* CAMRA Client — recherche approfondie (research.js) */
+.dialog .dr-text{min-height:84px}
+.dr-opts{display:grid;gap:8px;margin:12px 0}
+.dr-opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;cursor:pointer}
+.dr-opt:has(input:checked){border-color:var(--accent)}
+.dr-opt input{flex:none;accent-color:var(--accent)}
+.dr-opt span{flex:1;min-width:0}
+.dr-opt small{display:block;color:var(--muted)}
+.dr-opt em{flex:none;font-style:normal;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dr-low{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--err);margin:8px 0}
+.dr-steps{margin:0 0 10px;font-size:12.5px;color:var(--muted)}
+.dr-steps summary{cursor:pointer}
+.dr-steps div{padding:3px 0;overflow-wrap:anywhere}
