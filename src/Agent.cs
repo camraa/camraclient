@@ -704,6 +704,9 @@ public sealed class Agent(IAgentHost bridge)
     async Task<(string Text, JsonObject? Shown, bool Ok)> CheckGuided(Session s, Guided.Turn guided, ToolCall tc, JsonNode args, bool auto, CancellationToken ct)
     {
         args = guided.Real(args);
+        // each injection is shown on its own (Frida.cs), and this check runs its commands again without asking
+        if (args.AsObject().Any(a => Frida.InCommand(a.Value?.ToString() ?? "")))
+            return ("Refusé : cette vérification ne peut pas utiliser Frida. Passe par run_command, l'utilisateur donnera son accord à chaque fois.", null, false);
         // nothing to run yet, only something to say
         var runs = Tools.Describe(tc.Name, args) != "";
         if (runs && MustAsk(s, tc.Name, IsRemote(s.Id) || Spaces.Foreign(s), guided.Allowed(args) || tc.Name == Guided.BugTool && Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "")))

@@ -142,6 +142,18 @@ public sealed class GuidedTests : IDisposable
     }
 
     [Fact]
+    public async Task A_check_never_carries_a_frida_injection()
+    {
+        Put("add.js", Bad);
+        St.AutoAccept = true;
+        var frida = (Guided.BugTool, new JsonObject { ["command"] = "frida -p 1 -l x.js", ["expected_failure"] = "attendu 4", ["test_files"] = new JsonArray("test/bug.test.js") });
+        var (s, asked, _) = await Play(new([[Write("test/bug.test.js", BugTest)], [frida], []]), Bug);
+        Assert.StartsWith("Refusé", Results(s)[1]["content"]!.ToString());
+        Assert.Empty(States(s));
+        Assert.Empty(asked);
+    }
+
+    [Fact]
     public async Task The_number_of_model_calls_is_limited()
     {
         Put("add.js", Bad);
