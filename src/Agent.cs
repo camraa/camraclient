@@ -259,6 +259,7 @@ public sealed class Agent(IAgentHost bridge)
         sb.Append(Work.Prompt(s));
         if (!s.Work && !_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
         sb.Append(Browser.Prompt(s));
+        sb.Append(Reverse.Prompt(s));
         sb.Append(Pc.Prompt(s, IsRemote(s.Id)));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
@@ -327,6 +328,7 @@ public sealed class Agent(IAgentHost bridge)
             Plan.AddTools(defs, s, IsRemote(s.Id));
             Schedule.AddTools(defs, s, IsRemote(s.Id));
             Browser.AddTools(defs, s);
+            Reverse.AddTools(defs, s);
             Pc.AddTools(defs, s, IsRemote(s.Id));
             Work.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());

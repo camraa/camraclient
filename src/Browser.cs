@@ -74,6 +74,7 @@ public sealed class Browser(Func<Task<IBrowserPage>> page, Func<string, bool> ru
     /// <remarks>The same goes for what an online service returned (Mcp.Online): an e-mail or a page can hold a trap too. <paramref name="except"/>: a host that does not count.</remarks>
     public static bool Tainted(Session s, string except = "")
     {
+        if (Reverse.Read(s)) return true; // the texts of an analysed program can hide instructions just as well
         lock (s) return s.Messages.Any(m => m?["site"]?.ToString() is { Length: > 0 } h && h != except);
     }
 

@@ -261,7 +261,7 @@ public sealed partial class MainForm : Form
             a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
         };
         AllowMicrophone(core);
-        core.WebMessageReceived += (_, e) => OnMessage?.Invoke(e.WebMessageAsJson);
+        core.WebMessageReceived += (_, e) => OnMessage?.Invoke(WithPaths(e));
         _bridge = new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
@@ -280,6 +280,17 @@ public sealed partial class MainForm : Form
             a.SavesInProfile = true;
         }
     };
+
+    /// <summary>A message sent with dropped files (wwwroot/reverse.js): the page never knows where they are, the window does.</summary>
+    static string WithPaths(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var json = e.WebMessageAsJson;
+        if (e.AdditionalObjects.Count == 0) return json;
+        var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => (System.Text.Json.Nodes.JsonNode?)f.Path).ToArray();
+        if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject m || m["params"] is not System.Text.Json.Nodes.JsonObject p) return json;
+        p["paths"] = new System.Text.Json.Nodes.JsonArray(paths);
+        return m.ToJsonString();
+    }
 
     /// <summary>The pages come from the exe, and nothing else is ever loaded in the window.</summary>
     internal static void Serve(CoreWebView2 core)
