@@ -243,7 +243,7 @@ updateComposer = function () {
   _updateComposer3();
   if ($("#composer") && ctxMode() === "plan") $("#pick-mode-label").textContent = "Plan";
 };
-openModeMenu = function (anchor) {
+function openModeMenu(anchor) {
   const r = anchor.getBoundingClientRect();
   const mode = ctxMode();
   showMenu(r.left, r.top, [
@@ -256,7 +256,7 @@ openModeMenu = function (anchor) {
     { label: "Instructions personnalisées…", run: editInstructions },
     { label: "Règles du projet (CAMRA.md)…", run: editRules },
   ], "up");
-};
+}
 function addPlanBar() {
   $$(".plan-bar").forEach(x => x.remove());
   if (!S.cur || S.cur.mode !== "plan" || S.running.has(S.cur.id)) return;

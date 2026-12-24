@@ -94,7 +94,6 @@ public static class Security
             ["model"] = model,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = asked.System }, new JsonObject { ["role"] = "user", ["content"] = asked.User }),
         };
-        ApiClient.CapOutput(payload);
         var got = new StringBuilder();
         var seen = 0;
         var r = await ApiClient.StreamChat(payload, t =>

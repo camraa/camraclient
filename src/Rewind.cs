@@ -69,7 +69,12 @@ public static class Rewind
             if (index < 0 || index > s.Messages.Count) throw new Exception("Message introuvable : recharge la conversation.");
             // never between a tool call and its result: the API refuses such a conversation
             if (index > 0 && index < s.Messages.Count && s.Messages[index]?["role"]?.ToString() == "tool") throw new Exception("On ne peut pas repartir du milieu d'une étape de l'agent.");
-            for (int i = 0; i < index; i++) messages.Add(s.Messages[i]?.DeepClone());
+            for (int i = 0; i < index; i++)
+            {
+                var m = s.Messages[i]?.DeepClone();
+                (m as JsonObject)?.Remove("usage"); // paid once, in the original: not counted twice in the usage page
+                messages.Add(m);
+            }
         }
         var b = Store.Instance.CreateSession(s.Worktree != "" ? s.WorktreeRoot : s.Cwd, s.Private);
         (b.Model, b.Mode, b.Effort, b.Style, b.BranchOf, b.Messages) = (s.Model, s.Mode, s.Effort, s.Style, s.Id, messages);

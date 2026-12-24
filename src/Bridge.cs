@@ -320,7 +320,7 @@ public sealed class Bridge : IAgentHost
             case "update.install":
             {
                 var ok = await Updater.Install(pr => Emit("update.progress", pr));
-                if (ok) await OnUi(() => { _form.Quit(); return true; });
+                if (ok) await Quit();
                 return ok;
             }
 
@@ -476,9 +476,9 @@ public sealed class Bridge : IAgentHost
                 var cwd = S(p, "cwd");
                 var (c1, o1) = await Features.Git(cwd, "init");
                 if (c1 != 0) throw new Exception(o1.Trim());
-                await Features.Git(cwd, "add", "-A");
+                var kept = await GitPublish.Stage(cwd);
                 var (c2, o2) = await Features.Git(cwd, "commit", "-m", "Premier commit");
-                return c2 == 0 ? "Dépôt créé." : o2.Trim();
+                return (c2 == 0 ? L.T("Dépôt créé.") : o2.Trim()) + GitPublish.LeftOut(kept);
             }
 
             case "git.publishInfo": return await GitPublish.Info(S(p, "cwd"));
@@ -674,7 +674,7 @@ public sealed class Bridge : IAgentHost
                 if (Installer.IsInstalled) return true;
                 // start the installed copy and close this one
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Installer.Exe) { UseShellExecute = true });
-                await OnUi(() => { _form.Quit(); return true; });
+                await Quit();
                 return true;
             }
             case "install.autostart":
@@ -769,7 +769,7 @@ public sealed class Bridge : IAgentHost
                 if (p["archived"] is JsonNode a) s.Archived = a.GetValue<bool>();
                 if (p["pinned"] is JsonNode pn) s.Pinned = pn.GetValue<bool>();
                 if (p["unread"] is JsonNode ur) s.Unread = ur.GetValue<bool>();
-                store.SaveSession(s);
+                store.SaveSession(s, touch: p.Any(x => x.Key is not ("id" or "unread"))); // reading a conversation does not change it
                 var sum = Store.Summary(s);
                 Emit("session.updated", sum.DeepClone());
                 return sum;
@@ -1068,6 +1068,7 @@ public sealed class Bridge : IAgentHost
                 JsonNode? r;
                 try { r = await SiteClient.PollLink(code, ct); }
                 catch (ApiException ex) when (ex.Status is >= 500 or 429) { continue; }
+                catch (HttpRequestException) { continue; } // the network was cut for a moment
                 var status = r?["status"]?.ToString() ?? "pending";
                 if (status == "pending") continue;
                 if (status == "approved" && r?["api_key"]?.ToString() is { Length: > 0 } key)
@@ -1088,8 +1089,20 @@ public sealed class Bridge : IAgentHost
         catch (Exception ex) { Emit("link.status", new JsonObject { ["linkId"] = code, ["status"] = "error", ["error"] = ex.Message }); }
     }
 
-    /// <summary>Closes the app (an update asked from camra.fr is in place, the new version is starting).</summary>
-    public Task Quit() => OnUi(() => { _form.Quit(); return true; });
+    /// <summary>Closes the app without asking (an update is in place, the new version is starting).</summary>
+    public Task Quit() => OnUi(() => { _form.Quit(ask: false); return true; });
+
+    /// <summary>Something would be cut by closing the app: an answer or a command.</summary>
+    public bool Busy => _agent.AnyRunning || !Tools.Procs.IsEmpty;
+
+    public static string CloseQuestion => L.T("CAMRA travaille encore : une réponse ou une commande est en cours. Fermer quand même ? Ce qui est déjà écrit sera gardé.");
+
+    /// <summary>The app is closing: answers are stopped and saved, then the commands they started.</summary>
+    public async Task Shutdown()
+    {
+        await _agent.StopAll(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        foreach (var id in Tools.Procs.Keys) Tools.Kill(id);
+    }
 
     Task<T> OnUi<T>(Func<T> f)
     {

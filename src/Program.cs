@@ -64,12 +64,25 @@ public sealed partial class MainForm : Form
         FormClosing += (_, e) =>
         {
             var st = Store.Instance.Settings;
-            if (st.CloseToTray && !_quitting && e.CloseReason == CloseReason.UserClosing)
+            if (st.CloseToTray && !_quitting && !_stopped && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
                 Hide();
                 Balloon("CAMRA", "L'application continue dans la zone de notification.");
                 return;
+            }
+            if (!_stopped && _bridge is { Busy: true } bridge)
+            {
+                if (e.CloseReason == CloseReason.UserClosing)
+                {
+                    // the window stays open while the answers are being saved, then closes for good
+                    e.Cancel = true;
+                    if (_ask && MessageBox.Show(this, Bridge.CloseQuestion, "CAMRA", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) { _quitting = false; return; }
+                    _stopped = true;
+                    BeginInvoke(async () => { try { await bridge.Shutdown(); } catch { } Close(); });
+                    return;
+                }
+                Task.Run(bridge.Shutdown).Wait(TimeSpan.FromSeconds(4)); // Windows is shutting down: no question
             }
             st.WindowMaximized = WindowState == FormWindowState.Maximized;
             if (WindowState == FormWindowState.Normal && FormBorderStyle != FormBorderStyle.None) { st.WindowWidth = Width; st.WindowHeight = Height; }
@@ -87,7 +100,7 @@ public sealed partial class MainForm : Form
 
     // ---------------- tray, hotkey, window helpers ----------------
     readonly NotifyIcon _tray = new();
-    bool _quitting;
+    bool _quitting, _stopped, _ask = true;
     bool _fullscreen;
     FormWindowState _prevState;
 
@@ -107,7 +120,8 @@ public sealed partial class MainForm : Form
         _tray.Visible = true;
     }
 
-    public void Quit() { _quitting = true; Close(); }
+    /// <param name="ask">false: closes even if an answer is running (an update is in place).</param>
+    public void Quit(bool ask = true) { _quitting = true; _ask = ask; Close(); }
 
     public void ShowFromTray()
     {

@@ -118,18 +118,6 @@ updateComposer = function () {
   $("#pick-effort").classList.toggle("on", eff !== "default");
   updateStatus();
 };
-openModeMenu = function (anchor) {
-  const r = anchor.getBoundingClientRect();
-  const mode = ctxMode();
-  showMenu(r.left, r.top, [
-    { header: "Mode" },
-    { label: "Agent — fichiers, recherche et shell", check: mode === "agent", run: () => setMode("agent") },
-    { label: "Chat — conversation simple", check: mode === "chat", run: () => setMode("chat") },
-    "-",
-    { label: "Effort de raisonnement", sub: effortItems() },
-    { label: "Instructions personnalisées…", run: editInstructions },
-  ], "up");
-};
 const effortItems = () => {
   const eff = ctxEffort() || "default";
   return ["default", "low", "medium", "high"].map(e => ({ label: effortLabel(e), check: eff === e, key: { default: "", low: "low", medium: "medium", high: "high" }[e], run: () => setMode(null, e) }));

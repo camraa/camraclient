@@ -251,6 +251,29 @@ public sealed class SyncService
                     s.Id = id;
                     s.SyncAccount = account;
                     s.UpdatedAt = full?["updated_at"]?.GetValue<long>() ?? upd;
+                    // only one side has new messages, the other one was just renamed, pinned or archived: nothing to keep apart
+                    if (conflict && Continues(s, local!))
+                    {
+                        var mine = s.Messages.Count > local!.Messages.Count || local.UpdatedAt > s.UpdatedAt;
+                        var news = mine && SetLabels(s, local);
+                        _st.Synced[id] = s.UpdatedAt;
+                        if (news) s.UpdatedAt = Math.Max(s.UpdatedAt, local.UpdatedAt) + 1; // uploaded below
+                        Localize(s, local);
+                        Store.Instance.ImportSession(s, keepInCache: false);
+                        if (!news) Seen(id);
+                        changed.Add(id);
+                        pulled++;
+                        continue;
+                    }
+                    if (conflict && Continues(local!, s))
+                    {
+                        SetLabels(local!, s);
+                        Store.Instance.SaveSession(local!);
+                        _st.Synced[id] = s.UpdatedAt; // uploaded below
+                        changed.Add(id);
+                        pulled++;
+                        continue;
+                    }
                     if (conflict && local!.UpdatedAt > s.UpdatedAt)
                     {
                         // this PC's version is newer and will be uploaded: the other device's version is kept as a copy
@@ -378,6 +401,21 @@ public sealed class SyncService
         d["prepSummary"] = "";
         d["prepUpTo"] = 0;
         d["prepBase"] = -1;
+    }
+
+    /// <summary>True when <paramref name="longer"/> starts with every message of <paramref name="s"/>.</summary>
+    static bool Continues(Session longer, Session s)
+    {
+        lock (longer) lock (s)
+            return longer.Messages.Count >= s.Messages.Count && !s.Messages.Where((m, i) => !JsonNode.DeepEquals(m, longer.Messages[i])).Any();
+    }
+
+    /// <returns>False when they were already the same.</returns>
+    static bool SetLabels(Session to, Session from)
+    {
+        if ((to.Title, to.Pinned, to.Archived) == (from.Title, from.Pinned, from.Archived)) return false;
+        (to.Title, to.Pinned, to.Archived) = (from.Title, from.Pinned, from.Archived);
+        return true;
     }
 
     /// <summary>A conflicting version saved as a new conversation, so no message is lost.</summary>

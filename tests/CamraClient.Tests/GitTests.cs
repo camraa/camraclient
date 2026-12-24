@@ -31,6 +31,39 @@ public class GitTests
         await G(Repo, "push", "-u", "origin", "main");
     }
 
+    [Fact]
+    public async Task A_commit_leaves_out_new_secrets_and_says_so()
+    {
+        await Setup(remote: false);
+        var sub = Directory.CreateDirectory(Path.Combine(Repo, "serveur")).FullName;
+        File.WriteAllText(Path.Combine(Repo, "été.txt"), "x");
+        File.WriteAllText(Path.Combine(sub, ".env"), "CLE=1");
+        File.WriteAllText(Path.Combine(sub, "app.js"), "1");
+        var status = await Features.GitStatus(Repo);
+        Assert.Contains(status["files"]!.AsArray(), f => f!["path"]!.ToString() == "été.txt");
+
+        Assert.Contains("serveur/.env", await Features.GitCommit(sub, "Ajout")); // from a folder of the repository too
+        var files = await G(Repo, "-c", "core.quotepath=off", "ls-files");
+        Assert.Contains("serveur/app.js", files);
+        Assert.Contains("été.txt", files);
+        Assert.DoesNotContain(".env", files);
+        Assert.True(File.Exists(Path.Combine(sub, ".env")));
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => Features.GitCommit(Repo, "Encore"));
+        Assert.Contains(".env", ex.Message); // nothing else to commit
+    }
+
+    [Fact]
+    public async Task The_first_commit_leaves_out_secrets()
+    {
+        Directory.CreateDirectory(Repo);
+        await G(Repo, "init", "-b", "main");
+        File.WriteAllText(Path.Combine(Repo, ".env"), "CLE=1");
+        File.WriteAllText(Path.Combine(Repo, "a.txt"), "1");
+        Assert.Equal([".env"], await GitPublish.Stage(Repo));
+        Assert.Equal("a.txt", await G(Repo, "ls-files"));
+    }
+
     [Theory]
     [InlineData("https://github.com/camraa/app.git", "github.com", "camraa/app", "github")]
     [InlineData("https://moi:ghp_secret@github.com/camraa/app", "github.com", "camraa/app", "github")]

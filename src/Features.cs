@@ -18,7 +18,7 @@ public static class Features
         var titles = new JsonObject();
         foreach (var sum in Store.Instance.ListSessions())
         {
-            var s = Store.Instance.GetSession(sum["id"]!.ToString());
+            var s = Store.Instance.Peek(sum["id"]!.ToString()); // not kept in memory
             if (s == null) continue;
             titles[s.Id] = s.Title;
             JsonNode[] msgs;
@@ -94,7 +94,7 @@ public static class Features
     public static async Task<JsonObject> GitStatus(string cwd)
     {
         RequireDir(cwd);
-        var (code, outp) = await Git(cwd, "status", "--porcelain=v1", "-b", "-uall");
+        var (code, outp) = await Git(cwd, "-c", "core.quotepath=off", "status", "--porcelain=v1", "-b", "-uall");
         if (code != 0) return new JsonObject { ["repo"] = false, ["error"] = outp.Trim() };
         var files = new JsonArray();
         string branch = "", tracking = "";
@@ -155,11 +155,10 @@ public static class Features
     {
         RequireDir(cwd);
         if (string.IsNullOrWhiteSpace(message)) throw new Exception("Message de commit vide.");
-        var (c1, o1) = await Git(cwd, "add", "-A");
-        if (c1 != 0) throw new Exception(o1.Trim());
+        var kept = await GitPublish.Stage(cwd);
         var (c2, o2) = await Git(cwd, "commit", "-m", message.Trim());
-        if (c2 != 0) throw new Exception(o2.Contains("nothing to commit") ? "Rien à committer." : o2.Trim());
-        return o2.Trim();
+        if (c2 != 0) throw new Exception((o2.Contains("nothing to commit") || o2.Contains("nothing added to commit") ? L.T("Rien à committer.") : o2.Trim()) + GitPublish.LeftOut(kept));
+        return o2.Trim() + GitPublish.LeftOut(kept);
     }
 
     public static async Task<string> GitBranch(string cwd, string name, bool create)
@@ -317,7 +316,19 @@ public static class Features
         return sb.Append("Utilise web_fetch pour lire une page.").ToString();
     }
 
+    const int MaxPage = 5_000_000;
+    internal static TimeSpan PageTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>A page, read within 30 seconds and 5 MB: a site that never ends must not block the agent.</summary>
     public static async Task<string> WebFetch(string url, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(PageTimeout);
+        try { return await FetchPage(url, limit.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return $"Erreur : la page n'a pas répondu en {PageTimeout.TotalSeconds:0} secondes."; }
+    }
+
+    static async Task<string> FetchPage(string url, CancellationToken ct)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https"))
             return "Erreur : URL invalide (http ou https uniquement).";
@@ -335,10 +346,22 @@ public static class Features
         var type = res.Content.Headers.ContentType?.MediaType ?? "";
         if (!type.Contains("html") && !type.Contains("text") && !type.Contains("json") && !type.Contains("xml") && type != "")
             return $"{(int)res.StatusCode} — contenu non textuel ({type}), non lu.";
-        var body = await res.Content.ReadAsStringAsync(ct);
+        var body = await ReadStart(res.Content, ct);
         var text = PageText(body, type);
         if (text.Length > 25000) text = text[..25000] + "\n… (page tronquée)";
         return $"{u} ({(int)res.StatusCode})\n\n{text}";
+    }
+
+    /// <summary>The first 5 MB of an answer, as text.</summary>
+    static async Task<string> ReadStart(HttpContent content, CancellationToken ct)
+    {
+        await using var from = await content.ReadAsStreamAsync(ct);
+        using var kept = new MemoryStream();
+        var block = new byte[81920];
+        for (int n; kept.Length < MaxPage && (n = await from.ReadAsync(block, ct)) > 0;) kept.Write(block, 0, n);
+        using var start = new ByteArrayContent(kept.ToArray());
+        start.Headers.ContentType = content.Headers.ContentType; // its charset
+        return await start.ReadAsStringAsync(ct);
     }
 
     /// <summary>The readable text of a page.</summary>

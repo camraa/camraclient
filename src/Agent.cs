@@ -49,6 +49,13 @@ public sealed class Agent(IAgentHost bridge)
 
     public bool IsRunning(string id) => _running.ContainsKey(id);
 
+    /// <summary>The application is closing: stops every answer, and waits a little for them to be saved.</summary>
+    public async Task StopAll(TimeSpan wait)
+    {
+        foreach (var id in _running.Keys) Stop(id);
+        for (var end = DateTime.UtcNow + wait; AnyRunning && DateTime.UtcNow < end;) await Task.Delay(50).ConfigureAwait(false);
+    }
+
     public void Stop(string id)
     {
         if (_running.TryGetValue(id, out var cts)) cts.Cancel();
@@ -166,8 +173,6 @@ public sealed class Agent(IAgentHost bridge)
     {
         if (research != "" && !Research.Depths.ContainsKey(research)) throw new ArgumentException("Profondeur de recherche inconnue.");
         if (research != "" && !Store.Instance.Settings.WebTools) throw new InvalidOperationException("La recherche web est coupée dans les réglages.");
-        if (IsRunning(s.Id)) throw new InvalidOperationException("Une réponse est déjà en cours dans cette session.");
-        if (remote) _remote[s.Id] = true;
         JsonNode content;
         if (images is { Count: > 0 })
         {
@@ -180,13 +185,28 @@ public sealed class Agent(IAgentHost bridge)
         else content = text;
 
         var msg = new JsonObject { ["role"] = "user", ["content"] = content, ["ts"] = Now };
-        AddMsg(s, msg);
-        if (s.Title == "New conversation" && text.Trim() != "")
-            s.Title = TitleOf(text);
-        Store.Instance.SaveSession(s);
-        bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
-        bridge.Emit("session.updated", Store.Summary(s));
-        _ = RunTurn(s, research);
+        var cts = new CancellationTokenSource();
+        lock (s) // two messages sent at the same moment: only one starts, and RunShell never writes in the middle of an answer
+        {
+            if (!_running.TryAdd(s.Id, cts)) throw new InvalidOperationException("Une réponse est déjà en cours dans cette session.");
+            s.Messages.Add(msg);
+        }
+        if (remote) _remote[s.Id] = true;
+        try
+        {
+            if (s.Title == "New conversation" && text.Trim() != "")
+                s.Title = TitleOf(text);
+            Store.Instance.SaveSession(s);
+            bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
+            bridge.Emit("session.updated", Store.Summary(s));
+        }
+        catch
+        {
+            _running.TryRemove(s.Id, out _);
+            _remote.TryRemove(s.Id, out _);
+            throw;
+        }
+        _ = RunTurn(s, cts, research);
     }
 
     public async Task RunShell(Session s, string command)
@@ -200,7 +220,13 @@ public sealed class Agent(IAgentHost bridge)
             ["shellOutput"] = output,
             ["ts"] = Now,
         };
-        AddMsg(s, msg);
+        // an answer is being written: the result comes after it, never between a tool call and its result (the API refuses such a conversation)
+        for (var told = false; ; told = true)
+        {
+            lock (s) if (!IsRunning(s.Id)) { s.Messages.Add(msg); break; }
+            if (!told) bridge.Emit("notice", new JsonObject { ["sessionId"] = s.Id, ["text"] = "Commande terminée : son résultat sera ajouté à la fin de la réponse en cours." });
+            await Task.Delay(100);
+        }
         Store.Instance.SaveSession(s);
         bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = msg.DeepClone() });
     }
@@ -319,7 +345,6 @@ public sealed class Agent(IAgentHost bridge)
     {
         s.Model = Store.Sold(s.Model); // conversations started before 15/12/2026 move to a model Camra still sells
         var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
-        ApiClient.CapOutput(p);
         if (tools)
         {
             var defs = Tools.Definitions(s.Mode);
@@ -342,10 +367,10 @@ public sealed class Agent(IAgentHost bridge)
         return p;
     }
 
-    async Task RunTurn(Session s, string research = "")
+    const int MaxSteps = 60;
+
+    async Task RunTurn(Session s, CancellationTokenSource cts, string research)
     {
-        var cts = new CancellationTokenSource();
-        _running[s.Id] = cts;
         bridge.Emit("turn.start", new JsonObject { ["sessionId"] = s.Id });
         string? error = null;
         StringBuilder text = new(), think = new(); // the answer being received, kept if it is cut
@@ -365,7 +390,8 @@ public sealed class Agent(IAgentHost bridge)
                 to.Append(t);
                 bridge.Emit(ev, new JsonObject { ["sessionId"] = s.Id, ["text"] = t });
             }
-            for (int step = 0; step < 60; step++)
+            var stopped = false; // ended by itself, not by the limit of steps
+            for (int step = 0; step < MaxSteps && !stopped; step++)
             {
                 var last = guided.Next();   // the limit of a guided job: this answer has no tools
                 var useTools = !noTools && !last;
@@ -409,6 +435,7 @@ public sealed class Agent(IAgentHost bridge)
                 if (r.Reasoning != "") am["reasoning"] = r.Reasoning;
                 if (r.PromptTokens + r.CompletionTokens > 0)
                     am["usage"] = new JsonObject { ["prompt"] = r.PromptTokens, ["completion"] = r.CompletionTokens };
+                if (r.Cut) am["cut"] = "length"; // the page offers to continue
                 if (r.ToolCalls.Count > 0)
                     am["tool_calls"] = new JsonArray(r.ToolCalls.Select(tc => (JsonNode)new JsonObject
                     {
@@ -421,7 +448,7 @@ public sealed class Agent(IAgentHost bridge)
                 Store.Instance.SaveSession(s);
                 bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = am.DeepClone() });
 
-                if (r.ToolCalls.Count == 0) break;
+                if (r.ToolCalls.Count == 0) { stopped = true; break; }
 
                 var finished = false;
                 var remoteTurn = _remote.ContainsKey(s.Id);
@@ -441,7 +468,8 @@ public sealed class Agent(IAgentHost bridge)
                     var done = false;
                     var before = args == null || s.Mode != "agent" ? null : await Hooks.Before(s, tc.Name, args, cts.Token);
                     if (args == null)
-                        result = "Erreur : arguments JSON invalides.";
+                        result = r.Cut ? "Erreur : ta réponse a été coupée car elle était trop longue, rien n'a été fait. Recommence en plusieurs étapes plus courtes (un gros fichier s'écrit en plusieurs fois)."
+                            : "Erreur : arguments JSON invalides.";
                     else if (before?.Refused is { } refused)
                     {
                         result = refused;
@@ -590,8 +618,14 @@ public sealed class Agent(IAgentHost bridge)
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
-                if (finished || last) break;
+                if (finished || last) { stopped = true; break; }
                 await MaybeCompact(s, cts.Token, false);
+            }
+            if (!stopped)
+            {
+                var limit = new JsonObject { ["role"] = "assistant", ["content"] = L.T("Je me suis arrêté après {0} étapes, la limite pour une seule réponse. Le travail n'est peut-être pas fini.", MaxSteps), ["model"] = s.Model, ["ts"] = Now, ["cut"] = "steps" };
+                AddMsg(s, limit);
+                bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = limit.DeepClone() });
             }
             if (acted && await Hooks.End(s, cts.Token) is { Count: > 0 } ended)
             {
@@ -664,7 +698,6 @@ public sealed class Agent(IAgentHost bridge)
         async Task<string> Ask(JsonArray messages, Action<string>? onText)
         {
             var p = new JsonObject { ["model"] = s.Model, ["messages"] = messages };
-            ApiClient.CapOutput(p);
             if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
             var r = await ApiClient.StreamChat(p, onText ?? (_ => { }), onText == null ? _ => { } : t => Show(think, "msg.reasoning", t), ct);
             prompt += r.PromptTokens; completion += r.CompletionTokens;
@@ -807,7 +840,6 @@ public sealed class Agent(IAgentHost bridge)
             for (int step = 0; step < SubSteps; step++)
             {
                 var p = new JsonObject { ["model"] = me.Model, ["messages"] = messages.DeepClone() };
-                ApiClient.CapOutput(p);
                 if (step < SubSteps - 1 && defs.Count > 0) p["tools"] = defs.DeepClone();
                 else ((JsonArray)p["messages"]!).Add(new JsonObject { ["role"] = "user", ["content"] = "Arrête les recherches et rédige ton compte rendu maintenant." });
                 if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
@@ -935,7 +967,6 @@ public sealed class Agent(IAgentHost bridge)
                 new JsonObject { ["role"] = "system", ["content"] = "Tu résumes des conversations de travail pour qu'un assistant puisse continuer sans perte d'information. Conserve : objectifs, décisions, fichiers touchés, état actuel, prochaines étapes, détails techniques importants. Sois dense et factuel." },
                 new JsonObject { ["role"] = "user", ["content"] = "Résume cette conversation :\n\n" + transcript })
         };
-        ApiClient.CapOutput(payload);
         var r = await ApiClient.StreamChat(payload, _ => { }, _ => { }, ct);
         s.PromptTokens += r.PromptTokens;            // the summary is paid for too: part of the conversation's cost
         s.CompletionTokens += r.CompletionTokens;
@@ -1002,7 +1033,7 @@ public sealed class Agent(IAgentHost bridge)
                 if (summary == "" || s.SummaryUpTo != baseUpTo || !StillThere(s, keepFrom, last)) return;
                 s.PrepSummary = summary; s.PrepUpTo = keepFrom; s.PrepBase = baseUpTo;
             }
-            Store.Instance.SaveSession(s);
+            Store.Instance.SaveSession(s, touch: false);
             bridge.Emit("session.prepared", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = keepFrom });
         }
         catch { }

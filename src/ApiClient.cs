@@ -23,6 +23,8 @@ public sealed class ChatResult
     public string Reasoning = "";
     public List<ToolCall> ToolCalls = new();
     public string FinishReason = "";
+    /// <summary>Stopped by the length limit, in the middle of a sentence or of a file.</summary>
+    public bool Cut => FinishReason == "length";
     public long PromptTokens;
     public long CompletionTokens;
 }
@@ -64,10 +66,8 @@ public static class ApiClient
     // answers 429 at once if that reservation doesn't fit. camra-beast's default max output is huge, so a normal
     // balance was refused. An explicit cap keeps the reservation small; it is still far above a normal answer.
     public const int MaxOutputTokens = 32_000;
-    public static void CapOutput(JsonObject payload)
-    {
-        if ((string?)payload["model"] == "camra-beast" && payload["max_tokens"] == null) payload["max_tokens"] = MaxOutputTokens;
-    }
+    /// <summary>Nothing received for this long: the connection is dead (network changed, PC asleep) even if nobody closed it. Long, because a model may think in silence.</summary>
+    internal static TimeSpan Silence = TimeSpan.FromMinutes(5);
 
     public static string ErrorMessage(int status, string body)
     {
@@ -87,6 +87,19 @@ public static class ApiClient
     /// <summary>Streams a /chat/completions call.</summary>
     public static async Task<ChatResult> StreamChat(JsonObject payload, Action<string> onText, Action<string> onReasoning, CancellationToken ct)
     {
+        using var alive = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        alive.CancelAfter(Silence);
+        try { return await Stream(payload, onText, onReasoning, alive); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ApiException(504, L.T("Connexion perdue : plus rien reçu depuis {0} minutes. Réessaie.", (int)Silence.TotalMinutes));
+        }
+    }
+
+    static async Task<ChatResult> Stream(JsonObject payload, Action<string> onText, Action<string> onReasoning, CancellationTokenSource alive)
+    {
+        var ct = alive.Token;
+        if ((string?)payload["model"] == "camra-beast" && payload["max_tokens"] == null) payload["max_tokens"] = MaxOutputTokens;
         payload["stream"] = true;
         payload["stream_options"] = new JsonObject { ["include_usage"] = true };
         var req = Req(HttpMethod.Post, "/chat/completions");
@@ -132,6 +145,7 @@ public static class ApiClient
             string? line;
             while ((line = await reader.ReadLineAsync(ct)) != null)
             {
+                alive.CancelAfter(Silence);
                 if (!line.StartsWith("data:")) continue;
                 var data = line[5..].Trim();
                 if (data == "[DONE]") break;

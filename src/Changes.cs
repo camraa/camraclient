@@ -45,7 +45,16 @@ public static class Changes
     static void Save(string sessionId, List<Entry> list)
     {
         Directory.CreateDirectory(Dir(sessionId));
-        File.WriteAllText(IndexPath(sessionId), JsonSerializer.Serialize(list, Store.Json));
+        var tmp = IndexPath(sessionId) + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(list, Store.Json));
+        File.Move(tmp, IndexPath(sessionId), true);
+    }
+
+    /// <summary>The conversation is deleted: so are the copies of the files it changed.</summary>
+    public static void Forget(string sessionId)
+    {
+        if (!sessionId.Any(char.IsLetterOrDigit)) return; // would be the folder of every conversation
+        lock (Lock) try { if (Directory.Exists(Dir(sessionId))) Directory.Delete(Dir(sessionId), true); } catch { } // a file held by another program
     }
 
     public static void Record(Session s, string path, string tool)
