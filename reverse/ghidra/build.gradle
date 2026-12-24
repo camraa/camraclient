@@ -42,13 +42,15 @@ tasks.register('testJar', Jar) { // for tests/run.sh
 	from sourceSets.test.output
 }
 
+def forGhidra = project.findProperty('forGhidra') ?: properties.getProperty('application.version')
 tasks.register('buildExtension', Zip) {
+	inputs.property('forGhidra', forGhidra)
 	archiveFileName = 'camra-ghidra.zip'
 	destinationDirectory = layout.buildDirectory.dir('distributions')
 	preserveFileTimestamps = false
 	reproducibleFileOrder = true
 	from('extension.properties') {
-		filter(ReplaceTokens, tokens: [extversion: project.findProperty('forGhidra') ?: properties.getProperty('application.version')])
+		filter(ReplaceTokens, tokens: [extversion: forGhidra])
 	}
 	from('Module.manifest')
 	from(jar) {
