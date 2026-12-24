@@ -227,7 +227,6 @@ public sealed class ResearchTests
         {
             for (var i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], old[i]);
             (St.SiteUrl, St.WebTools) = (site, web);
-            http.Close();
         }
     }
 }
