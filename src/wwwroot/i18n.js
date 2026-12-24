@@ -277,6 +277,9 @@ const I18N = (() => {
   /* Keys containing {X} (a value inserted by the code) become patterns. In a translation,
      {X} takes the values in order; {1}, {2}… pick one explicitly. */
   const TPL = [], TK = {};
+  /* The template with the most text of its own is tried first: "Téléchargement de la mise à jour… {X} %" also fits a vague
+     one such as "{X} sur {X}" or "{X} à {X}", which would translate one word in the middle of the sentence. */
+  const letters = key => key.replace(/\{(X|s)\}|[^\p{L}]/gu, "").length;
   const norm = s => s.replace(/\s+/g, " ");
   /* studied: these texts speak of the file being studied, not of this PC: "Windows" stays "Windows" on macOS and Linux. */
   const STUDIED = new Set();
@@ -287,8 +290,9 @@ const I18N = (() => {
       if (!key.includes("{X}")) { D[key] = v; continue; }
       TK[key] = v;
       const parts = key.split("{X}").map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-      TPL.unshift([new RegExp("^" + parts.join("([\\s\\S]*?)") + "$"), v]);
+      TPL.unshift([new RegExp("^" + parts.join("([\\s\\S]*?)") + "$"), v, letters(key)]);
     }
+    TPL.sort((a, b) => b[2] - a[2] || b[0].source.length - a[0].source.length);
   }
   /* {s} = "s" and {one|many} = the right form, after the first value (plural when > 1). */
   function fill(fmt, groups) {
@@ -304,7 +308,11 @@ const I18N = (() => {
     const k = norm(t);
     const e = D[k];
     if (e != null) return pick(e, li);
-    for (const [re, v] of TPL) { const m = k.match(re); if (m) return fill(pick(v, li), m.slice(1).map(g => lookup(g) ?? g)); }
+    for (const [re, v, n] of TPL) {
+      const m = k.match(re);
+      if (!m || n < 5 && !m.slice(1).every(g => /\d/.test(g))) continue; // "{X} sur {X}", "le {X}"…: numbers and dates only
+      return fill(pick(v, li), m.slice(1).map(g => lookup(g) ?? g));
+    }
     for (const [re, v] of PATTERNS) if (re.test(k)) return k.replace(re, pick(v, li));
     // "Libellé : détail" (error messages, file names…): translate the known label, keep the rest
     const c = k.match(/^(.+?\s?:)\s+([\s\S]+)$/);

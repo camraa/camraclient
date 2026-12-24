@@ -18,7 +18,8 @@
 param(
   [string]$Version = "",
   [switch]$Local,
-  [string]$Notes = "",
+  [string]$Notes = "",     # what is new, in French
+  [string]$NotesEn = "",   # the same in English, shown by the app in every other language
   [string]$PiHost = "camra@192.168.8.191",
   [string]$WebRoot = "/var/www/html"
 )
@@ -86,12 +87,18 @@ if ($Notes -eq "" -and (Test-Path version.json)) {
   $prev = Get-Content version.json -Raw | ConvertFrom-Json
   if ($prev.version -eq $Version) { $Notes = $prev.notes }
 }
+if ($NotesEn -eq "" -and (Test-Path version.json)) {
+  $prev = Get-Content version.json -Raw | ConvertFrom-Json
+  if ($prev.version -eq $Version) { $NotesEn = "$($prev.notes_en)" }
+}
+if ($Notes -ne "" -and $NotesEn -eq "") { Write-Warning "Pas de -NotesEn : l'app n'affichera pas les nouveautés aux personnes qui ne l'utilisent pas en français." }
 $manifest = [ordered]@{
   version = "$Version"
   url     = "https://camra.fr/download/CamraClient-$Version.exe"
   mirrors = $mirrors
   sha256  = $sha
   notes   = $Notes
+  notes_en = $NotesEn
   date    = (Get-Date).ToString("yyyy-MM-dd")
 }
 if ($deskFiles.Count -gt 0) { $manifest.platforms = $platforms }
