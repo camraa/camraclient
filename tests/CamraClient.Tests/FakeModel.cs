@@ -79,7 +79,7 @@ static class FakeModel
             Environment.SetEnvironmentVariable("CAMRA_API_KEY", oldKey);
             St.SiteUrl = site;
             St.McpServers = mcp;
-            http.Stop();
+            http.Close(); // not Stop: disposing a stopped listener binds its port again, which another test may have taken
         }
     }
 }
