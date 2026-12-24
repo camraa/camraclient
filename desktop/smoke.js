@@ -8,7 +8,8 @@
   const id = (await rpc("session.create", {})).id;
   await check("rpc", async () => (await rpc("init")).version.length > 2);
   await check("accents", async () => { const r = await rpc("terminal.run", { cwd: S.home, command: "echo 'é → 中文 😀'" }); return r.includes("é → 中文 😀") || r; });
-  await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); await wait(1500); return seen.length === 60 || seen.length; });
+  // up to 10 s: a slow Mac had received 12 of them after 1.5 s
+  await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); for (let i = 0; i < 100 && seen.length < 60; i++) await wait(100); return seen.length === 60 || seen.length; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
   // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
   await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });
