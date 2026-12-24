@@ -893,10 +893,20 @@ public sealed class Bridge : IAgentHost
             // ---------------- malware sheet, YARA and Sigma rules (Malware.cs, Rules.cs) ----------------
             case "malware.open":
             {
-                var picked = await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à étudier"), "", ""));
+                var picked = S(p, "path") is { Length: > 0 } known ? [known] : await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à étudier"), "", ""));
                 if (picked == null) return null;
                 return new JsonObject { ["sheet"] = await Task.Run(() => Malware.Json(Malware.Read(picked[0]))), ["file"] = Rules.Add(picked[..1])[0]!.DeepClone() };
             }
+            case "malware.save": // in the analysis project shared with Reverse mode, IDA and Ghidra
+                await Task.Run(() =>
+                {
+                    var r = Binary.Read(Rules.PathOf(p["id"]!.GetValue<int>()));
+                    if (r.Sha256 != S(p, "sha256")) throw new Exception("Ce fichier a changé depuis l'analyse : rouvre-le.");
+                    Analysis.Open(r);
+                    Analysis.SetSection(r.Sha256, "malware", S(p, "title"), S(p, "markdown"), p["data"], 50);
+                    Reverse.OnSaved?.Invoke(r.Sha256);
+                });
+                return true;
             case "detect.pick":
             {
                 var picked = p["folder"]?.GetValue<bool>() == true

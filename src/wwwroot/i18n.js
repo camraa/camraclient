@@ -278,9 +278,12 @@ const I18N = (() => {
      {X} takes the values in order; {1}, {2}… pick one explicitly. */
   const TPL = [], TK = {};
   const norm = s => s.replace(/\s+/g, " ");
-  function add(dict) {
+  /* studied: these texts speak of the file being studied, not of this PC: "Windows" stays "Windows" on macOS and Linux. */
+  const STUDIED = new Set();
+  function add(dict, studied) {
     for (const [k, v] of Object.entries(dict)) {
       const key = norm(k.trim());
+      if (studied) STUDIED.add(key);
       if (!key.includes("{X}")) { D[key] = v; continue; }
       TK[key] = v;
       const parts = key.split("{X}").map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -328,6 +331,7 @@ const I18N = (() => {
     let out = lookup(t);
     if (sys) {
       const k = norm(t);
+      if (STUDIED.has(k)) return out == null ? s : s.replace(t, out);
       if (out != null || D[k] != null) out = sys(k, out ?? t, lang);
       else if (sysKeys && sysKeys.test(t)) out = sys(k, t, lang);
     }

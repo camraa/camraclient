@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace CamraClient;
 
 /// <summary>
-/// Test bench for YARA and Sigma rules on files the user chose. YARA runs in the page (yara-worker.js, the official YARA-X engine
+/// Test bench for YARA and Sigma rules on files the user chose. YARA runs in the page (yara.js, the official YARA-X engine
 /// compiled to WebAssembly): it only receives bytes. The page can read nothing but the files picked in a dialog, by number.
 /// </summary>
 public static class Rules

@@ -64,6 +64,11 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Mode Travail** (onglet Travail de l'accueil, `/travail`), pour ceux qui ne codent pas : un but, un dossier, et l'agent rend les fichiers finis. Il montre d'abord ses étapes (à valider ou corriger), range sans rien supprimer ni écraser (`organize_files`, annulable) et termine par une carte « Tes fichiers sont prêts » (`deliver_files`). On peut l'autoriser au départ à créer et modifier les fichiers de ce dossier ; une commande demande toujours l'accord.
 - **Utiliser les logiciels du PC** (`pc_apps`, `pc_open`, `pc_read`, `pc_click`, `pc_type`, `pc_key` ; Windows, modes Agent et Travail, désactivé par défaut : Réglages → Préférences) : l'agent lit les fenêtres par l'accessibilité de Windows (du texte, pas de capture d'écran), clique et écrit. Accord par logiciel et par conversation ; envoyer, payer, supprimer ou installer est redemandé à chaque fois. Navigateurs, terminaux et gestionnaires de mots de passe exclus, champs de mot de passe jamais lus ni remplis. Un bandeau reste affiché : **Arrêter** ou `Ctrl+Alt+Échap` stoppe tout. Un logiciel qui n'expose rien à l'accessibilité (jeux, dessin) ne peut pas être piloté.
 
+### Fiche malware et règles de détection (après la 0.19)
+
+- **Fiche malware** (`/malware`, onglet du mode Reverse) : un fichier suspect est lu sur le PC, jamais lancé ni envoyé. La fiche sépare ce qui est constaté (empreintes, adresses, clés de registre, commandes, avec leur position) de ce qui est supposé (comportements et techniques MITRE ATT&CK v20, avec la force de l'indice et ses preuves). Aucun appel de modèle ; « Synthèse par Camra » prépare un seul message, à relire avant l'envoi. La fiche peut rejoindre le projet d'analyse.
+- **Règles YARA et Sigma** (`/regles`, bouton « Tester la règle » sous une règle écrite par Camra) : on choisit des fichiers à détecter et des fichiers sains, l'essai montre ce qui manque et les fausses alertes. YARA : moteur officiel YARA-X en WebAssembly (`yara-x.js`, `yara-x.wasm`, paquet npm `@virustotal/yara-x` 1.25.0, BSD-3), dans un worker arrêté après 30 secondes. Sigma : journaux JSON, JSONL, CSV, XML, texte, et .evtx sur Windows ; les conditions avec `| count()` ne sont pas prises en charge.
+
 ### Nouveautés v0.18
 
 - **Contrôle du navigateur** (`browser_open`, `browser_read`, `browser_click`, `browser_type`, mode Agent, désactivé par défaut : Réglages → Préférences) : l'agent ouvre des sites, clique et remplit des champs dans une fenêtre à part, avec son propre profil. Il n'a pas accès à ton navigateur ni à tes comptes ; pour un site avec connexion, connecte-toi toi-même dans cette fenêtre.
@@ -278,6 +283,8 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Import.cs`, `src/wwwroot/import.js`, `import-ui.js` | Import des conversations de ChatGPT et de Claude (`import.js` est le même fichier que dans camra-web : modifier les deux) |
 | `src/Mcp.cs` | Client MCP (stdio JSON-RPC) |
 | `src/Hooks.cs`, `src/Plugins.cs` | Hooks et plugins ; ceux de Camra sont dans `plugins/` |
+| `src/Malware.cs` | Fiche malware : textes, indicateurs, comportements MITRE, brouillon YARA (interface : `wwwroot/malware.js`) |
+| `src/Sigma.cs`, `src/Logs.cs`, `src/Rules.cs` | Moteur Sigma, lecture des journaux, essai des règles sur les fichiers choisis (interface : `wwwroot/rules.js`, `yara.js`) |
 | `src/Rea.cs` | Analyse REA : installation (Node privé + npm), modes, entrée mcp.json |
 | `src/McpConfig.cs` | Fichier mcp.json (lecture, écriture, surveillance) et prérequis (Bun, Chrome) |
 | `src/Integrations.cs` | Configuration de Claude Code, Codex et des variables OpenAI |

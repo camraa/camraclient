@@ -14,7 +14,7 @@ async function testRules(kind, text, files, step) {
     const r = await rpc("detect.sigma", { text, ids: files.map(f => f.id) });
     if (r.error) return { error: I18N.t(r.error) };
     for (const f of r.files) {
-      const detail = f.matches ? [I18N.f("{X} événements sur {X}", f.matches, f.events), ...f.shown.slice(0, 3).map(x => `${x.line} : ${x.text}`)] : [I18N.f("{X} événements lus", f.events)];
+      const detail = f.matches ? [I18N.f("Événements trouvés : {X} sur {X}", f.matches, f.events), ...f.shown.slice(0, 3).map(x => `${x.line} : ${x.text}`)] : [I18N.f("Événements lus : {X}", f.events)];
       if (f.events && !f.concerned) detail.push(I18N.f("Ce journal ne correspond pas à la source de la règle ({X}).", r.rules.map(x => x.source).join(", ")));
       else if (f.events && f.unknown === f.events) detail.push(I18N.t("Source du journal inconnue : la règle a été essayée quand même."));
       if (f.cut) detail.push(I18N.t("Journal très long : seul le début a été lu."));
@@ -101,7 +101,7 @@ function openRules(kind, with_) {
       const right = !last.error && !errors && n("bad") === bad && n("good") === 0;
       state.className = "rl-state " + (right ? "ok" : "ko");
       state.replaceChildren(last.error ? h("b", {}, "La règle contient une erreur.") : !bad && !good ? h("b", {}, "✓ La règle est correcte. Ajoute des fichiers pour l'essayer.") :
-        h("b", {}, I18N.f("{X} détectés sur {X} · {X} fausses alertes sur {X} fichiers sains", n("bad"), bad, n("good"), good)),
+        h("b", {}, I18N.f("Détectés : {X} sur {X} · Fausses alertes : {X} sur {X}", n("bad"), bad, n("good"), good)),
         last.error ? h("pre", { class: "raw" }, last.error) : "",
         last.warnings?.length ? h("details", {}, h("summary", {}, "Conseils du moteur YARA"), h("pre", { class: "raw" }, last.warnings.slice(0, 10).join("\n\n"))) : "",
         right && bad && !good ? h("p", { class: "muted", style: "margin:4px 0 0" }, "Ajoute des fichiers sains pour vérifier qu'elle ne réagit pas partout.") : "");
