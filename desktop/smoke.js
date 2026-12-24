@@ -8,7 +8,8 @@
   const id = (await rpc("session.create", {})).id;
   await check("rpc", async () => (await rpc("init")).version.length > 2);
   await check("accents", async () => { const r = await rpc("terminal.run", { cwd: S.home, command: "echo 'é → 中文 😀'" }); return r.includes("é → 中文 😀") || r; });
-  await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); await wait(1500); return seen.length === 60 || seen.length; });
+  // up to 10 s: a slow Mac had received 12 of them after 1.5 s
+  await check("order", async () => { const seen = []; on("session.updated", s => seen.push(s.title)); for (let i = 0; i < 60; i++) rpc("session.update", { id, title: "" + i }); for (let i = 0; i < 100 && seen.length < 60; i++) await wait(100); return seen.length === 60 || seen.length; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
   // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
   await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });
@@ -42,6 +43,9 @@
     for (const type of ["docx", "pdf", "pptx", "xlsx"]) { const r = await CAMRA_DOCS.make(type, "Test", type === "xlsx" ? "## A\na,b\n1,=A2*2" : "# Été\n\nTexte\n\n```chart\n{\"labels\":[\"a\"],\"series\":[{\"values\":[1]}]}\n```"); if (r.errors.length || r.bytes.length < 1000) bad.push(type); }
     return !bad.length || bad; });
   await check("spreadsheet", async () => { const r = await CAMRA_DOCS.make("xlsx", "T", "## A\nx,y\n1,2\n3,4"); const text = await CAMRA_DOCS.analyze("t.xlsx", r.bytes.buffer, [{ y: "sum(y)" }]); return /6/.test(text) || text; });
+  // YARA (yara.js): WebAssembly in a worker of the real window; a rule that never ends must not freeze the app
+  await check("yara", async () => { const c = await YARA.compile('rule t { strings: $a = "camra" condition: $a }'); if (c.rule) return c.rule; const m = await YARA.scan(new TextEncoder().encode("xx camra")); return m[0]?.patterns[0].matches[0].offset === 3 || m; });
+  await check("yara error", async () => (await YARA.compile("rule t {")).rule?.length > 0);
   await rpc("session.delete", { id });
   testLog("done");
 })();

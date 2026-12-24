@@ -890,6 +890,41 @@ public sealed class Bridge : IAgentHost
                 return arr;
             }
 
+            // ---------------- malware sheet, YARA and Sigma rules (Malware.cs, Rules.cs) ----------------
+            case "malware.open":
+            {
+                var picked = S(p, "path") is { Length: > 0 } known ? [known] : await OnUi(() => _form.AskFiles(L.T("Choisir le fichier à étudier"), "", ""));
+                if (picked == null) return null;
+                return new JsonObject { ["sheet"] = await Task.Run(() => Malware.Json(Malware.Read(picked[0]))), ["file"] = Rules.Add(picked[..1])[0]!.DeepClone() };
+            }
+            case "malware.save": // in the analysis project shared with Reverse mode, IDA and Ghidra
+                await Task.Run(() =>
+                {
+                    var r = Binary.Read(Rules.PathOf(p["id"]!.GetValue<int>()));
+                    if (r.Sha256 != S(p, "sha256")) throw new Exception("Ce fichier a changé depuis l'analyse : rouvre-le.");
+                    Analysis.Open(r);
+                    Analysis.SetSection(r.Sha256, "malware", S(p, "title"), S(p, "markdown"), p["data"], 50);
+                    Reverse.OnSaved?.Invoke(r.Sha256);
+                });
+                return true;
+            case "detect.pick":
+            {
+                var picked = p["folder"]?.GetValue<bool>() == true
+                    ? await OnUi(() => _form.AskFolder(L.T("Choisir un dossier de fichiers"), "")) is { Length: > 0 } dir ? [dir] : null
+                    : await OnUi(() => _form.AskFiles(L.T("Ajouter des fichiers"), "", ""));
+                return picked == null ? null : await Task.Run(() => Rules.Add(picked));
+            }
+            case "detect.bytes": return await Task.Run(() => Rules.Bytes(p["id"]!.GetValue<int>()));
+            case "detect.sigma": return await Task.Run(() => Rules.TestSigma(S(p, "text"), (p["ids"] as JsonArray ?? []).Select(x => x!.GetValue<int>())));
+            case "detect.save":
+            {
+                var sigma = S(p, "kind") == "sigma";
+                var path = await OnUi(() => _form.AskSave(sigma ? "regle.yml" : "regle.yar", sigma ? ".yml" : ".yar", sigma ? "Sigma|*.yml" : "YARA|*.yar", ""));
+                if (path == null) return false;
+                await File.WriteAllTextAsync(path, S(p, "text"), new System.Text.UTF8Encoding(false));
+                return path;
+            }
+
             case "open.external":
             {
                 var url = S(p, "url");
