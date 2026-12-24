@@ -1,0 +1,30 @@
+/* CAMRA Client — outils de reverse et observation Frida (reverse-tools.js) */
+.rev-row{align-items:flex-start}
+.rev-row>div:first-child{min-width:0}
+.rev-row b span{display:inline;color:inherit;font-size:inherit;margin:0}
+.rev-row b small{margin-left:8px;color:var(--dim);font-weight:400;font-size:11px}
+.rev-row .rev-ok{color:var(--ok)}
+.rev-row code{display:block;margin-top:2px;font:11px var(--mono);color:var(--dim);overflow-wrap:anywhere}
+.rev-row .rea-btns{align-items:center;justify-content:flex-end}
+.frida-ask pre{max-height:320px;overflow:auto}
+.frida-path{display:block;font:12px var(--mono);color:var(--muted);overflow-wrap:anywhere;margin:4px 0}
+.frida-dialog{width:min(860px,94vw)!important;max-height:92vh;overflow:auto}
+.frida-dialog h4{margin:0 0 8px;font-size:13px}
+.frida-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.frida-grid>div{min-width:0;display:flex;flex-direction:column;gap:8px}
+.frida-list{height:190px;overflow:auto;border:1px solid var(--line2);border-radius:10px;padding:4px}
+.frida-list button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:none;color:var(--text);font:inherit;font-size:13px;text-align:left;padding:6px 8px;border-radius:7px;cursor:pointer}
+.frida-list button b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frida-list button small{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frida-list button:hover{background:var(--surface3)}
+.frida-list button.on{background:var(--surface3);box-shadow:inset 0 0 0 1px var(--accent)}
+.frida-list button:disabled{opacity:.4;cursor:not-allowed}
+.frida-fn{display:flex;gap:8px}.frida-fn[hidden]{display:none}.frida-fn>*{flex:1;min-width:0}
+.frida-dialog select{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:9px 10px;font:inherit;font-size:13px}
+.frida-dialog textarea{flex:1;min-height:170px;font:11.5px/1.5 var(--mono);white-space:pre;overflow:auto}
+.frida-out{margin-top:12px;font-size:12.5px}
+.frida-out table{width:100%;border-collapse:collapse;margin:6px 0 10px;display:block;max-height:220px;overflow:auto}
+.frida-out td{padding:4px 10px 4px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.frida-out td:first-child{color:var(--muted);white-space:nowrap}
+.frida-out td:last-child{color:var(--dim);white-space:nowrap}
+@media(max-width:720px){.frida-grid{grid-template-columns:1fr}.rev-row{flex-wrap:wrap}}

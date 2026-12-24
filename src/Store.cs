@@ -98,6 +98,7 @@ public sealed class Settings
     // ---- v0.19 ----
     public List<Hook> Hooks { get; set; } = new();       // written by the user (Hooks.cs)
     public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
+    public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
 }
 
 public sealed class ScheduledTask

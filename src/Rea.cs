@@ -29,12 +29,16 @@ public static class Rea
     };
     public static readonly string[] DefaultFamilies = { "session", "electron", "javascript-runtime", "managed", "application" };
 
-    static string Root => Environment.GetEnvironmentVariable("CAMRA_REA_HOME") is { Length: > 0 } h ? h
+    internal static string Root => Environment.GetEnvironmentVariable("CAMRA_REA_HOME") is { Length: > 0 } h ? h
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient", "rea");
     static string PkgDir => Path.Combine(Root, "pkg");
     static string NodeDir => Path.Combine(Root, "node");
     static string PrivateNode => OperatingSystem.IsWindows() ? Path.Combine(NodeDir, "node.exe") : Path.Combine(NodeDir, "bin", "node");
     public static string Script => Path.Combine(PkgDir, "node_modules", "rea-agents", "scripts", "rea.mjs");
+
+    /// <summary>Frida comes with REA, as an optional npm package: its engine is a separate download that can fail on its own.</summary>
+    public static bool HasFrida => new[] { Path.Combine("rea-agents", "node_modules", "frida"), "frida" }
+        .Any(d => File.Exists(Path.Combine(PkgDir, "node_modules", d, "build", "frida_binding.node")));
 
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     static readonly SemaphoreSlim InstallLock = new(1, 1);
@@ -144,6 +148,7 @@ public static class Rea
         if (e == null) { e = new McpServerConfig { Name = Name }; s.McpServers.Add(e); }
         if (node != null) { e.Command = node; e.Args = new() { Script, "mcp" }; }
         e.Env = EnvFor(s.ReaMode, s.ReaFamilies, e.Env);
+        ReverseTools.Wire(e.Env);
         e.Enabled = s.ReaMode != "off";
         Store.Instance.SaveSettings();
         McpConfig.Save();
@@ -267,6 +272,15 @@ public static class Rea
         return res;
     }
 
+    /// <summary>One command of REA's own command line, outside the MCP server: nothing goes through the model.</summary>
+    internal static async Task<(int Code, string Out, string Err)> Cli(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
+    {
+        if (!File.Exists(Script)) throw new Exception("Installe REA d'abord.");
+        var node = Entry() is { } e && File.Exists(e.Command) ? e.Command : File.Exists(PrivateNode) ? PrivateNode : await SystemNode() ?? throw new Exception("Node introuvable : réinstalle REA.");
+        var r = await Exec(node, args.Prepend(Script), timeout, PkgDir, ct);
+        return (r.Code, r.Out, r.Err);
+    }
+
     static string Last(string s, int n) { s = s.Trim(); return s.Length <= n ? s : "…" + s[^n..]; }
 
     record ExecResult(int Code, string Out, string Err);
@@ -279,6 +293,8 @@ public static class Rea
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             WorkingDirectory = cwd ?? Root,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);

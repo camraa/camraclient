@@ -123,7 +123,7 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
-    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false)
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false, JsonObject? frida = null)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _approvals[s.Id + ":" + callId] = tcs;
@@ -139,6 +139,7 @@ public sealed class Agent(IAgentHost bridge)
             ["site"] = site,
             ["rules"] = rules,
             ["browser"] = browser,
+            ["frida"] = frida,
             // tells why it is asked although "accept automatically" is on
             ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
             ["online"] = online && Store.Instance.Settings.AutoAccept,
@@ -261,6 +262,7 @@ public sealed class Agent(IAgentHost bridge)
         sb.Append(Browser.Prompt(s));
         sb.Append(Reverse.Prompt(s));
         sb.Append(Pc.Prompt(s, IsRemote(s.Id)));
+        sb.Append(ReverseTools.Prompt(s));
         if (s.Mode is "agent" or "plan") sb.Append(Changes.Prompt(s.Id));
         if (s.Mode == "agent" && Background.List(s.Id) is { Length: > 0 } jobs)
             sb.Append("Commandes que tu as laissées en arrière-plan :\n").Append(jobs).Append('\n');
@@ -332,7 +334,7 @@ public sealed class Agent(IAgentHost bridge)
             Pc.AddTools(defs, s, IsRemote(s.Id));
             Work.AddTools(defs, s);
             Guided.AddTools(defs, s);
-            if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) defs.Add(d?.DeepClone());
+            if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) if (ReverseTools.OffFor(d!["function"]!["name"]!.ToString()) == null) defs.Add(d?.DeepClone());
             if (defs.Count > 0) p["tools"] = defs;
         }
         if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
@@ -489,9 +491,20 @@ public sealed class Agent(IAgentHost bridge)
                             : await Web.Run(s, tc.Name, args, May, remoteTurn || Spaces.Foreign(s), cts.Token);
                         done = !Failed(result) && !result.StartsWith("L'utilisateur a refusé");
                     }
+                    else if (Frida.Acts(tc.Name))
+                        result = await Frida.Run(s, tc.Name, args, remoteTurn || Spaces.Foreign(s), async card =>
+                        {
+                            var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, null, null, null, cts.Token, frida: card);
+                            cts.Token.ThrowIfCancellationRequested();
+                            bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
+                            return d == "allow"; // each injection on its own: "always" does not exist here
+                        }, (n, a) => Tools.Execute(n, a, s, cts.Token));
+                    else if (tc.Name == "run_command" && s.AutoApprove && Frida.InCommand(args["command"]?.ToString() ?? ""))
+                        result = Frida.NoOneToAsk;
                     else
                     {
                         var allowed = true;
+                        var injects = tc.Name == "run_command" && Frida.InCommand(args["command"]?.ToString() ?? ""); // asked every time
                         var isTest = tc.Name == "run_command" && s.Mode == "agent" && !(args["background"]?.ToString() ?? "").Equals("true", StringComparison.OrdinalIgnoreCase)
                             && AutoTest.Same(args["command"]?.ToString() ?? "", AutoTest.Command(s));
                         var remote = _remote.ContainsKey(s.Id);
@@ -502,12 +515,12 @@ public sealed class Agent(IAgentHost bridge)
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
-                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool)
+                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool || injects)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
-                                remote || foreign || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign);
+                                remote || foreign || injects || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign);
                             _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
-                            var keep = d == "always" && !foreign;   // an answer given to somebody else's assistant only counts once
+                            var keep = d == "always" && !foreign && !injects;   // an answer given to somebody else's assistant only counts once
                             if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
                             else if (keep) _alwaysAllow[alwaysKey] = true;
                             allowed = d is "allow" or "always";
