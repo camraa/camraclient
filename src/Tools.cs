@@ -165,6 +165,7 @@ public static class Tools
             if (s.Mode == "plan" && !ReadOnly.Contains(name))
                 return "Refusé : en mode Plan, seuls la lecture et la recherche sont autorisées. Propose le plan ; l'utilisateur le fera exécuter ensuite.";
             if (s.Mode == "chat" && !AccountAi.Handles(name) && !Spaces.Handles(name)) return "Refusé : le mode Chat n'a pas accès aux fichiers ni aux commandes.";
+            if (ReverseTools.OffFor(name) is { } off) return Frida.Disabled(off.Name);
             if (name.StartsWith("mcp__")) return await Mcp.Instance.Call(name, args, ct);
             if (Spaces.Handles(name)) return await Spaces.Execute(name, args, s, ct);
             if (name is "remember" or "forget" && Spaces.Foreign(s)) return "Refusé : un assistant ou un skill créé par une autre personne n'a pas accès à la mémoire.";

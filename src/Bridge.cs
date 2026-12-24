@@ -246,6 +246,14 @@ public sealed class Bridge : IAgentHost
                 return new JsonObject { ["rea"] = Rea.Status(), ["settings"] = SettingsJson(), ["mcp"] = Mcp.Instance.Status() };
             }
 
+            case "reverse.status": return ReverseTools.Status();
+            case "reverse.set": await ReverseTools.Set(S(p, "id"), p["on"]?.GetValue<bool>() == true); return ReverseTools.Status();
+            case "reverse.refresh": await ReverseTools.Refresh(); return ReverseTools.Status();
+            case "reverse.install": await ReverseTools.Install(S(p, "id"), CancellationToken.None); return ReverseTools.Status();
+            case "frida.processes": return Frida.Processes();
+            case "frida.recipe": return Frida.Recipe(S(p, "recipe"), S(p, "module"), S(p, "function"), p["arguments"]?.GetValue<int>() ?? 4);
+            case "frida.observe": return await Frida.Observe(p, CancellationToken.None);
+
             case "mcp.status": return Mcp.Instance.Status();
             case "mcp.restart": await Mcp.Instance.Restart(p["name"]?.ToString()); return Mcp.Instance.Status();
             case "mcp.login":

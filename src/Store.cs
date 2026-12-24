@@ -90,6 +90,7 @@ public sealed class Settings
     public List<CommandRule> CommandRules { get; set; } = new();
     public bool AutoTest { get; set; } = true;           // run the project's tests after the agent changed code (AutoTest.cs)
     public List<ProjectTests> ProjectTests { get; set; } = new();
+    public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
 }
 
 public sealed class ScheduledTask
