@@ -112,7 +112,7 @@ public class BubbleTests
         try
         {
             var done = new TaskCompletionSource();
-            form.BeginInvoke(async () => { try { await Steps(form); done.SetResult(); } catch (Exception ex) { done.SetException(ex); } });
+            form.BeginInvoke(async () => { try { await Steps(form); done.SetResult(); } catch (Exception ex) { Shot("failed"); done.SetException(ex); } });
             await done.Task.WaitAsync(TimeSpan.FromMinutes(3));
         }
         finally
@@ -141,7 +141,7 @@ public class BubbleTests
         await Mouse(Centre(bubble.Bounds), new(screen.WorkingArea.X + 200, screen.WorkingArea.Y + 450));
         await Until("not against the left side", () => bubble.Left == screen.WorkingArea.Left + 6 * bubble.DeviceDpi / 96);
         Assert.Equal((bubble.Left, bubble.Top), (Store.Instance.Settings.BubbleX, Store.Instance.Settings.BubbleY));
-        Assert.Equal(other.Handle, DictateWindow.GetForegroundWindow());
+        Assert.Equal((other.Handle, false), (DictateWindow.GetForegroundWindow(), Form.ActiveForm == bubble));
         Assert.Null(form.Quick);
 
         // a click opens the question beside it, another one closes it

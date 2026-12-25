@@ -34,6 +34,7 @@ public sealed class BubbleWindow : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Cursor = Cursors.Hand;
+        SetStyle(ControlStyles.Selectable, false); // or a press would give it the keyboard, NOACTIVATE or not
         using (var s = Resources.Open("icon.png")) if (s != null) { using var i = Image.FromStream(s); _icon = new Bitmap(i); }
         _menu.Items.Add(L.T("Question rapide"), null, (_, _) => _ = _app.ShowQuick(Bounds));
         _menu.Items.Add(L.T("Capturer l'écran"), null, (_, _) => _ = _app.CaptureAndAsk(Bounds, _before));
@@ -158,6 +159,7 @@ public sealed class BubbleWindow : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0021) { m.Result = 3; return; } // WM_MOUSEACTIVATE: MA_NOACTIVATE, the press still counts
         base.WndProc(ref m);
         if (m.Msg == 0x02E0) { if (_pressed) Paint_(); else Settle(); } // WM_DPICHANGED
     }
