@@ -146,6 +146,8 @@ public sealed class Bridge : IAgentHost
                     ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 };
 
+            case "app.started": return UpdateGuard.Started(); // the page is ready
+
             case "settings.get": return SettingsJson();
 
             case "settings.save":

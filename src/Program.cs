@@ -17,8 +17,10 @@ internal static class Program
             Installer.Uninstall(args.Contains("--quiet"));
             return;
         }
+        if (UpdateGuard.Watch(args)) return; // this process only watched the first start of a new version
         // after an update from Settings the previous version is still closing: wait for it instead of quitting
         if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(60) : TimeSpan.Zero)) return; // the running window was brought to the front
+        if (UpdateGuard.HandOver(args)) return; // new version not accepted yet: the previous one starts it again and watches it
         // unexpected errors are kept on this PC (Crash.cs); they are only sent with the user's consent
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>
@@ -34,6 +36,7 @@ internal static class Program
         var form = new MainForm(args.Contains("--hidden"));
         SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));
         Application.Run(form);
+        UpdateGuard.Closed();
     }
 }
 

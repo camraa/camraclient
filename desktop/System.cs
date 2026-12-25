@@ -79,7 +79,7 @@ public static class AppFolder
     static string Exe => Environment.ProcessPath!;
     public static string Root { get; } = Find(Environment.ProcessPath!);
 
-    static string Find(string exe)
+    internal static string Find(string exe)
     {
         var dir = Path.GetDirectoryName(exe)!;
         var app = Path.GetFullPath(Path.Combine(dir, "..", ".."));
@@ -90,13 +90,14 @@ public static class AppFolder
 
     public static void CleanupOld()
     {
+        if (UpdateGuard.Pending) return; // the previous version may have to come back
         foreach (var d in new[] { Root + ".old", Root + ".new" })
             try { if (File.Exists(Path.Combine(d, ".camra-update"))) Directory.Delete(d, true); } catch { }
     }
 
     /// <summary>
     /// Replaces the folder of the app by the one of the archive described by <paramref name="info"/> (.tar.gz with one folder in
-    /// it, SHA-256 checked). The previous one stays aside, as *.old, until the next start: this program still runs from it.
+    /// it, SHA-256 checked). The previous one stays aside, as *.old, until the new one has opened (UpdateGuard.cs): this program still runs from it.
     /// </summary>
     public static async Task Update(JsonObject info, Action<double>? progress, CancellationToken ct, string? root = null)
     {
@@ -131,12 +132,21 @@ public static class AppFolder
         finally { try { Directory.Delete(next, true); } catch { } }
     }
 
-    public static void Restart()
+    /// <summary>The same program in the folder put aside by Update.</summary>
+    public static string Kept(string exe) => Find(exe) + ".old" + exe[Find(exe).Length..];
+
+    /// <summary>The folder put aside by Update takes its place again. Called by the program that runs from it.</summary>
+    public static void PutBack(string root)
     {
-        var psi = OperatingSystem.IsMacOS()
-            ? new ProcessStartInfo("open") { ArgumentList = { "-n", Root, "--args", SingleInstance.AfterUpdate } }
-            : new ProcessStartInfo(Exe) { ArgumentList = { SingleInstance.AfterUpdate }, WorkingDirectory = Root };
-        Process.Start(psi);
+        string bad = root + ".new", old = root + ".old";
+        Updater.LoadAll(typeof(AppFolder).Assembly, []); // its own files change place
+        if (!Directory.Exists(old)) throw new DirectoryNotFoundException(old);
+        if (Directory.Exists(bad)) Directory.Delete(bad, true);
+        Directory.Move(root, bad);
+        try { Directory.Move(old, root); }
+        catch { Directory.Move(bad, root); throw; }
+        File.Delete(Path.Combine(root, ".camra-update"));
+        File.WriteAllText(Path.Combine(bad, ".camra-update"), ""); // removed at the next start (CleanupOld)
     }
 }
 

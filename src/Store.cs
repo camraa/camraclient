@@ -101,6 +101,10 @@ public sealed class Settings
     public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
     public List<McpRule> McpRules { get; set; } = new(); // MCP tools that do not ask any more in a project, only changed by McpRules.cs
     public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
+
+    // ---- v0.22 ----
+    public bool EarlyUpdates { get; set; }               // new versions as soon as the first customers get them (Updater.Offer)
+    public string UpdateGroupId { get; set; } = "";      // random, never sent: which part of the customers this computer is in
 }
 
 public sealed class ScheduledTask

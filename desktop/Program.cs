@@ -13,11 +13,13 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (UpdateGuard.Watch(args)) return; // this process only watched the first start of a new version
         // conversations and keys: closed to the other users of the computer
 #pragma warning disable CA1416 // never built for Windows
         File.SetUnixFileMode(Store.Instance.DataDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 #pragma warning restore CA1416
         if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(15) : TimeSpan.Zero)) return;
+        if (UpdateGuard.HandOver(args)) return; // new version not accepted yet: the previous one starts it again and watches it
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Crash.Capture(ex, "fatal"); };
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
         AppFolder.CleanupOld();
@@ -81,6 +83,7 @@ public sealed class MainForm
         _closed = true;
         try { Mcp.Instance.StopAll(); } catch { }
         try { Background.StopAll(); } catch { }
+        UpdateGuard.Closed();
         Environment.Exit(0); // threads of the interface may still be waiting
     }
 

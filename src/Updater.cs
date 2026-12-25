@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
@@ -6,7 +5,7 @@ namespace CamraClient;
 
 /// <summary>
 /// Self-update. The manifest (version.json) and the exe are hosted on camra.fr/download (tools/publish-update.ps1);
-/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, notes_en, date, mirrors[].
+/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, notes_en, date, mirrors[], next (Offer).
 /// At every start, Launcher.cs uses this to install a newer version before the window opens.
 /// </summary>
 public static class Updater
@@ -18,6 +17,7 @@ public static class Updater
 
     public static void CleanupOld()
     {
+        if (UpdateGuard.Pending) return; // the previous version may have to come back
         try
         {
             var dir = Path.GetDirectoryName(Environment.ProcessPath)!;
@@ -39,7 +39,41 @@ public static class Updater
         o["notes"] = m["notes"]?.DeepClone();
         o["notes_en"] = m["notes_en"]?.DeepClone();
         o["source"] = m["source"]?.DeepClone();
+        o["staged"] = m["staged"]?.DeepClone();
         return o;
+    }
+
+    /// <summary>
+    /// A new version goes to a part of the customers first: manifest["next"], same fields as the manifest itself plus percent (0 = on
+    /// hold). It is offered to that part, and to those who asked to be first; everybody else, and the versions that do not know
+    /// "next" (up to 0.21), keep the top of the manifest until the new version moves there. camra.fr changes the percentage (rollout.js of camra-api).
+    /// </summary>
+    internal static JsonObject Offer(JsonObject m, string? rid, bool early, string id, string failed)
+    {
+        try
+        {
+            if (m["next"] is not JsonObject next || next["version"]?.ToString() is not { } v || v == failed || !IsNewer(v, m["version"]?.ToString())) return m;
+            var percent = next["percent"]!.GetValue<int>();
+            if (percent <= 0 || !(early || Group(id, v) < percent)) return m;
+            if ((rid == null ? next["url"] : next["platforms"]?[rid]?["url"]) == null) return m; // not published for this system
+            var o = next.DeepClone().AsObject();
+            o["source"] = m["source"]?.DeepClone();
+            o["staged"] = true;
+            return o;
+        }
+        catch { return m; } // a mistake in "next" must not block the normal updates
+    }
+
+    /// <summary>0 to 99, stable for one computer and one version, and different at each version: not always the same people first.</summary>
+    internal static int Group(string id, string version) =>
+        (int)(BitConverter.ToUInt32(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id + "/" + version))) % 100);
+
+    /// <summary>Random, drawn on this computer and never sent.</summary>
+    static string GroupId()
+    {
+        var st = Store.Instance.Settings;
+        if (st.UpdateGroupId == "") Store.Instance.ChangeSettings(s => s.UpdateGroupId = Guid.NewGuid().ToString("N"));
+        return st.UpdateGroupId;
     }
 
     static string? Rid => OperatingSystem.IsWindows() ? null
@@ -77,13 +111,16 @@ public static class Updater
 
     public static async Task<JsonObject> Check(TimeSpan timeout, CancellationToken ct)
     {
-        var m = ForSystem(await Manifest(timeout, ct), Rid);
+        var failed = UpdateGuard.FailedVersion;
+        var m = ForSystem(Offer(await Manifest(timeout, ct), Rid, Store.Instance.Settings.EarlyUpdates, GroupId(), failed), Rid);
         var latest = m["version"]?.ToString() ?? "0.0.0";
         return new JsonObject
         {
             ["current"] = Bridge.Version,
             ["latest"] = latest,
             ["available"] = IsNewer(latest, Bridge.Version),
+            ["failed"] = latest == failed, // did not open on this computer: only installed again if the user asks
+            ["staged"] = m["staged"]?.DeepClone(),
             ["notes"] = m["notes"]?.DeepClone(),
             ["notes_en"] = m["notes_en"]?.DeepClone(),
             ["url"] = m["url"]?.DeepClone(),
@@ -111,14 +148,12 @@ public static class Updater
         if (info["available"]?.GetValue<bool>() != true) return false;
 #if !WINDOWS
         await AppFolder.Update(info, progress, CancellationToken.None); // desktop/System.cs
-        AppFolder.Restart();
+        UpdateGuard.Restart(info, Environment.ProcessPath!, AppFolder.Kept(Environment.ProcessPath!), []);
         return true;
 #else
         await Apply(info, progress, CancellationToken.None);
         // this process still holds the single-instance lock: the new one waits for it to quit (Program.Main)
-        var psi = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath)! };
-        psi.ArgumentList.Add(SingleInstance.AfterUpdate);
-        Process.Start(psi);
+        UpdateGuard.Restart(info, Environment.ProcessPath!, Kept(Environment.ProcessPath!), []);
         return true;
 #endif
     }
@@ -126,7 +161,7 @@ public static class Updater
     /// <summary>
     /// Downloads the exe described by <paramref name="info"/> (url, then mirrors), checks its SHA-256 and puts it in place of
     /// <paramref name="exe"/> (the running exe by default: Windows lets a running exe be renamed). The previous exe stays as
-    /// *.old.exe until the next start (CleanupOld). Restarts nothing. On any failure the current exe is left as it was.
+    /// *.old.exe until the new one has opened (UpdateGuard.cs, CleanupOld). Restarts nothing. On any failure the current exe is left as it was.
     /// </summary>
     public static async Task Apply(JsonObject info, Action<double>? progress, CancellationToken ct, string? exe = null)
     {
@@ -134,7 +169,7 @@ public static class Updater
         var dir = Path.GetDirectoryName(exe)!;
         var tmp = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".new.exe");
         await Fetch(info, tmp, progress, ct);
-        var old = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + ".old.exe");
+        var old = Kept(exe);
         if (File.Exists(old)) File.Delete(old);
         File.Move(exe, old);
         try { File.Move(tmp, exe); }
@@ -145,6 +180,8 @@ public static class Updater
             throw;
         }
     }
+
+    internal static string Kept(string exe) => Path.Combine(Path.GetDirectoryName(exe)!, Path.GetFileNameWithoutExtension(exe) + ".old.exe");
 
     /// <summary>Downloads the file described by <paramref name="info"/> to <paramref name="tmp"/> and checks its SHA-256.</summary>
     internal static async Task Fetch(JsonObject info, string tmp, Action<double>? progress, CancellationToken ct)
