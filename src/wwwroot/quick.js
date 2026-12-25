@@ -51,12 +51,12 @@
   function paintShots() {
     $("#q-shots").hidden = !shots.length;
     $("#q-shot").disabled = shots.length >= MAX_SHOTS;
-    $("#q-shots").replaceChildren(...shots.map(s => {
+    $("#q-shots").replaceChildren(...shots.map((s, i) => {
       const b = el("button", "q-pic"), img = el("img");
       b.title = I18N.t("Retirer la capture"); img.src = s; img.alt = I18N.t("Capture d'écran");
       img.onload = fit;
       b.append(img, el("i", "", "✕"));
-      b.onclick = () => { shots = shots.filter(x => x !== s); paintShots(); fit(); input.focus(); };
+      b.onclick = () => { shots.splice(i, 1); paintShots(); fit(); input.focus(); };
       return b;
     }));
   }
