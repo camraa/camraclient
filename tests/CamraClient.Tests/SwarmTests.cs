@@ -90,7 +90,7 @@ public sealed class SwarmTests : IDisposable
     {
         var (s, _, _) = await Play([[Split], []], [Write("base.txt", "un\n")], [Write("base.txt", "deux\n")], ["VERDICT : OK", "VERDICT : OK"]);
         Assert.Equal(["merged", "conflict"], s.Swarm!.Workers.Select(w => w.State));
-        Assert.Equal("un\n", File.ReadAllText(Path.Combine(s.Worktree, "base.txt")));
+        Assert.Equal("un", File.ReadAllText(Path.Combine(s.Worktree, "base.txt")).Trim());   // git on Windows writes CRLF
         Assert.False((bool)s.Messages.OfType<JsonObject>().First(m => m["audit"] != null)["audit"]!["ok"]!);   // a part is missing: not OK whatever it says
         var kept = Store.Instance.GetSession(s.Swarm.Workers[1].Id)!;
         Assert.True(Directory.Exists(kept.Worktree));
