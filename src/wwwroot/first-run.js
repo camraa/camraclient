@@ -138,7 +138,7 @@ function guideFolder() {
       last ? guideCard("↩", baseName(last), last, () => guideUse(Guide.folder || { path: last, empty: false })) : null,
       guideCard("📁", "Choisir un dossier", "Un projet, des documents, du code…", () => guidePick("dialog")),
       guideCard("✨", "Créer un dossier d'essai", "Un dossier vide dans tes documents, pour découvrir sans risque", () => guidePick("trial"))),
-    h("div", { class: "btns" }, h("button", { class: "btn ghost", onclick: () => { Guide.folder = null; guideTo("try"); } }, "Continuer sans dossier"))];
+    h("div", { class: "btns" }, h("button", { class: "btn ghost", onclick: () => { guideUse({ path: "" }); Guide.folder = null; } }, "Continuer sans dossier"))];
 }
 
 /* ------------------------------------------------------------------ 3. the first try */
