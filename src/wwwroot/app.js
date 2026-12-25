@@ -58,7 +58,9 @@ function toast(text, kind = "") {
   $("#toasts").append(t);
   setTimeout(() => t.remove(), kind === "err" ? 7000 : 3500);
 }
-const fmtNum = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " " + ({ fr: "Md", de: "Mrd", it: "Mld", ru: "млрд" }[I18N.lang] || "B") : n >= 1e6 ? (n / 1e6).toFixed(2) + " M" : n >= 1e4 ? (n / 1e3).toFixed(1) + " k" : String(Math.round(n));
+// "6,80" everywhere but in English and Chinese
+const fixed = (n, d) => ["en", "zh"].includes(I18N.lang) ? n.toFixed(d) : n.toFixed(d).replace(".", ",");
+const fmtNum = n => n >= 1e9 ? fixed(n / 1e9, 2) + " " + ({ fr: "Md", de: "Mrd", it: "Mld", ru: "млрд" }[I18N.lang] || "B") : n >= 1e6 ? fixed(n / 1e6, 2) + " M" : n >= 1e4 ? fixed(n / 1e3, 1) + " k" : String(Math.round(n));
 const timeAgo = ts => {
   const d = (Date.now() - ts) / 1000;
   if (d < 60) return I18N.t("à l'instant");

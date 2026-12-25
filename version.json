@@ -1,33 +1,34 @@
 {
-  "version": "0.20.2",
-  "url": "https://camra.fr/download/CamraClient-0.20.2.exe",
+  "version": "0.21.0",
+  "url": "https://camra.fr/download/CamraClient-0.21.0.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.20.2/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.21.0/CamraClient.exe"
   ],
-  "sha256": "59663c496538c5ffe59512693b5f21061486e890824091279887f7e8b4f83d05",
-  "notes": "v0.20.2 : l'app ne reste plus figée au démarrage sous Windows. Si CAMRA se ferme pendant la mise à jour, rouvrez-la.",
+  "sha256": "38d1817baa7184d30e7c38e7a21e70d8c96f6fe660b6326579de737ed181e791",
+  "notes": "v0.21.0 : /goal (l'agent travaille jusqu'à l'objectif), /swarm (une équipe d'agents), /todo (liste de tâches modifiable), /plugins (créez vos commandes, skills et serveurs MCP), autorisations MCP par projet que vous pouvez retirer. /goal et /swarm font beaucoup d'appels : le coût estimé et votre solde s'affichent avant de lancer.",
+  "notes_en": "v0.21.0: /goal (the agent works until the goal is reached), /swarm (a team of agents), /todo (editable task list), /plugins (create your own commands, skills and MCP servers), MCP permissions per project that you can take back. /goal and /swarm make many calls: the estimated cost and your balance are shown before starting.",
   "date": "2026-12-25",
   "platforms": {
     "osx-arm64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-mac-apple-silicon.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.21.0-mac-apple-silicon.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-mac-apple-silicon.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.21.0/CAMRA-0.21.0-mac-apple-silicon.tar.gz"
       ],
-      "sha256": "4cb0257eac4f49aed29ede5feb62e01b1497b784e6193a35cb98a2df60b148f9"
+      "sha256": "ce7b6a0334d9da3af9f5a8ef62328159ab1d0ab9079e0ea0281335fa8766d5d8"
     },
     "osx-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-mac-intel.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.21.0-mac-intel.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-mac-intel.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.21.0/CAMRA-0.21.0-mac-intel.tar.gz"
       ],
-      "sha256": "c349f66b1c4d7767e1d7904f8b1a127c9be4fc885abcc1c0456d456fbc67b4c7"
+      "sha256": "8f4343a6819cf41f21c128d7a630c2a4e5802a91bc67b1e8c509d20063bdf278"
     },
     "linux-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-linux-x64.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.21.0-linux-x64.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-linux-x64.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.21.0/CAMRA-0.21.0-linux-x64.tar.gz"
       ],
-      "sha256": "1a50602d9cb9045f08cd125a37d6b4b3f9efb31650a26c5ceb2af591a4ad686a"
+      "sha256": "cbb34d6c43fdc1000dd13a7b70a7d7366e77ea9bfbdcb74f16a9af87f559ff41"
     }
   }
 }

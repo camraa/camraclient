@@ -5,7 +5,7 @@
 
 /* ------------------------------------------------------------------ small helpers */
 const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
-const fmtTok = n => (n || 0) >= 1e6 ? (n / 1e6).toFixed(2) + " M" : (n || 0) >= 1e3 ? (n / 1e3).toFixed(1) + " k" : String(Math.round(n || 0));
+const fmtTok = n => (n || 0) >= 1e6 ? fixed(n / 1e6, 2) + " M" : (n || 0) >= 1e3 ? fixed(n / 1e3, 1) + " k" : String(Math.round(n || 0));
 const curCwd = () => (S.cur ? S.cur.cwd : S.draft.cwd) || "";
 const isInbox = () => S.settings.layout === "inbox";
 S.procs = new Map();          // background processes {id, command, cwd, sessionId, source, start}

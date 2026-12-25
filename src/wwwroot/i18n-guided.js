@@ -32,6 +32,7 @@ I18N.add({
   "Reproduire": ["Reproduce", "Reproducir", "Reproduzieren", "Reproduzir", "Riprodurre", "重现", "Воспроизвести"],
   "Corriger": ["Fix", "Corregir", "Beheben", "Corrigir", "Correggere", "修复", "Исправить"],
   "Traduire et comparer": ["Translate and compare", "Traducir y comparar", "Übersetzen und vergleichen", "Traduzir e comparar", "Tradurre e confrontare", "转换并比较", "Перевести и сравнить"],
+  "1 appel au modèle sur {X}": ["1 of {X} model calls", "1 de {X} llamadas al modelo", "1 von {X} Modellaufrufen", "1 de {X} chamadas ao modelo", "1 chiamata al modello su {X}", "模型调用 1/{X} 次", "Обращений к модели: 1 из {X}"],
   "{X} appels au modèle sur {X}": ["{X} of {X} model calls", "{X} de {X} llamadas al modelo", "{X} von {X} Modellaufrufen", "{X} de {X} chamadas ao modelo", "{X} chiamate al modello su {X}", "模型调用 {X}/{X} 次", "Обращений к модели: {X} из {X}"],
   "Pas dans une conversation privée ni en mode Travail : ouvre une nouvelle conversation.": ["Not in a private conversation or in Work mode: open a new conversation.", "No en una conversación privada ni en modo Trabajo: abre una nueva conversación.", "Nicht in einer privaten Unterhaltung oder im Arbeitsmodus: Öffne eine neue Unterhaltung.", "Não em conversa privada nem no modo Trabalho: abra uma nova conversa.", "Non in una conversazione privata né in modalità Lavoro: apri una nuova conversazione.", "私密对话和工作模式中不可用：请新建对话。", "Недоступно в приватном чате и в режиме «Работа»: открой новый диалог."],
   "Lancer": ["Start", "Iniciar", "Starten", "Iniciar", "Avvia", "开始", "Запустить"],
