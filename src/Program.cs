@@ -17,8 +17,10 @@ internal static class Program
             Installer.Uninstall(args.Contains("--quiet"));
             return;
         }
+        if (UpdateGuard.Watch(args)) return; // this process only watched the first start of a new version
         // after an update from Settings the previous version is still closing: wait for it instead of quitting
         if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(60) : TimeSpan.Zero)) return; // the running window was brought to the front
+        if (UpdateGuard.HandOver(args)) return; // new version not accepted yet: the previous one starts it again and watches it
         // unexpected errors are kept on this PC (Crash.cs); they are only sent with the user's consent
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>
@@ -31,16 +33,19 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
         Updater.CleanupOld();
         if (Launcher.UpdateAndRelaunch(args)) return; // a newer version was installed and started
+        LastRun.Start();
+        Journal.Add($"démarrage {Bridge.Version}", BugReport.Os);
         var form = new MainForm(args.Contains("--hidden"));
         SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));
         Application.Run(form);
+        UpdateGuard.Closed();
     }
 }
 
 public sealed partial class MainForm : Form
 {
     internal const string Origin = "https://app.camra.local/";
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     Bridge? _bridge;
     CoreWebView2Environment? _env;
     QuickWindow? _quick;
@@ -52,7 +57,7 @@ public sealed partial class MainForm : Form
     {
         _startHidden = startHidden;
         Text = "CAMRA";
-        BackColor = Color.FromArgb(11, 10, 16);
+        BackColor = _web.DefaultBackgroundColor;
         MinimumSize = new Size(900, 600);
         var s = Store.Instance.Settings;
         Size = new Size(s.WindowWidth > 0 ? s.WindowWidth : 1440, s.WindowHeight > 0 ? s.WindowHeight : 900);
@@ -92,6 +97,8 @@ public sealed partial class MainForm : Form
         {
             try { Mcp.Instance.StopAll(); } catch { }
             try { Background.StopAll(); } catch { }
+            LastRun.End(); // Windows may stop the process right after this
+            Journal.Add("fermeture");
             _tray.Visible = false;
             _tray.Dispose();
         };
@@ -100,6 +107,7 @@ public sealed partial class MainForm : Form
 
     // ---------------- tray, hotkey, window helpers ----------------
     readonly NotifyIcon _tray = new();
+    int _pageCrashes;
     bool _quitting, _stopped, _ask = true;
     bool _fullscreen;
     FormWindowState _prevState;
@@ -112,6 +120,9 @@ public sealed partial class MainForm : Form
         menu.Items.Add(L.T("Ouvrir CAMRA"), null, (_, _) => ShowFromTray());
         menu.Items.Add(L.T("Nouvelle conversation"), null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
         menu.Items.Add(L.T("Question rapide"), null, async (_, _) => await ShowQuick());
+        var bubble = new ToolStripMenuItem(L.T("Bulle flottante"), null, (_, _) => SetBubble(!Store.Instance.Settings.Bubble));
+        menu.Items.Add(bubble);
+        menu.Opening += (_, _) => bubble.Checked = Store.Instance.Settings.Bubble;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Quitter"), null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
@@ -222,10 +233,11 @@ public sealed partial class MainForm : Form
     public DictateWindow? Dictate => _dictate;
 
     /// <summary>The small question window (QuickWindow.cs). If it cannot open, the main window does the job.</summary>
-    public async Task ShowQuick()
+    /// <param name="near">Opened from the bubble, where it is.</param>
+    public async Task ShowQuick(Rectangle? near = null)
     {
-        if (_bridge == null || _env == null) return; // still starting
-        try { await (_quick ??= new QuickWindow(_bridge)).Open(_env); }
+        if (_bridge == null || _env == null || _capturing) return; // still starting, or behind the capture
+        try { await (_quick ??= new QuickWindow(_bridge)).Open(_env, near); }
         catch (Exception ex)
         {
             Crash.Capture(ex, "quick");
@@ -240,10 +252,24 @@ public sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int on = 1; // dark title bar
-        DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int));
-        int color = 0x00100A0B; // COLORREF BGR of #0b0a10
+        PaintTitleBar();
+    }
+
+    void PaintTitleBar()
+    {
+        int dark = Welcome.IsDark(BackColor) ? 1 : 0; // white or black title and buttons
+        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+        int color = BackColor.B << 16 | BackColor.G << 8 | BackColor.R; // COLORREF
         DwmSetWindowAttribute(Handle, 35, ref color, sizeof(int));
+    }
+
+    /// <summary>The background of the theme on screen: title bar, and what is seen before a page is painted.</summary>
+    public void SetColor(Color color)
+    {
+        BackColor = _web.DefaultBackgroundColor = color;
+        PaintTitleBar();
+        _quick?.SetColor(color);
+        _dictate?.SetColor(color);
     }
 
     [DllImport("dwmapi.dll")]
@@ -278,11 +304,18 @@ public sealed partial class MainForm : Form
             a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
         };
         AllowMicrophone(core);
+        core.ProcessFailed += (_, a) =>
+        {
+            Crash.Capture(new Exception($"{a.ProcessFailedKind} {a.Reason} 0x{a.ExitCode:X8}"), "webview");
+            // the page alone has crashed: the answers go on in the app, a new page shows them again. Not for ever if it crashes each time
+            if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited && ++_pageCrashes <= 3) BeginInvoke(core.Reload);
+        };
         core.WebMessageReceived += (_, e) => OnMessage?.Invoke(WithPaths(e));
         _bridge = new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
         ApplyDictateHotkey();
+        ApplyBubble();
         core.Navigate(Origin + "index.html");
         if (_startHidden) BeginInvoke(Hide);
     }

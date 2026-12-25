@@ -121,7 +121,8 @@ async function saveSettings(patch) {
 
 function applyAppearance() {
   const st = S.settings;
-  document.documentElement.style.setProperty("--accent", st.accent || "#8b5cf6");
+  const { bg } = Themes.apply(st);
+  if (bg !== st.windowColor) { st.windowColor = bg; rpc("window.theme", { color: bg }).catch(() => {}); }   // title bar, and the window before the page is there
   document.body.classList.toggle("tl-narrow", st.timelineWidth === "narrow");
   document.body.classList.toggle("tl-wide", st.timelineWidth === "wide");
   const ta = $("#input"); if (ta) ta.spellcheck = !!st.spellCheck;
@@ -368,7 +369,7 @@ function updateCtxMeter() {
 
 /* Commands with a French name have an English one, shown in every other language; both always work. */
 const COMMANDS_EN = { "/debogueur": "/debugger", "/traduire": "/translate", "/importer": "/import", "/recherche": "/research", "/bibliotheque": "/library",
-  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work" };
+  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work", "/signaler": "/report" };
 const commandName = n => I18N.lang === "fr" ? n : COMMANDS_EN[n] || n;
 const commandId = n => Object.keys(COMMANDS_EN).find(k => COMMANDS_EN[k] === n) || n;
 const allCommands = () => [...COMMANDS, ...pluginCommands()];   // plugins.js
@@ -813,7 +814,8 @@ function appendMessage(m, index, animate = true) {
       $$(".cut-go").forEach(b => b.remove());   // only the last answer can go on
       if (m.cut && !(m.tool_calls || []).length) el.append(h("div", { class: "notice" },
         m.cut === "length" ? h("span", {}, "Réponse coupée : elle était trop longue") : null,
-        index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null));
+        index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null,
+        m.cut === "budget" && S.sessions.get(S.cur?.id)?.swarm?.role !== "lead" ? h("button", { class: "btn sm", onclick: () => openSettings("context") }, "Modifier le plafond") : null));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user" || tc.function.name === "update_goal") continue; // shown by app11.js and goal.js
         if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
@@ -973,7 +975,7 @@ on("session.compacted", d => {
     const cp = h("details", { class: "checkpoint" }, h("summary", {}, `Checkpoint — ${d.upTo} messages résumés`), h("div", { class: "s" }, d.summary));
     tl.insertBefore(cp, tl.children[1] || null);
     updateCtxMeter();
-    toast("Checkpoint créé", "ok");
+    toast(d.saved ? I18N.f("Conversation résumée : environ {X} tokens de solde en moins à chaque message", fmtNum(d.saved)) : "Checkpoint créé", "ok");
   }
 });
 on("notice", d => {
@@ -1163,6 +1165,7 @@ let sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of
 
 /* ------------------------------------------------------------------ global bindings */
 function bindGlobal() {
+  Themes.onSystem(() => applyAppearance());
   $("#btn-newtab").onclick = newTab;
   $("#btn-settings").onclick = () => S.view === "settings" ? closeSettings() : openSettings();
   $("#btn-account").onclick = () => openSettings("account");
@@ -1188,6 +1191,7 @@ function bindGlobal() {
       { label: "Rechercher", key: "Ctrl+K", run: openPalette },
       { label: "Historique", key: "Ctrl+B", run: toggleSidebar },
       { label: "Bibliothèque", run: () => openItems() },
+      { label: "Fichiers modifiés par l'agent", run: () => openFileHistory() },
       "-",
       { label: "Réglages", key: "Ctrl+,", run: () => openSettings() },
       { label: "Compte & clé API", run: () => openSettings("account") },
@@ -1245,18 +1249,17 @@ const Bg = {
     };
     frame();
   },
-  accent() { return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8b5cf6"; },
-  rgb(hex) { const n = parseInt(hex.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; },
   grid(ctx, c) {
+    const light = Themes.isLight(Themes.now.bg), back = Themes.rgb(Themes.now.bg);
     const d = devicePixelRatio, W = c.width, H = c.height, cell = 56 * d, t = this.t / 60;
-    const [r, g, b] = this.rgb(this.accent());
+    const [r, g, b] = Themes.rgb(Themes.now.accent);
     ctx.clearRect(0, 0, W, H);
     // halo
     const gr = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.55);
-    gr.addColorStop(0, `rgba(${r},${g},${b},0.13)`); gr.addColorStop(1, "rgba(0,0,0,0)");
+    gr.addColorStop(0, `rgba(${r},${g},${b},0.13)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
     ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
     // grid lines
-    ctx.strokeStyle = "rgba(255,255,255,0.035)"; ctx.lineWidth = 1;
+    ctx.strokeStyle = `rgba(${Themes.rgb(Themes.now.text)},${light ? 0.06 : 0.035})`; ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = (W / 2) % cell; x < W; x += cell) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     for (let y = (H / 2) % cell; y < H; y += cell) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
@@ -1274,16 +1277,16 @@ const Bg = {
     // scanning beam
     const sy = ((t * 0.08) % 1.4 - 0.2) * H;
     const beam = ctx.createLinearGradient(0, sy - 80 * d, 0, sy + 80 * d);
-    beam.addColorStop(0, "rgba(0,0,0,0)"); beam.addColorStop(0.5, `rgba(${r},${g},${b},0.05)`); beam.addColorStop(1, "rgba(0,0,0,0)");
+    beam.addColorStop(0, `rgba(${r},${g},${b},0)`); beam.addColorStop(0.5, `rgba(${r},${g},${b},0.05)`); beam.addColorStop(1, `rgba(${r},${g},${b},0)`);
     ctx.fillStyle = beam; ctx.fillRect(0, sy - 80 * d, W, 160 * d);
     // vignette
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    vg.addColorStop(0, "rgba(11,10,16,0)"); vg.addColorStop(1, "rgba(11,10,16,0.9)");
+    vg.addColorStop(0, `rgba(${back},0)`); vg.addColorStop(1, `rgba(${back},0.9)`);
     ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   },
   particles(ctx, c) {
     const d = devicePixelRatio, W = c.width, H = c.height;
-    const [r, g, b] = this.rgb(this.accent());
+    const [r, g, b] = Themes.rgb(Themes.now.accent);
     if (!this.pts) this.pts = Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .3 * d, vy: (Math.random() - .5) * .3 * d }));
     ctx.clearRect(0, 0, W, H);
     const max = 130 * d;
@@ -1407,7 +1410,7 @@ const MockStyles = {
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {}, items: [],
-  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", theme: "camra", background: "grid", timelineWidth: "comfortable", autoCompact: true, summaryAt: 60000, messageCap: 0, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {
@@ -1468,11 +1471,23 @@ const Mock = {
         setTimeout(tick, 300);
         return true;
       }
+      case "dialog.folder": return "C:\\Users\\demo\\Projets\\site";
+      case "welcome.look": return { path: p.path, empty: false };
+      case "welcome.trial": return { path: "C:\\Users\\demo\\Documents\\Camra\\Premier essai", empty: true };
       default: return null;
     }
   },
 };
 
+/* A new version is only kept once its page says that it is ready (UpdateGuard.cs). */
+async function started() {
+  const r = await rpc("app.started").catch(e => console.error(e));
+  if (!r?.failed) return;
+  const dlg = h("div", { class: "dialog" }, h("h3", {}, I18N.f("CAMRA est revenue à la version {X}", S.version)),
+    h("p", {}, I18N.f("La version {X} ne s'ouvrait pas correctement sur cet ordinateur. Tes conversations sont toujours là, et la version suivante s'installera d'elle-même.", r.failed)),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", onclick: () => close() }, "OK")));
+  const close = modal(dlg);
+}
 /* Without the answer to "init" nothing on the page works: say so, and leave a way out, instead of a window that looks frozen. */
 function startProblem(detail) {
   $("#start-problem")?.remove();
@@ -1484,5 +1499,5 @@ function startProblem(detail) {
 }
 document.addEventListener("DOMContentLoaded", () => {
   const slow = setTimeout(() => startProblem("Le programme ne répond pas. Réessaie, ou ferme CAMRA et relance-la."), 10_000);
-  init().then(() => $("#start-problem")?.remove(), e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
+  init().then(() => { $("#start-problem")?.remove(); started(); }, e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
 });

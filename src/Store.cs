@@ -24,10 +24,15 @@ public sealed class Settings
     public bool CollapseLong { get; set; } = true;
     public string Layout { get; set; } = "top";        // top | side
     public string Accent { get; set; } = "#8b5cf6";
+    public string Theme { get; set; } = "camra";       // wwwroot/themes.js; "system" follows Windows
+    public string WindowColor { get; set; } = Welcome.DefaultColor; // background of that theme: the window has it before the page is there
+    public string FirstRun { get; set; } = "";         // guide of the first launch (first-run.js): "" = not started, "folder" | "try" = where it stopped, "done"
     public string Background { get; set; } = "grid";   // grid | particles | none
     public string TimelineWidth { get; set; } = "comfortable";
     public bool AutoCompact { get; set; } = true;
     public int ContextLimit { get; set; } = 200000;
+    public int SummaryAt { get; set; } = 60000;        // tokens from which a conversation is summarized, to pay less at each message; 0 = only near ContextLimit
+    public long MessageCap { get; set; }               // most tokens of the balance for one message (Budget.cs); 0 = no limit
     public int RetainedTokens { get; set; } = 15000;
     public string ContextReserve { get; set; } = "";
     public string SummaryModel { get; set; } = "";     // "" = conversation model
@@ -62,6 +67,9 @@ public sealed class Settings
     public bool HotkeyEnabled { get; set; } = true;
     public string Hotkey { get; set; } = "Ctrl+Alt+Space";
     public string HotkeyAction { get; set; } = "quick";  // quick (small window over the other apps) | window
+    public bool Bubble { get; set; }                     // floating button over the other apps (Bubble.cs), off by default
+    public int? BubbleX { get; set; }                    // where the user left it, in pixels of the desktop
+    public int? BubbleY { get; set; }
     public long LowBalanceAlert { get; set; } = 100000;
     public bool AutoUpdate { get; set; } = true;
     public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)
@@ -101,6 +109,10 @@ public sealed class Settings
     public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
     public List<McpRule> McpRules { get; set; } = new(); // MCP tools that do not ask any more in a project, only changed by McpRules.cs
     public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
+
+    // ---- v0.22 ----
+    public bool EarlyUpdates { get; set; }               // new versions as soon as the first customers get them (Updater.Offer)
+    public string UpdateGroupId { get; set; } = "";      // random, never sent: which part of the customers this computer is in
 }
 
 public sealed class ScheduledTask

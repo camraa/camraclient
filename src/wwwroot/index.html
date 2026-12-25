@@ -7,6 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: https://cdn.discordapp.com">
 <title>CAMRA</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="themes.css">
+<script src="themes.js"></script>
 <link rel="stylesheet" href="autonomy.css">
 <link rel="stylesheet" href="autotest.css">
 <link rel="stylesheet" href="security.css">
@@ -17,8 +19,11 @@
 <link rel="stylesheet" href="malware.css">
 <link rel="stylesheet" href="guided.css">
 <link rel="stylesheet" href="goal.css">
+<link rel="stylesheet" href="filehistory.css">
+<link rel="stylesheet" href="first-run.css">
 <link rel="stylesheet" href="reverse-tools.css">
 <link rel="stylesheet" href="debug.css">
+<link rel="stylesheet" href="report.css">
 </head>
 <body>
 <canvas id="bg"></canvas>
@@ -47,6 +52,7 @@
       <select id="side-space" class="hidden" title="Projet"></select>
       <div id="side-lib" class="hidden"></div>
       <button id="side-items"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h5v14H4zM9 5h5v14H9zM14.5 6.2l4.3-1.2 3.2 13.4-4.4 1.2z"/></svg><span>Bibliothèque</span></button>
+      <button id="side-files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6v18h12V8zM13 3v5h5M9 13h6M9 17h4"/></svg><span>Fichiers modifiés</span></button>
       <label class="chk"><input type="checkbox" id="side-archived"> Archivées</label>
     </div>
     <div id="side-list"></div>
@@ -213,6 +219,7 @@
 <script src="i18n-autotest.js"></script>
 <script src="i18n-security.js"></script>
 <script src="i18n-dictate.js"></script>
+<script src="i18n-bubble.js"></script>
 <script src="i18n-artifacts.js"></script>
 <script src="i18n-research.js"></script>
 <script src="i18n-styles.js"></script>
@@ -223,12 +230,17 @@
 <script src="i18n-malware.js"></script>
 <script src="i18n-guided.js"></script>
 <script src="i18n-goal.js"></script>
+<script src="i18n-filehistory.js"></script>
+<script src="i18n-first-run.js"></script>
+<script src="i18n-budget.js"></script>
 <script src="i18n-reverse-tools.js"></script>
 <script src="i18n-debug.js"></script>
 <script src="i18n-messages.js"></script>
+<script src="i18n-report.js"></script>
 <script src="app.js"></script>
 <script src="app2.js"></script>
 <script src="dictation.js"></script>
+<script src="bubble.js"></script>
 <script src="app3.js"></script>
 <script src="app4.js"></script>
 <script src="app5.js"></script>
@@ -251,6 +263,7 @@
 <script src="assistants.js"></script>
 <script src="library.js"></script>
 <script src="items.js"></script>
+<script src="filehistory.js"></script>
 <script src="voice.js"></script>
 <script src="app13.js"></script>
 <script src="hooks.js"></script>
@@ -267,9 +280,12 @@
 <script src="malware.js"></script>
 <script src="rules.js"></script>
 <script src="guided.js"></script>
+<script src="budget.js"></script>
 <script src="goal.js"></script>
 <script src="swarm.js"></script>
 <script src="mcp-rules.js"></script>
+<script src="first-run.js"></script>
 <script src="reverse-tools.js"></script>
+<script src="report.js"></script>
 </body>
 </html>

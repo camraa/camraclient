@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -243,6 +244,20 @@ class NoDecompiler(Base):
 
 
 class Core(Base):
+    def test_a_settings_file_in_use_is_written_a_moment_later(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp, file, real, tries = os.path.join(d, "a.tmp"), os.path.join(d, "a"), os.replace, []
+
+            def busy(a, b):
+                tries.append(a)
+                if len(tries) < 3:
+                    raise PermissionError(5, "Access is denied")
+                real(a, b)
+            open(tmp, "w").close()
+            with unittest.mock.patch("os.replace", busy):
+                self.core.replace(tmp, file)
+            self.assertTrue(os.path.exists(file))
+
     def test_unsafe_answers(self):
         c = self.core
         f = c.Function(16, "sub_10", [("int x;", None), ("x = 1;", 0x14)], ["v1", "v2"])

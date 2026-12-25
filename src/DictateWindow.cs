@@ -15,7 +15,7 @@ public sealed class DictateWindow : Form
     const int W = 560, H = 96, EscapeId = 1;
     static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(600); // longer = the shortcut is held while speaking
 
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(19, 18, 26) };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     readonly Func<Action<string>, Action<string>> _attach;
     readonly Action<string, JsonNode?> _emit;
     readonly TaskCompletionSource _ready = new();
@@ -40,7 +40,7 @@ public sealed class DictateWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(19, 18, 26);
+        BackColor = _web.DefaultBackgroundColor;
         Controls.Add(_web);
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Tell("dictate.cancel"); } }; // Alt+F4
         _held.Tick += (_, _) =>
@@ -58,6 +58,8 @@ public sealed class DictateWindow : Form
         // TOPMOST here: the TopMost property would activate the window. NOACTIVATE: a click does not either. TOOLWINDOW: not in Alt+Tab.
         get { var p = base.CreateParams; p.ExStyle |= 0x8 | 0x08000000 | 0x80; return p; }
     }
+
+    public void SetColor(Color color) => BackColor = _web.DefaultBackgroundColor = color; // theme changed
 
     protected override void OnHandleCreated(EventArgs e)
     {

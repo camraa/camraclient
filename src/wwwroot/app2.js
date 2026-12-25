@@ -267,7 +267,7 @@ function updateStatus() {
   $("#sb-model-name").textContent = m ? `${Models.pretty(m)}${(ctxEffort() || "default") !== "default" ? " · " + effortLabel(ctxEffort()) : ""}` : "";
   $("#sb-model .dot").style.background = S.settings.hasKey ? "var(--ok)" : "var(--err)";
   const up = $("#sb-update");
-  up.classList.toggle("hidden", !(S.update && S.update.available));
+  up.classList.toggle("hidden", !(S.update && S.update.available && !S.update.failed));
   if (S.update && S.update.available) up.textContent = `⬆ Mise à jour ${S.update.latest}`;
   $("#sb-terminal").classList.toggle("on", !$("#terminal").classList.contains("hidden"));
 }
@@ -416,7 +416,7 @@ async function renderChanges() {
         const r = d.from ? { add: 0, del: 0, el: h("div", { class: "diff raw" }, h("div", { class: "del" }, "- " + d.from), h("div", { class: "add" }, "+ " + d.path)) } : renderDiff(d);
         if (!d.from) stat.innerHTML = `<span class="a">+${r.add}</span> <span class="d">−${r.del}</span>`;
         box.append(r.el, h("div", { class: "chg-actions" },
-          h("button", { class: "btn sm", onclick: () => rpc("open.external", { url: "file:///" + c.path.replace(/\\/g, "/") }).catch(() => rpc("open.folder", { path: c.path })) }, "Ouvrir"),
+          h("button", { class: "btn sm", onclick: () => historyOpen({ conversation: S.cur.id, id: c.id }, false) }, "Ouvrir"),
           c.reverted ? h("span", { class: "muted", style: "font-size:12px;align-self:center" }, "Annulée") :
             h("button", { class: "btn sm danger", onclick: () => revertFrom(c, list) }, "Annuler à partir d'ici")));
       } catch (e) { box.append(h("div", { class: "empty" }, e.message)); }
@@ -725,6 +725,7 @@ function appMenu() {
       { label: "Configurer Claude Code, Codex…", run: () => openSettings("account") },
       { label: "Documentation ↗", run: () => site("setup") },
       { label: "Support ↗", run: () => site("support") },
+      { label: "Signaler un bug", run: () => openReport() },
       "-",
       { label: "Rechercher des mises à jour", run: () => checkUpdate(true) },
       { label: "À propos de CAMRA", run: () => openSettings("about") },
@@ -930,9 +931,9 @@ const projList = () => {
 };
 const saveProj = list => saveSettings({ projectsJson: JSON.stringify(list) });
 const layoutPreview = v => ({
-  top: '<div style="position:absolute;left:8px;top:8px;display:flex;gap:4px"><i style="width:18px;height:5px;background:var(--accent);border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:20px;right:20px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
-  side: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:26px;display:flex;flex-direction:column;gap:4px"><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:44px;right:10px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
-  inbox: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:30px;display:flex;flex-direction:column;gap:4px"><i style="height:4px;width:12px;background:#f5a524;border-radius:3px"></i><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:4px;width:12px;background:#22d3ee;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:46px;right:10px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
+  top: '<div style="position:absolute;left:8px;top:8px;display:flex;gap:4px"><i style="width:18px;height:5px;background:var(--accent);border-radius:3px"></i><i style="width:18px;height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="width:18px;height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:20px;right:20px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
+  side: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:26px;display:flex;flex-direction:column;gap:4px"><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:44px;right:10px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
+  inbox: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:30px;display:flex;flex-direction:column;gap:4px"><i style="height:4px;width:12px;background:var(--amber);border-radius:3px"></i><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:4px;width:12px;background:var(--cyan);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:46px;right:10px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
 }[v]);
 const LANGS = [["fr", "Français"], ["en", "English"], ["es", "Español"], ["de", "Deutsch"], ["pt", "Português"], ["it", "Italiano"], ["zh", "中文"], ["ru", "Русский"]];
 const SOUNDS = [["chime", "Carillon"], ["blip", "Bip"], ["pop", "Pop"], ["nope", "Grave"], ["none", "Aucun"]];
@@ -968,7 +969,9 @@ window.renderSettings = function () {
       h("div", { class: "card" },
         row("Fermer dans la zone de notification", "La croix cache la fenêtre au lieu de quitter. Les réponses continuent en arrière-plan.", sw(st.closeToTray, v => saveSettings({ closeToTray: v }))),
         row("Raccourci global", "Pose une question depuis n'importe quelle application : une petite fenêtre s'ouvre par-dessus, Échap la ferme", h("div", { style: "display:flex;gap:8px;align-items:center" }, sel(st.hotkeyAction || "quick", [["quick", "Petite fenêtre"], ["window", "CAMRA en entier"]], v => saveSettings({ hotkeyAction: v })), sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
-        row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
+        bubbleRow(st),
+        row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v }))),
+        row("Recevoir les nouvelles versions en premier", "Une nouvelle version sort d'abord pour une partie des clients, puis pour tous si elle marche bien. Active ceci pour faire partie des premiers.", sw(st.earlyUpdates, async v => { await saveSettings({ earlyUpdates: v }); checkUpdate(false); }))),
       h("h4", {}, "Nouvelles conversations"),
       h("div", { class: "card" },
         row("Modèle", "Utilisé pour toute nouvelle conversation", sel(st.defaultModel, modelOpts, v => { S.draft.model = v; saveSettings({ defaultModel: v }); updateComposer(); })),
@@ -984,11 +987,22 @@ window.renderSettings = function () {
 
   if (setPage === "appearance") {
     const sws = h("div", { class: "swatches" });
-    for (const c of ["#8b5cf6", "#22d3ee", "#f5a524", "#34d399", "#f472b6", "#60a5fa", "#f87171"]) {
-      const b = h("button", { class: "swatch" + (st.accent === c ? " sel" : ""), style: `background:${c}` });
+    const ACCENTS = [["#8b5cf6", "Violet"], ["#22d3ee", "Cyan"], ["#f5a524", "Orange"], ["#34d399", "Vert"], ["#f472b6", "Rose"], ["#60a5fa", "Bleu"], ["#f87171", "Rouge"]];
+    for (const [c, name] of ACCENTS) {
+      const b = h("button", { class: "swatch" + (st.accent === c ? " sel" : ""), style: `background:${c}`, title: name, "aria-label": name, "aria-pressed": String(st.accent === c) });
       b.onclick = () => { saveSettings({ accent: c }); renderSettings(); };
       sws.append(b);
     }
+    const own = !ACCENTS.some(([c]) => c === st.accent), any = h("input", { type: "color", value: own ? st.accent : Themes.ACCENT, title: "Autre couleur", "aria-label": "Autre couleur" });
+    any.oninput = () => Themes.apply({ ...S.settings, accent: any.value });   // seen at once, kept when the choice is made
+    any.onchange = () => { saveSettings({ accent: any.value }); renderSettings(); };
+    sws.append(h("label", { class: "accent-any" + (own ? " sel" : ""), style: `--mine:${st.accent}` }, any));
+    const pv = (id, inside) => h("span", { class: inside ? "" : "theme-pv", "data-theme": id }, ...[1, 2, 3, 4, 5, 6].map(n => h("i", { class: "p" + n })));
+    const themes = h("div", { class: "themes", role: "radiogroup", "aria-label": "Thème" }, ...Themes.LIST.map(([id, name]) => {
+      const on = (st.theme || "camra") === id;
+      return h("button", { class: "theme-opt", role: "radio", "aria-checked": String(on), "data-id": id, onclick: () => { saveSettings({ theme: id }); renderSettings(); $(`.theme-opt[data-id="${id}"]`)?.focus(); } },
+        id === "system" ? h("span", { class: "theme-pv both" }, pv("light", true), pv("camra", true)) : pv(id), h("span", {}, name));
+    }));
     const zoom = h("div", { style: "display:flex;gap:6px;align-items:center" },
       h("button", { class: "btn sm", onclick: () => setZoom((st.zoom || 1) - 0.1).then(renderSettings) }, "−"),
       h("span", { style: "min-width:48px;text-align:center" }, Math.round((st.zoom || 1) * 100) + " %"),
@@ -996,7 +1010,8 @@ window.renderSettings = function () {
       h("button", { class: "btn sm", onclick: () => setZoom(1).then(renderSettings) }, "Réinitialiser"));
     page.append(h("h2", {}, "Apparence"), h("p", { class: "sub" }, "Couleurs, polices et animations"),
       h("div", { class: "card" },
-        row("Couleur d'accent", null, sws),
+        h("div", { class: "row col" }, h("div", { class: "lbl" }, h("b", {}, "Thème"), h("span", {}, "Couleurs de toute l'application, petite fenêtre et dictée comprises")), themes),
+        row("Couleur d'accent", "Boutons, liens et repères. Une couleur trop peu lisible sur le thème est ajustée.", sws),
         row("Fond animé", "Affiché derrière l'écran d'accueil", sel(st.background, [["grid", "Grille lumineuse"], ["particles", "Constellation"], ["none", "Aucun"]], v => saveSettings({ background: v }))),
         row("Réduire les animations", "Désactive les transitions et le fond animé", sel(st.reduceMotion || "system", [["system", "Comme Windows"], ["on", "Oui"], ["off", "Non"]], v => saveSettings({ reduceMotion: v }))),
         row("Taille de l'interface", "Zoom de toute l'application", zoom)),
@@ -1131,10 +1146,11 @@ window.renderSettings = function () {
 
   if (setPage === "context") {
     const num = (v, fn, ph) => { const i = h("input", { type: "text", value: v ?? "", placeholder: ph || "" }); i.onchange = () => fn(i.value); return i; };
-    page.append(h("h2", {}, "Contexte de conversation"), h("p", { class: "sub" }, "Gestion automatique des longues conversations"),
+    page.append(h("h2", {}, "Contexte de conversation"), h("p", { class: "sub" }, "Gestion automatique des longues conversations"), budgetSettings(row),
       h("div", { class: "card" },
-        row("Compaction automatique", "Crée un checkpoint (résumé) quand la conversation approche de la limite de contexte. Tes messages d'origine restent visibles.", sw(st.autoCompact, v => saveSettings({ autoCompact: v }))),
-        row("Préparation en arrière-plan", "Prépare le prochain checkpoint à l'avance (à 70 % du contexte) pour que la compaction soit instantanée. Consomme un peu plus de tokens.", sw(st.bgPrepare, v => saveSettings({ bgPrepare: v }))),
+        row("Résumé automatique", "Chaque message renvoie toute la conversation, et tu la paies à chaque fois. Un résumé remplace le début dès que ça coûte moins cher. Tes messages d'origine restent visibles.", sw(st.autoCompact, async v => { await saveSettings({ autoCompact: v }); renderSettings(); })),
+        st.autoCompact ? row("Quand résumer", "Plus c'est tôt, moins chaque message coûte, mais l'agent garde moins de détails du début.", sel(String(st.summaryAt ?? 60000), summaryLevels, async v => { await saveSettings({ summaryAt: +v }); renderSettings(); })) : null,
+        st.autoCompact && st.summaryAt === 0 ? row("Préparation en arrière-plan", "Prépare le prochain checkpoint à l'avance (à 70 % du contexte) pour que la compaction soit instantanée. Consomme un peu plus de tokens.", sw(st.bgPrepare, v => saveSettings({ bgPrepare: v }))) : null,
         row("Limite de contexte", "Taille de contexte supposée du modèle, en tokens", num(st.contextLimit, v => saveSettings({ contextLimit: parseInt(v) || 200000 }))),
         row("Tokens conservés", "Budget des messages récents gardés à côté d'un checkpoint (15 000 par défaut)", num(st.retainedTokens, v => saveSettings({ retainedTokens: parseInt(v) || 15000 }))),
         row("Réserve de contexte", "Vide = 15 %. Nombre de tokens (16000) ou pourcentage (15%)", num(st.contextReserve, v => saveSettings({ contextReserve: v.trim() }), "Défaut")),
@@ -1145,9 +1161,9 @@ window.renderSettings = function () {
     const u = S.update;
     page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
       h("div", { class: "card" },
-        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
+        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f(u.failed ? "La version {X} ne s'est pas ouverte correctement sur cet ordinateur" : "Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
           h("div", { style: "display:flex;gap:8px;align-items:center" }, h("span", { class: "muted" }, S.version),
-            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
+            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, u.failed ? "Réessayer" : "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
         row("Données locales", "Conversations, réglages et historique des modifications", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
         row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
         row("Code source", "github.com/camraa/camraclient", h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://github.com/camraa/camraclient" }) }, "GitHub ↗")),

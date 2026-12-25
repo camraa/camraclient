@@ -13,13 +13,17 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (UpdateGuard.Watch(args)) return; // this process only watched the first start of a new version
         // conversations and keys: closed to the other users of the computer
 #pragma warning disable CA1416 // never built for Windows
         File.SetUnixFileMode(Store.Instance.DataDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 #pragma warning restore CA1416
         if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(15) : TimeSpan.Zero)) return;
+        if (UpdateGuard.HandOver(args)) return; // new version not accepted yet: the previous one starts it again and watches it
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Crash.Capture(ex, "fatal"); };
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
+        LastRun.Start();
+        Journal.Add($"démarrage {Bridge.Version}", BugReport.Os);
         AppFolder.CleanupOld();
         Platform.LoadUserPath();
         try { new MainForm(args.Contains("--hidden")).Run(); }
@@ -81,6 +85,8 @@ public sealed class MainForm
         _closed = true;
         try { Mcp.Instance.StopAll(); } catch { }
         try { Background.StopAll(); } catch { }
+        Journal.Add("fermeture");
+        UpdateGuard.Closed();
         Environment.Exit(0); // threads of the interface may still be waiting
     }
 
@@ -135,12 +141,14 @@ public sealed class MainForm
     public bool IsActive => _active;
     public bool AppActive => _active;
     public bool Visible => true;
+    public void SetColor(System.Drawing.Color color) { } // the title bar is the one of the system
     public string Text { get => _title; set => _win.SetTitle(_title = value); }
     bool TopMostWanted { get; set; }
     public bool TopMost { get => TopMostWanted; set => _win.SetTopMost(TopMostWanted = value); }
     public void Minimize() => _win.SetMinimized(true);
     public void ToggleFullscreen() => _win.SetFullScreen(_full = !_full);
     public void SetZoom(double z) => _win.SetZoom((int)Math.Round(Math.Clamp(z, 0.5, 2.0) * 100));
+    public Task<string> Picture() => Task.FromResult("");   // no way to draw the page: the user adds a screenshot (report.js)
     public void OpenDevTools() => throw new Exception("Clic droit dans la fenêtre > Inspecter l'élément.");
     public string ApplyHotkey() => "off";              // no global shortcut
     public void Flash() { }                             // the notification is enough

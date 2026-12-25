@@ -12,6 +12,7 @@ public sealed class SwarmJob
     public string AuditModel { get; set; } = "";
     public string Origin { get; set; } = "";        // worker: the user's project, its permissions and hooks hold in the copy
     public bool Files { get; set; }                 // each may change the files of its own copy without asking
+    public SpendCap Cap { get; set; } = new();      // lead: what the whole team spent, and may spend
     public int Audits { get; set; }
     public bool Changed { get; set; }               // since the last audit
     public List<SwarmWorker> Workers { get; set; } = new();
@@ -41,11 +42,12 @@ public static class Swarm
     public static int Limit(Session s, int usual) => s.Swarm is { Phase: not "done" } ? Steps : usual;
 
     /// <summary>The coordinator's conversation, in its own copy of the project.</summary>
-    public static async Task<Session> Create(string cwd, string task, string lead, string worker, string audit, bool files)
+    public static async Task<Session> Create(string cwd, string task, string lead, string worker, string audit, bool files, long cap = 0)
     {
         if (task.Trim() == "") throw new Exception("Écris la tâche à confier aux agents.");
+        var budget = Budget.New(cap);
         var s = await ParallelAgents.InCopy(cwd, "swarm", lead, "⚑ " + ParallelAgents.Short(task), Guid.NewGuid().ToString("N")[..8]);
-        s.Swarm = new SwarmJob { WorkerModel = worker, AuditModel = audit, Files = files };
+        s.Swarm = new SwarmJob { WorkerModel = worker, AuditModel = audit, Files = files, Cap = budget };
         Store.Instance.SaveSession(s);
         return s;
     }
@@ -60,7 +62,7 @@ public static class Swarm
     /// <summary>For the screen.</summary>
     public static JsonObject? Shown(Session s) => s.Swarm is not { } j ? null : new JsonObject
     {
-        ["role"] = j.Role, ["phase"] = j.Phase, ["audits"] = j.Audits,
+        ["role"] = j.Role, ["phase"] = j.Phase, ["audits"] = j.Audits, ["spent"] = j.Cap.Spent, ["cap"] = j.Cap.Max, ["hit"] = j.Cap.Hit,
         ["workers"] = new JsonArray(j.Workers.Select(w => (JsonNode)new JsonObject { ["id"] = w.Id, ["title"] = w.Title, ["state"] = w.State }).ToArray()),
     };
 

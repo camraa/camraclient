@@ -11,13 +11,14 @@
   const input = $("#q-input"), log = $("#q-log"), clipBtn = $("#q-clip"), acts = $("#q-acts"), model = $("#q-model");
   const FRESH = 2 * 60e3;       // hidden for longer: the next opening starts a new question
   let settings = {}, session = null, running = false, sending = false, clip = null, answer = null, text = "", frame = 0, used = 0;
+  let shots = []; // screen captures, seen here before they are sent
 
   /* ---------------- height: the window follows its content ---------------- */
   function fit() {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 160) + "px";
     const inner = [...log.children].reduce((h, c) => h + c.offsetHeight + 22, 0);
-    rpc("quick.fit", { height: Math.ceil($(".q-bar").offsetHeight + $(".q-foot").offsetHeight + (log.hidden ? 0 : Math.max(inner, 60) + 20) + 4) }).catch(() => {});
+    rpc("quick.fit", { height: Math.ceil($(".q-bar").offsetHeight + $(".q-foot").offsetHeight + $("#q-shots").offsetHeight + (log.hidden ? 0 : Math.max(inner, 60) + 20) + 4) }).catch(() => {});
   }
 
   /* ---------------- state ---------------- */
@@ -26,6 +27,7 @@
     session = null; answer = null; text = "";
     log.replaceChildren(); log.hidden = true;
     input.value = "";
+    shots = []; paintShots();
     buttons();
   }
   function button(label, run) { const b = el("button", "btn sm", label); b.onclick = run; return b; }
@@ -45,6 +47,20 @@
     clipBtn.setAttribute("aria-pressed", "false");
     if (clip) clipBtn.textContent = clip.image ? I18N.t("+ Image copiée") : I18N.f("+ Texte copié ({X} caractères)", clip.text.length);
   }
+  const MAX_SHOTS = 4;
+  function paintShots() {
+    $("#q-shots").hidden = !shots.length;
+    $("#q-shot").disabled = shots.length >= MAX_SHOTS;
+    $("#q-shots").replaceChildren(...shots.map((s, i) => {
+      const b = el("button", "q-pic"), img = el("img");
+      b.title = I18N.t("Retirer la capture"); img.src = s; img.alt = I18N.t("Capture d'écran");
+      img.onload = fit;
+      b.append(img, el("i", "", "✕"));
+      b.onclick = () => { shots.splice(i, 1); paintShots(); fit(); input.focus(); };
+      return b;
+    }));
+  }
+  const addShot = r => { if (r && shots.length < MAX_SHOTS) shots.push(r.image); paintShots(); fit(); input.focus(); };
   const clipOn = () => clip && clipBtn.getAttribute("aria-pressed") === "true";
 
   /* ---------------- answer ---------------- */
@@ -73,24 +89,24 @@
 
   async function send() {
     const q = input.value.trim();
-    if ((!q && !clipOn()) || running || sending) return;
+    if ((!q && !clipOn() && !shots.length) || running || sending) return;
     if (!settings.hasKey) { log.hidden = false; log.replaceChildren(el("div", "err", "Connecte d'abord ton compte camra.fr."), button("Ouvrir CAMRA", () => rpc("quick.open", { id: "" }))); return fit(); }
     sending = true;
-    const withText = clipOn() && clip.text, withImage = clipOn() && clip.image;
+    const withText = clipOn() && clip.text, images = [...shots, ...(clipOn() && clip.image ? [clip.image] : [])];
     // a fence longer than any in the text, so that it cannot close it
     const fence = withText ? "`".repeat(Math.max(3, ...(withText.match(/`+/g) || []).map(x => x.length + 1))) : "";
     const full = [q, withText ? `${fence}\n${withText}\n${fence}` : ""].filter(Boolean).join("\n\n");
     log.hidden = false;
-    log.append(el("div", "me", q || clipBtn.textContent.replace(/^\+ /, "")));
+    log.append(el("div", "me", q || (clipOn() ? clipBtn.textContent.replace(/^\+ /, "") : I18N.t("Capture d'écran"))));
     answer = el("div", "md"); answer.innerHTML = '<span class="q-wait"><i></i><i></i><i></i></span>';
     log.append(answer);
     text = "";
-    input.value = ""; clipBtn.hidden = true; clip = null;
+    input.value = ""; clipBtn.hidden = true; clip = null; shots = []; paintShots();
     fit(); log.scrollTop = log.scrollHeight;
     try {
       if (!session) session = (await rpc("session.create", { cwd: "", mode: "chat", model: model.value })).id;
       running = true; buttons();
-      await rpc("chat.send", { id: session, text: full, images: withImage ? [withImage] : null });
+      await rpc("chat.send", { id: session, text: full, images: images.length ? images : null });
     } catch (e) { running = false; fail(e.message); }
     sending = false; used = Date.now();
     buttons();
@@ -115,20 +131,22 @@
 
   /* ---------------- opening ---------------- */
   async function shown() {
+    const shot = await rpc("quick.shot").catch(() => null); // captured from the bubble
     if (!running && Date.now() - used > FRESH) reset();
     settings = await rpc("settings.get");
     I18N.set(settings.language || "fr");
-    document.documentElement.style.setProperty("--accent", settings.accent || "#8b5cf6");
+    Themes.apply(settings);
     const list = Models.normalize(Models.FALLBACK);
     model.replaceChildren(...list.map(m => new Option(m.name, m.id, false, m.id === settings.defaultModel)));
     buttons();
     await clipboard();
-    fit(); input.focus();
+    addShot(shot);
   }
   input.addEventListener("input", fit);
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   document.addEventListener("keydown", e => { if (e.key === "Escape") rpc("quick.hide"); });
   clipBtn.onclick = () => { clipBtn.setAttribute("aria-pressed", String(!clipOn())); input.focus(); };
+  $("#q-shot").onclick = () => rpc("quick.capture").then(addShot, () => { if (!running) fail(I18N.t("La capture d'écran n'a pas marché.")); });
   $("#q-close").onclick = () => rpc("quick.hide");
   $("#q-stop").onclick = () => rpc("chat.stop", { id: session });
   shown();

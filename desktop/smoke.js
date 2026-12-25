@@ -23,6 +23,8 @@
       $("#input").value = ""; S.attachments = [];
     }
     rpc = real; return !bad.length || bad; });
+  await check("theme and first launch", async () => { await saveSettings({ theme: "sand" }); for (let i = 0; i < 50 && (await rpc("settings.get")).windowColor !== "#f6f0e4"; i++) await wait(100); const color = (await rpc("settings.get")).windowColor, bg = getComputedStyle(document.body).backgroundColor; await saveSettings({ theme: "camra" });
+    Guide.close?.(); openGuide("folder"); await wait(200); const cards = $$(".first-run-card").length; Guide.close(); return color === "#f6f0e4" && bg === "rgb(246, 240, 228)" && cards >= 2 || [color, bg, cards]; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
   // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
   await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });
@@ -68,6 +70,9 @@
   await check("goal", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200);
     $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200);
     const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar, S.cur.messages.map(m => m.error || m.role)]; });
+  await check("spending limit", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200); const pick = $(".guided-dialog .cap-pick select"); pick.value = "1000000"; pick.dispatchEvent(new Event("change"));
+    $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200); localStorage.removeItem("camra.cap.goal");
+    const goal = S.sessions.get(g).goal; await rpc("goal.clear", { id: g }); return goal.cap === 1000000 && goal.spent > 0 && goal.spent <= 1000000 || goal; });
   await check("todo", async () => { await runCommand("/todo", "Relire"); await runCommand("/todo", "Publier"); const m = (await rpc("session.get", { id: S.cur.id })).messages, t = lastTasks(m); return t?.items.length === 2 && m.length === S.cur.messages.length && $("#tasklist").textContent.includes("Publier") || [t, m.length, S.cur.messages.length]; });
   await check("own plugin", async () => { const p = await rpc("plugins.write", { id: "", plugin: { name: "essai", description: "", skills: [], mcp: "", commands: [{ name: "salut", description: "dit bonjour", content: "Salue $ARGUMENTS." }] } });
     S.settings = await rpc("plugins.install", { token: p.token, hooks: [], servers: [], values: {} }); const x = S.settings.plugins[0]; if (!isMine(x) || !pluginCommands().some(c => c.n === "/salut")) return x;
@@ -78,6 +83,11 @@
     const s = await rpc("swarm.start", { cwd: dir, text: "x", lead: "camra-gpt", worker: "camra-gpt", audit: "camra-gpt", files: true }); S.sessions.set(s.id, s); S.running.add(s.id); await activate(s.id); await ended(s.id); await wait(300);
     const ok = s.swarm?.role === "lead" && !$("#swarm-bar").classList.contains("hidden") && S.sessions.get(s.id).swarm.phase === "split"; await rpc("worktree.discard", { id: s.id }); return ok || s; });
   await check("mcp rules", async () => { const r = await rpc("mcp.rules", { cwd: dir }); try { await rpc("mcp.allow", { cwd: dir, server: "absent", tools: null, on: true }); return "allowed"; } catch { } return !!r.servers && r.others.length === 0 || r; });
+  await check("files of the agent", async () => { const r = await rpc("history.list", { kind: "", q: "", project: null, offset: 0 }); await runCommand("/fichiers", ""); await wait(500);
+    const d = $(".it-dialog"), rows = d?.querySelectorAll(".fh-file").length; d?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return rows === r.files.length && !$(".it-dialog") || [rows, r]; });
+  await check("bug report", async () => { await openReport("La fenêtre reste blanche"); const j = $(".report-journal").value; if (!/démarrage \d/.test(j) || !/tool\.running/.test(j)) return j.slice(-400);
+    const png = document.createElement("canvas"); png.width = png.height = 40; const data = png.toDataURL(); const r = await rpc("bug.send", { message: "La fenêtre reste blanche", image: data, journal: j });
+    $(".dialog.report .btn.primary").click(); for (let i = 0; i < 50 && $(".dialog.report textarea"); i++) await wait(100); const end = $(".dialog.report").textContent; $(".dialog.report .btn").click(); return r.ok && /ticket/.test(end) && !$(".dialog.report") || [r, end]; });
   await rpc("session.delete", { id });
   testLog("done");
 })();

@@ -8,18 +8,19 @@ public sealed class GoalJob
 {
     public string Text { get; set; } = "";
     public string State { get; set; } = "active";   // active (only while the agent works) | paused | blocked | done
-    public string Why { get; set; } = "";           // paused: "" (by the user), limit, idle, error
+    public string Why { get; set; } = "";           // paused: "" (by the user), limit, budget, idle, error
     public string Note { get; set; } = "";          // blocked: what is missing; done: what was done
     public int Calls { get; set; }                  // model calls since the start or the last limit
     public int MaxCalls { get; set; }
     public bool Files { get; set; }                 // the files of the project may be changed without asking
+    public SpendCap Cap { get; set; } = new();      // what it spent, and may spend
     public int Start { get; set; }                  // number of messages when it started
 }
 
 /// <summary>
 /// /goal: the agent works on its own, answer after answer, until it says with update_goal that the goal is reached or that
 /// something only the user can solve blocks it. An answer that stops without saying it is sent back to work. It never works for
-/// nothing: a number of model calls chosen at the start, and a pause when it stops several times without doing anything.
+/// nothing: a number of model calls and a spending limit (Budget.cs) chosen at the start, and a pause when it stops several times without doing anything.
 /// Permissions stay the usual ones. Any stop (button, error, app closed) is a pause: the user resumes when they want.
 /// </summary>
 public static class Goals
@@ -30,7 +31,7 @@ public static class Goals
 
     public static bool Active(Session s) => s.Mode == "agent" && s.Goal is { State: "active" } && !Guided.Active(s);
 
-    public static void Start(Session s, string text, int max, bool files)
+    public static void Start(Session s, string text, int max, bool files, long cap = 0)
     {
         if (s.Private || s.Work) throw new Exception("Pas dans une conversation privée ni en mode Travail : ouvre une nouvelle conversation.");
         if (string.IsNullOrEmpty(s.Cwd) || !Directory.Exists(s.Cwd)) throw new Exception("Choisis d'abord un dossier de projet.");
@@ -40,7 +41,7 @@ public static class Goals
         if (!Limits.Contains(max)) throw new Exception("Limite inconnue.");
         if (Guided.Active(s)) throw new Exception("Quitte d'abord le parcours en cours.");
         s.Mode = "agent";
-        s.Goal = new GoalJob { Text = text, MaxCalls = max, Files = files, Start = s.Messages.Count };
+        s.Goal = new GoalJob { Text = text, MaxCalls = max, Files = files, Cap = Budget.New(cap), Start = s.Messages.Count };
     }
 
     public static void Resume(Session s)
@@ -48,6 +49,7 @@ public static class Goals
         if (s.Goal is not { State: not "done" } g) throw new Exception("Aucun objectif à reprendre.");
         if (Guided.Active(s)) throw new Exception("Quitte d'abord le parcours en cours.");
         if (g.Calls >= g.MaxCalls) g.Calls = 0; // the user accepts as many calls again
+        if (g.Why == "budget") g.Cap.Renew();   // idem: as much again
         s.Mode = "agent";
         (g.State, g.Why, g.Note) = ("active", "", "");
     }
@@ -63,7 +65,7 @@ public static class Goals
     /// <summary>For the screen.</summary>
     public static JsonObject? Shown(Session s) => s.Goal is not { } g ? null : new JsonObject
     {
-        ["text"] = g.Text, ["state"] = g.State, ["why"] = g.Why, ["note"] = g.Note, ["calls"] = g.Calls, ["max"] = g.MaxCalls,
+        ["text"] = g.Text, ["state"] = g.State, ["why"] = g.Why, ["note"] = g.Note, ["calls"] = g.Calls, ["max"] = g.MaxCalls, ["spent"] = g.Cap.Spent, ["cap"] = g.Cap.Max,
     };
 
     /// <summary>Tokens before the model's rate, if every call of a limit is used. Rough, rather too high than too low.</summary>
@@ -71,7 +73,7 @@ public static class Goals
     {
         long talk = Agent.Estimate(JsonValue.Create(s.Summary));
         lock (s) for (int i = Math.Min(s.SummaryUpTo, s.Messages.Count); i < s.Messages.Count; i++) talk += Agent.Estimate(s.Messages[i]);
-        var room = Math.Max(8000, Store.Instance.Settings.ContextLimit) * 85L / 100;
+        long room = Agent.Threshold(); // beyond, the conversation is summarized
         return new JsonObject(Limits.Select(n => KeyValuePair.Create(n.ToString(), (JsonNode?)(n * (Guided.PerCall(model) + Math.Min(room, talk + 700L * n))))));
     }
 
@@ -131,6 +133,14 @@ public static class Goals
             if (s.Goal!.Calls >= s.Goal.MaxCalls) { Pause(s.Goal, "limit"); return false; }
             s.Goal.Calls++;
             return true;
+        }
+
+        /// <summary>The call that Next just counted would go over the spending limit: it was not made.</summary>
+        public void Capped()
+        {
+            if (!Active(s)) return;
+            s.Goal!.Calls--;
+            Pause(s.Goal, "budget");
         }
 
         public void Count(int calls) { if (s.Goal is { } g && Active(s)) g.Calls += calls; }

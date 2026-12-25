@@ -72,6 +72,7 @@ public sealed class Bridge : IAgentHost
 
     public void Emit(string ev, JsonNode? data)
     {
+        if (ev is "turn.start" or "turn.end" or "tool.running") Journal.Add($"{ev} {data?["name"]}".TrimEnd());
         _remote?.OnEmit(ev, data);
         Post(new JsonObject { ["event"] = ev, ["data"] = data });
     }
@@ -89,6 +90,7 @@ public sealed class Bridge : IAgentHost
         }
         catch (Exception ex)
         {
+            if (method != "crash.js") Journal.Add("erreur " + method + " " + ex.GetType().Name, ex.Message);
             // fresh id node: the one above may already be attached to the failed reply
             Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message }, from);
         }
@@ -145,6 +147,8 @@ public sealed class Bridge : IAgentHost
                     ["windows"] = OperatingSystem.IsWindows(),
                     ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 };
+
+            case "app.started": return UpdateGuard.Started(); // the page is ready
 
             case "settings.get": return SettingsJson();
 
@@ -239,6 +243,8 @@ public sealed class Bridge : IAgentHost
             }
             case "changes.list": return Changes.List(S(p, "id"));
             case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
+            case "history.list": return await Task.Run(() => FileHistory.List(S(p, "kind"), S(p, "q"), p["project"]?.ToString(), p["offset"]?.GetValue<int>() ?? 0));
+            case "history.open": return await Task.Run(() => FileHistory.Open(S(p, "conversation"), S(p, "change"), p["reveal"]?.GetValue<bool>() == true));
             case "changes.undoInfo": return Changes.UndoInfo(S(p, "id"), p["index"]!.GetValue<int>());
             case "changes.revert": case "changes.undo": case "changes.redo":
                 if (_agent.IsRunning(S(p, "id"))) throw new Exception("Arrête d'abord la réponse en cours.");
@@ -442,6 +448,12 @@ public sealed class Bridge : IAgentHost
                 return await OnUi(() => { _form.Quick?.Fit(p["height"]?.GetValue<int>() ?? 0); return true; });
             case "quick.clipboard":
                 return await OnUi(QuickWindow.ReadClipboard);
+            case "quick.capture": // the user draws the part to show (Bubble.cs)
+                return await await OnUi(() => _form.AskCapture());
+            case "quick.shot":
+                return await OnUi(_form.TakeShot);
+            case "window.bubble":
+                return await OnUi(_form.ApplyBubble);
             case "quick.open": // go on in the main window
                 return await OnUi(() =>
                 {
@@ -829,6 +841,12 @@ public sealed class Bridge : IAgentHost
                 Crash.CaptureJs(S(p, "message"), S(p, "stack"));
                 return true;
 
+            // ---------------- bug report (report.js)
+            case "bug.open": // the window as it is before the dialog covers it
+                return new JsonObject { ["image"] = await await OnUi(_form.Picture), ["journal"] = Journal.Tail() };
+            case "bug.send":
+                return await BugReport.Send(S(p, "message"), S(p, "image"), S(p, "journal"), CancellationToken.None);
+
             case "session.compact":
             {
                 var s = Sess(p);
@@ -884,7 +902,7 @@ public sealed class Bridge : IAgentHost
             {
                 var s = Sess(p);
                 if (_agent.IsRunning(s.Id)) throw new Exception("Une réponse est déjà en cours dans cette session.");
-                if (method == "goal.start") Goals.Start(s, S(p, "goal"), p["max"]?.GetValue<int>() ?? 0, p["files"]?.GetValue<bool>() == true);
+                if (method == "goal.start") Goals.Start(s, S(p, "goal"), p["max"]?.GetValue<int>() ?? 0, p["files"]?.GetValue<bool>() == true, p["cap"]?.GetValue<long>() ?? 0);
                 else Goals.Resume(s);
                 var wide = s.Goal!.Files && !_agent.AllowProjectFiles(s);
                 try { _agent.Send(s, S(p, "text"), p["images"] as JsonArray); }
@@ -905,7 +923,7 @@ public sealed class Bridge : IAgentHost
             case "swarm.info": return Swarm.Estimate(S(p, "lead"), S(p, "worker"), S(p, "audit"));
             case "swarm.start":
             {
-                var s = await Swarm.Create(S(p, "cwd"), S(p, "text"), Store.Sold(S(p, "lead")), Store.Sold(S(p, "worker")), Store.Sold(S(p, "audit")), p["files"]?.GetValue<bool>() == true);
+                var s = await Swarm.Create(S(p, "cwd"), S(p, "text"), Store.Sold(S(p, "lead")), Store.Sold(S(p, "worker")), Store.Sold(S(p, "audit")), p["files"]?.GetValue<bool>() == true, p["cap"]?.GetValue<long>() ?? 0);
                 if (s.Swarm!.Files) _agent.AllowProjectFiles(s);
                 var sum = Store.Summary(s);
                 _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
@@ -1065,6 +1083,16 @@ public sealed class Bridge : IAgentHost
             case "devtools":
                 await OnUi(() => { _form.OpenDevTools(); return true; });
                 return true;
+
+            case "window.theme": // the page has the themes: it says which background is on screen
+            {
+                var color = Welcome.ColorOf(S(p, "color"));
+                store.ChangeSettings(st => st.WindowColor = $"#{color.R:x2}{color.G:x2}{color.B:x2}");
+                await OnUi(() => { _form.SetColor(color); return true; });
+                return true;
+            }
+            case "welcome.trial": return await Task.Run(() => Welcome.TrialFolder());
+            case "welcome.look": return await Task.Run(() => Welcome.Look(S(p, "path")));
 
             case "window.title":
                 await OnUi(() => { _form.Text = S(p, "title"); return true; });

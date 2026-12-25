@@ -36,6 +36,12 @@ public static class Changes
     static string Dir(string sessionId) => System.IO.Path.Combine(Store.Instance.DataDir, "changes", new string(sessionId.Where(char.IsLetterOrDigit).ToArray()));
     static string IndexPath(string sessionId) => System.IO.Path.Combine(Dir(sessionId), "index.json");
 
+    /// <summary>Last write time of the list (ticks, 0 = no change kept for this conversation).</summary>
+    public static long Stamp(string sessionId)
+    {
+        try { var p = IndexPath(sessionId); return File.Exists(p) ? File.GetLastWriteTimeUtc(p).Ticks : 0; } catch { return 0; }
+    }
+
     static List<Entry> Load(string sessionId)
     {
         try { return JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(IndexPath(sessionId)), Store.Json) ?? new(); }
@@ -203,7 +209,7 @@ public static class Changes
             var before = e.Existed && e.Before != "" ? ReadText(System.IO.Path.Combine(Dir(sessionId), e.Before)) : "";
             var next = list.Skip(i + 1).FirstOrDefault(x => string.Equals(x.Path, e.Path, StringComparison.OrdinalIgnoreCase));
             var after = next != null ? (next.Existed && next.Before != "" ? ReadText(System.IO.Path.Combine(Dir(sessionId), next.Before)) : "") : ReadText(e.Path);
-            return new JsonObject { ["path"] = e.Path, ["before"] = before, ["after"] = after, ["existed"] = e.Existed };
+            return new JsonObject { ["path"] = e.Path, ["before"] = before, ["after"] = after, ["existed"] = e.Existed, ["changed"] = next == null && !e.Reverted && e.After is { } print && print != Print(e.Path) };
         }
     }
 

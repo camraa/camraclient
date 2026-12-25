@@ -48,6 +48,19 @@ public class MainWindowTests
             await Eval("rpc('update.check').then(() => window.checked = true, () => window.checked = true); document.querySelector('#btn-settings').click()");
             await Until("the settings did not open", "S.view === 'settings'");
             await Until("no answer to the update check", "window.checked === true");
+
+            // a theme: the page, then the title bar and the background of the window; the guide of the first launch opens and closes
+            await Eval("saveSettings({ theme: 'light' })");
+            await Until("the page is not light", "document.documentElement.dataset.theme === 'light' && Themes.now.bg === '#f4f3f8'");
+            for (var i = 0; i < 40 && form.BackColor.R != 0xf4; i++) await Task.Delay(250);
+            Assert.Equal(System.Drawing.Color.FromArgb(0xf4, 0xf3, 0xf8), form.BackColor);
+            Assert.Equal("#f4f3f8", Store.Instance.Settings.WindowColor);
+            await Eval("saveSettings({ theme: 'camra' }); Guide.close?.(); openGuide('folder')");
+            await Until("the guide did not open", "document.querySelectorAll('.first-run-card').length >= 2");
+            await Eval("Guide.close()");
+            // bug report: the picture of the window, in the canvas of the dialog
+            await Eval("S.settings.hasKey = true; openReport('La fenêtre reste blanche')");
+            await Until("no picture of the window in the bug report", "(document.querySelector('.report-shot')?.width ?? 0) > 400 && document.querySelector('.report-part input[type=checkbox]').checked");
         }
         finally { form.Invoke(() => form.Quit(ask: false)); }
     }

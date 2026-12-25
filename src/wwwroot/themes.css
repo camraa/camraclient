@@ -1,0 +1,62 @@
+/* The themes of the interface (themes.js). The default one, "camra", is :root in app.css.
+   They work on any element, so that the choice in the settings shows each theme with its own colours. */
+[data-theme=camra]{
+  --bg:#0b0a10; --panel:#0f0e15; --surface:#13121a; --surface2:#1a1824; --surface3:#221f2e; --code:#0e0d14;
+  --text:#f2f0f7; --muted:#8c889c; --dim:#5f5b6e;
+}
+[data-theme=black]{
+  --bg:#000000; --panel:#070708; --surface:#0c0c0e; --surface2:#161619; --surface3:#222226; --code:#08080a;
+  --text:#f4f4f6; --muted:#98989f; --dim:#66666e;
+}
+[data-theme=night]{
+  --bg:#0a101c; --panel:#0d1422; --surface:#111a2a; --surface2:#182337; --surface3:#213049; --code:#0c1320;
+  --text:#e9effa; --muted:#93a1bc; --dim:#63718d;
+}
+[data-theme=forest]{
+  --bg:#0a120e; --panel:#0d1612; --surface:#111c16; --surface2:#18261f; --surface3:#21342a; --code:#0c1511;
+  --text:#eaf4ee; --muted:#8fa79a; --dim:#61776b;
+}
+[data-theme=coffee]{
+  --bg:#14100d; --panel:#181410; --surface:#1d1814; --surface2:#28211b; --surface3:#352c24; --code:#17130f;
+  --text:#f6efe8; --muted:#ae9f91; --dim:#7b6d60;
+}
+:is([data-theme=light],[data-theme=sand]){
+  color-scheme:light; --shade:.3; --knob:#8b8799;
+  --amber:#9a5200; --cyan:#0e7490; --ok:#0a7547; --err:#c22424; --warn:#8f5a00;
+  --add-text:#0b5535; --del-text:#8f1a1a; --tok-k:#6a35c9; --tok-s:#1b6e37; --tok-c:#6f6b7d;
+}
+/* charts: the order made for white paper (LIGHT in charts.js) */
+:is([data-theme=light],[data-theme=sand]) .ch-box{--ch-1:#6a4ce2;--ch-2:#f47230;--ch-3:#00b894;--ch-4:#f2a600;--ch-5:#257de0;--ch-6:#ee7fac;--ch-7:#008a17}
+[data-theme=light]{
+  --bg:#f4f3f8; --panel:#eceaf2; --surface:#faf9fc; --surface2:#ffffff; --surface3:#e8e5f0; --code:#fbfafd; --code-text:#3a3549;
+  --line:rgba(27,20,60,.1); --line2:rgba(27,20,60,.18);
+  --text:#1b1826; --muted:#5f5a70; --dim:#7a7589;
+}
+[data-theme=sand]{
+  --bg:#f6f0e4; --panel:#eee5d4; --surface:#fbf7ee; --surface2:#fffdf8; --surface3:#eadfca; --code:#fcf9f2; --code-text:#43382a;
+  --line:rgba(70,45,10,.12); --line2:rgba(70,45,10,.2);
+  --text:#2b2318; --muted:#695c49; --dim:#857660;
+}
+
+/* the choice, in Settings > Appearance */
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.theme-opt{display:flex;flex-direction:column;padding:0;border:1px solid var(--line2);border-radius:12px;overflow:hidden;text-align:left;font-size:12.5px;color:var(--text)}
+.theme-opt:hover{border-color:var(--muted)}
+.theme-opt[aria-checked=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.theme-opt:focus-visible,.swatch:focus-visible,.accent-any:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.theme-opt>span:last-child{padding:7px 10px}
+.theme-pv{position:relative;display:block;height:68px;background:var(--bg);overflow:hidden}
+.theme-pv i{position:absolute;border-radius:3px}
+.theme-pv .p1{left:0;top:0;bottom:0;width:26%;border-radius:0;background:var(--panel)}
+.theme-pv .p2{left:34%;top:14px;width:42%;height:5px;background:var(--text)}
+.theme-pv .p3{left:34%;top:25px;width:30%;height:4px;background:var(--muted)}
+.theme-pv .p4{left:34%;right:10px;bottom:10px;height:16px;border-radius:5px;background:var(--surface2);box-shadow:inset 0 0 0 1px var(--line2)}
+.theme-pv .p5{right:14px;bottom:14px;width:8px;height:8px;background:var(--accent)}
+.theme-pv .p6{left:6px;top:14px;width:14%;height:4px;background:var(--dim)}
+/* "like the system": half light, half dark */
+.theme-pv.both>span{position:absolute;inset:0;background:var(--bg)}
+.theme-pv.both>span+span{clip-path:polygon(100% 0,100% 100%,0 100%)}
+.accent-any{position:relative;width:26px;height:26px;border-radius:50%;border:2px solid transparent;background:conic-gradient(#f87171,#f5a524,#34d399,#22d3ee,#8b5cf6,#f472b6,#f87171);cursor:pointer}
+.accent-any.sel{border-color:var(--text);background:var(--mine)}
+.accent-any input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.swatches{align-items:center;flex-wrap:wrap}

@@ -257,6 +257,14 @@ public static class SiteClient
         return await Account(path, body, ct, key);
     }
 
+    public static async Task<JsonNode?> Bug(JsonObject body, CancellationToken ct)
+    {
+        var key = Store.Instance.ApiKey;
+        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour signaler un bug.");
+        try { return await Account("/api/app/bug", body, ct, key); }
+        catch (ApiException ex) when (ex.Status == 404) { throw new ApiException(404, "Le signalement n'est pas encore disponible sur le site."); }
+    }
+
     // Memory between conversations, shared with CAMRA Web. See camra-api memory.js.
     static readonly System.Text.RegularExpressions.Regex MemoryPath = new("^/api/memory(/delete|/prefs)?$");
 

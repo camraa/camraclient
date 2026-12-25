@@ -26,6 +26,10 @@ public sealed class Agent(IAgentHost bridge)
     readonly ConcurrentDictionary<string, bool> _noTests = new();     // sessions where the user refused the test run (AutoTest.cs)
     readonly ConcurrentDictionary<string, bool> _remote = new();      // turns asked from camra.fr: every write/command needs an explicit "allow"
 
+    readonly ConcurrentDictionary<string, SpendCap> _caps = new();    // what the running turns may spend (Budget.cs)
+
+    SpendCap? CapOf(Session s) => _caps.GetValueOrDefault(s.Id);
+
     /// <summary>The turn running in this session was asked from camra.fr (Remote.cs).</summary>
     public bool IsRemote(string id) => _remote.ContainsKey(id);
 
@@ -186,7 +190,8 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <param name="research">Depth of a deep research (Research.cs): the answer is a report instead of a normal turn.</param>
-    public void Send(Session s, string text, JsonArray? images, bool remote = false, string research = "")
+    /// <param name="cap">What it may spend, when it works for another conversation (a team); null = its own limit.</param>
+    public void Send(Session s, string text, JsonArray? images, bool remote = false, string research = "", SpendCap? cap = null)
     {
         if (research != "" && !Research.Depths.ContainsKey(research)) throw new ArgumentException("Profondeur de recherche inconnue.");
         if (research != "" && !Store.Instance.Settings.WebTools) throw new InvalidOperationException("La recherche web est coupée dans les réglages.");
@@ -211,6 +216,11 @@ public sealed class Agent(IAgentHost bridge)
         if (remote) _remote[s.Id] = true;
         // the answer to what blocked the goal: the work goes on
         else if (s.Goal?.State == "blocked" && research == "" && !Guided.Active(s)) Goals.Resume(s);
+        // a deep research has its own price, shown before it starts
+        cap ??= Goals.Active(s) ? s.Goal!.Cap : s.Swarm is { Role: "lead", Phase: not "done" } team ? team.Cap
+            : research == "" && Store.Instance.Settings.MessageCap is > 0 and var max ? new SpendCap { Max = max } : null;
+        if (cap != null && cap == s.Swarm?.Cap) cap.Renew(); // the team waited for this message
+        if (cap != null) _caps[s.Id] = cap;
         try
         {
             if (s.Title == "New conversation" && text.Trim() != "")
@@ -223,6 +233,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
+            _caps.TryRemove(s.Id, out _);
             throw;
         }
         _ = RunTurn(s, cts, research);
@@ -396,6 +407,7 @@ public sealed class Agent(IAgentHost bridge)
     {
         bridge.Emit("turn.start", new JsonObject { ["sessionId"] = s.Id });
         string? error = null;
+        CapReached? capped = null;
         StringBuilder text = new(), think = new(); // the answer being received, kept if it is cut
         try
         {
@@ -427,16 +439,24 @@ public sealed class Agent(IAgentHost bridge)
                 var onlyTests = (goal.Claimed || audited) && TestsDue();
                 if (!onlyTests && !goal.Next()) { stopped = true; break; }
                 ShowGoal();
+                if (Swarm.Lead(s)) ShowSwarm();
                 var last = guided.Next();   // the limit of a guided job: this answer has no tools
                 var useTools = !noTools && !last;
                 if (guided.State() is { } job) bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = job });
                 ChatResult r;
                 try
                 {
-                    r = onlyTests ? new ChatResult() : await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
+                    r = onlyTests ? new ChatResult() : await Budget.Ask(CapOf(s), Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
                         t => Partial(text, "msg.delta", t),
                         t => Partial(think, "msg.reasoning", t),
                         cts.Token);
+                }
+                catch (CapReached ex)
+                {
+                    capped = ex;
+                    goal.Capped();
+                    stopped = true;
+                    break;
                 }
                 catch (ApiException ex) when (useTools && ex.Status == 400 && ex.Message.Contains("tool", StringComparison.OrdinalIgnoreCase))
                 {
@@ -544,7 +564,8 @@ public sealed class Agent(IAgentHost bridge)
                         {
                             (sub, swarmShown) = await Audit(s, tc.Id, remoteTurn, cts.Token);
                             result = sub.Text;
-                            audited = swarmShown["ok"]!.GetValue<bool>();
+                            audited = swarmShown?["ok"]!.GetValue<bool>() == true;
+                            capped = sub.Capped;
                             ShowSwarm();
                         }
                     }
@@ -702,12 +723,14 @@ public sealed class Agent(IAgentHost bridge)
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
+                if (capped != null) { stopped = true; break; } // the review could not be paid for: the work is not finished
                 if (last || goal.Ended && !(goal.Claimed && TestsDue()) || !Goals.Active(s) && (finished && !goal.Claimed && !Swarm.AuditDue(s) || audited && !TestsDue())) { stopped = true; break; }
                 await MaybeCompact(s, cts.Token, false);
             }
-            if (!stopped)
+            if (!stopped || capped != null && s.Goal?.Why != "budget") // a goal says it in its own bar
             {
-                var limit = new JsonObject { ["role"] = "assistant", ["content"] = L.T("Je me suis arrêté après {0} étapes, la limite pour une seule réponse. Le travail n'est peut-être pas fini.", maxSteps), ["model"] = s.Model, ["ts"] = Now, ["cut"] = "steps" };
+                var limit = new JsonObject { ["role"] = "assistant", ["content"] = capped != null ? CapText(capped)
+                    : L.T("Je me suis arrêté après {0} étapes, la limite pour une seule réponse. Le travail n'est peut-être pas fini.", maxSteps), ["model"] = s.Model, ["ts"] = Now, ["cut"] = capped != null ? "budget" : "steps" };
                 AddMsg(s, limit);
                 bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = limit.DeepClone() });
             }
@@ -718,13 +741,14 @@ public sealed class Agent(IAgentHost bridge)
             }
         }
         catch (OperationCanceledException) { error = "Arrêté."; }
-        catch (Exception ex) { error = ex.Message; }
+        catch (Exception ex) { error = ex.Message; Journal.Add("erreur de réponse " + ex.GetType().Name, ex.Message); }
         finally
         {
             new Goals.Turn(s).Close(error);
-            if (error == null && s.Swarm is { Role: "lead", Phase: "check", Audits: > 0 } team) team.Phase = "done"; // reviewed, and nothing more to correct
+            if (error == null && capped == null && s.Swarm is { Role: "lead", Phase: "check", Audits: > 0 } team) team.Phase = "done"; // reviewed, and nothing more to correct
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
+            _caps.TryRemove(s.Id, out _);
             bridge.BrowserDone(s.Id);
             bridge.PcDone(s.Id);
             s.Unread = true;
@@ -752,6 +776,13 @@ public sealed class Agent(IAgentHost bridge)
             bridge.SyncSoon();
             _ = Task.Run(() => Prepare(s));
         }
+    }
+
+    static string CapText(CapReached c)
+    {
+        return c.Cap.Spent > 0
+            ? L.T("Je me suis arrêté avant de dépasser ton plafond de dépense : environ {0} tokens de ton solde utilisés sur {1}. Le travail n'est peut-être pas fini. Si tu continues, je pourrai dépenser autant une nouvelle fois.", L.Millions(c.Cap.Spent), L.Millions(c.Cap.Max))
+            : L.T("Rien n'a été envoyé : cette réponse demanderait environ {0} tokens de ton solde rien que pour commencer, plus que ton plafond de {1}. Monte le plafond, ou résume la conversation avec /compact.", L.Millions(c.Needed), L.Millions(c.Cap.Max));
     }
 
     /// <summary>Deep research: the report is one message, with what was searched and read ("steps", for the screens only).</summary>
@@ -867,8 +898,9 @@ public sealed class Agent(IAgentHost bridge)
                 bridge.Emit("session.updated", Store.Summary(w));
             }
             Stage("work");
-            foreach (var (w, t) in made.Zip(tasks)) Send(w, t.Text, null);
-            while (made.Any(w => IsRunning(w.Id))) await Task.Delay(150, ct);
+            foreach (var (w, t) in made.Zip(tasks)) Send(w, t.Text, null, cap: team.Cap);
+            for (var spent = team.Cap.Spent; made.Any(w => IsRunning(w.Id)); await Task.Delay(150, ct))
+                if (team.Cap.Spent != spent) { spent = team.Cap.Spent; show(); }
         }
         catch (Exception ex)
         {
@@ -889,7 +921,8 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <summary>Another agent, who can only read, reviews everything the team changed.</summary>
-    async Task<(SubResult Report, JsonObject Shown)> Audit(Session lead, string callId, bool remote, CancellationToken ct)
+    /// <returns>Shown = null when the spending limit stopped it: it does not count as a review.</returns>
+    async Task<(SubResult Report, JsonObject? Shown)> Audit(Session lead, string callId, bool remote, CancellationToken ct)
     {
         var team = lead.Swarm!;
         await Swarm.Settle(lead);
@@ -898,6 +931,7 @@ public sealed class Agent(IAgentHost bridge)
         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = lead.Id, ["callId"] = callId, ["name"] = Swarm.AuditTool, ["summary"] = "" });
         var task = await Swarm.AuditTask(lead, request);
         var r = task == "" ? new SubResult("Aucun changement à relire.\nVERDICT : OK", 0, 0) : await SubAgent(lead, callId, task, "", remote, ct, Swarm.Auditor, team.AuditModel, Swarm.AuditSteps);
+        if (r.Capped != null) return (r, null);
         var ok = Swarm.Passed(r.Text);
         var left = team.Workers.Where(w => w.State is "conflict" or "error").Select(w => w.Title).ToList();
         if (left.Count > 0) ok = false;
@@ -943,7 +977,7 @@ public sealed class Agent(IAgentHost bridge)
 
     // ---------------- sub-agents ----------------
 
-    sealed record SubResult(string Text, long Prompt, long Completion, int Calls = 0, string Model = "");
+    sealed record SubResult(string Text, long Prompt, long Completion, int Calls = 0, string Model = "", CapReached? Capped = null);
     internal const int SubSteps = 25;
     static readonly SemaphoreSlim SubGate = new(4, 4);
 
@@ -995,7 +1029,7 @@ public sealed class Agent(IAgentHost bridge)
                 else ((JsonArray)p["messages"]!).Add(new JsonObject { ["role"] = "user", ["content"] = "Arrête les recherches et rédige ton compte rendu maintenant." });
                 if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
                 calls++;
-                var r = await ApiClient.StreamChat(p, _ => { }, _ => { }, ct);
+                var r = await Budget.Ask(CapOf(s), p, _ => { }, _ => { }, ct);
                 prompt += r.PromptTokens;
                 completion += r.CompletionTokens;
                 last = r.Content;
@@ -1023,6 +1057,7 @@ public sealed class Agent(IAgentHost bridge)
             return new((role == null ? "" : Plugins.Heading(role)) + (last.Trim() == "" ? "Le sous-agent n'a rien rapporté." : last.Trim()), prompt, completion, calls, me.Model);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (CapReached ex) { return new("Arrêté : le plafond de dépense choisi par l'utilisateur est atteint, la recherche n'est pas terminée.", prompt, completion, calls - 1, Store.Sold(model != "" ? model : s.Model), ex); }
         catch (Exception ex) { return new("Erreur du sous-agent : " + ex.Message, prompt, completion, calls, Store.Sold(model != "" ? model : s.Model)); }
         finally { SubGate.Release(); }
     }
@@ -1047,7 +1082,8 @@ public sealed class Agent(IAgentHost bridge)
         return -1;
     }
 
-    int Threshold()
+    /// <summary>Tokens of conversation the model can take.</summary>
+    static int Full()
     {
         var st = Store.Instance.Settings;
         var limit = Math.Max(8000, st.ContextLimit);
@@ -1058,12 +1094,16 @@ public sealed class Agent(IAgentHost bridge)
         return Math.Max(4000, limit - reserve);
     }
 
+    /// <summary>Tokens of conversation from which it is summarized: every message sends (and pays) all of them again.</summary>
+    internal static int Threshold() => Store.Instance.Settings is { AutoCompact: true, SummaryAt: > 0 and var at } ? Math.Min(Full(), Math.Max(20_000, at)) : Full();
+
     /// <summary>First message that a new checkpoint leaves as it is; SummaryUpTo = nothing to summarize.</summary>
-    internal static int KeepFrom(Session s)
+    /// <param name="inside">Cut in the last answer, even if older questions could be summarized alone.</param>
+    internal static int KeepFrom(Session s, bool inside = false)
     {
         var retained = Store.Instance.Settings.RetainedTokens;
         int count = s.Messages.Count, keepFrom = LastUser(s), kept = 0;
-        if (keepFrom > s.SummaryUpTo)
+        if (keepFrom > s.SummaryUpTo && !inside)
         {
             for (int i = count - 1; i > s.SummaryUpTo; i--)
             {
@@ -1084,22 +1124,36 @@ public sealed class Agent(IAgentHost bridge)
         return s.SummaryUpTo;
     }
 
-    int Total(Session s)
+    static int Total(Session s) => Estimate(JsonValue.Create(s.Summary)) + Sent(s, s.SummaryUpTo);
+
+    /// <summary>Tokens of the messages sent when the summary goes up to <paramref name="from"/>, the question included (BuildMessages).</summary>
+    static int Sent(Session s, int from)
     {
-        int total = Estimate(JsonValue.Create(s.Summary));
+        int total = 0;
         lock (s)
         {
-            for (int i = s.SummaryUpTo; i < s.Messages.Count; i++) total += Estimate(s.Messages[i]);
-            if (LastUser(s) is >= 0 and var q && q < s.SummaryUpTo) total += Estimate(s.Messages[q]);
+            for (int i = from; i < s.Messages.Count; i++) total += Estimate(s.Messages[i]);
+            if (LastUser(s) is >= 0 and var q && q < from) total += Estimate(s.Messages[q]);
         }
         return total;
     }
 
+    const int SummaryTokens = 1500, PaidBackIn = 3;
+
+    /// <summary>A summary is a call too, with the hidden instructions of the model: it must cost less than what it saves on the next three calls.</summary>
+    internal static bool Worth(Session s, int keepFrom)
+    {
+        var model = SummaryModelOf(s);
+        var price = Budget.Cost(model, Budget.Hidden(model) + Transcript(s, keepFrom).Length / 4 + SummaryTokens);
+        return Budget.Cost(Store.Sold(s.Model), Total(s) - Sent(s, keepFrom) - SummaryTokens) * PaidBackIn >= price;
+    }
+
+    static string SummaryModelOf(Session s) => Store.Sold(Store.Instance.Settings.SummaryModel is { Length: > 0 } m ? m : s.Model);
+
     static string Cut(string text) => text.Length > 4000 ? text[..4000] + " […]" : text;
 
-    async Task<string> BuildSummary(Session s, int keepFrom, CancellationToken ct)
+    static string Transcript(Session s, int keepFrom)
     {
-        var st = Store.Instance.Settings;
         var transcript = new StringBuilder();
         if (s.Summary != "") transcript.Append("Résumé précédent :\n").Append(s.Summary).Append("\n\n");
         for (int i = s.SummaryUpTo; i < keepFrom; i++)
@@ -1111,15 +1165,19 @@ public sealed class Agent(IAgentHost bridge)
             if (m?["tool_calls"] is JsonArray tcs)
                 foreach (var tc in tcs) transcript.Append("  → outil ").Append(tc?["function"]?["name"]).Append(' ').Append(Cut(tc?["function"]?["arguments"]?.ToString() ?? "")).Append('\n');
         }
-        var model = Store.Sold(string.IsNullOrEmpty(st.SummaryModel) ? s.Model : st.SummaryModel);
+        return transcript.ToString();
+    }
+
+    async Task<string> BuildSummary(Session s, int keepFrom, CancellationToken ct)
+    {
         var payload = new JsonObject
         {
-            ["model"] = model,
+            ["model"] = SummaryModelOf(s),
             ["messages"] = new JsonArray(
-                new JsonObject { ["role"] = "system", ["content"] = "Tu résumes des conversations de travail pour qu'un assistant puisse continuer sans perte d'information. Conserve : objectifs, décisions, fichiers touchés, état actuel, prochaines étapes, détails techniques importants. Sois dense et factuel." },
-                new JsonObject { ["role"] = "user", ["content"] = "Résume cette conversation :\n\n" + transcript })
+                new JsonObject { ["role"] = "system", ["content"] = "Tu résumes des conversations de travail pour qu'un assistant puisse continuer sans perte d'information. Conserve : objectifs, décisions, consignes et préférences de l'utilisateur, fichiers touchés, état actuel, erreurs rencontrées, prochaines étapes, détails techniques importants. Recopie exactement les noms, chemins, valeurs et commandes utiles à la suite. Sois dense et factuel : 800 mots au plus." },
+                new JsonObject { ["role"] = "user", ["content"] = "Résume cette conversation :\n\n" + Transcript(s, keepFrom) })
         };
-        var r = await ApiClient.StreamChat(payload, _ => { }, _ => { }, ct);
+        var r = await Budget.Ask(CapOf(s), payload, _ => { }, _ => { }, ct);
         s.PromptTokens += r.PromptTokens;            // the summary is paid for too: part of the conversation's cost
         s.CompletionTokens += r.CompletionTokens;
         return r.Content.Trim();
@@ -1127,11 +1185,12 @@ public sealed class Agent(IAgentHost bridge)
 
     void Apply(Session s, string summary, int upTo)
     {
+        var before = Total(s);
         s.Summary = summary;
         s.SummaryUpTo = upTo;
         s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1;
         Store.Instance.SaveSession(s);
-        bridge.Emit("session.compacted", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = upTo, ["summary"] = s.Summary });
+        bridge.Emit("session.compacted", new JsonObject { ["sessionId"] = s.Id, ["upTo"] = upTo, ["summary"] = s.Summary, ["saved"] = Math.Max(0, Budget.Cost(Store.Sold(s.Model), before - Total(s))) });
     }
 
     /// <summary>False when the conversation was cleared or rewound while its summary was being written.</summary>
@@ -1145,36 +1204,39 @@ public sealed class Agent(IAgentHost bridge)
         var st = Store.Instance.Settings;
         if (!force && !st.AutoCompact) return false;
         if (!force && Total(s) < Threshold()) return false;
-        var keepFrom = KeepFrom(s);
-        if (keepFrom <= s.SummaryUpTo) return false;
 
         // checkpoint prepared in the background and still valid → instant
-        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo && s.PrepUpTo > s.SummaryUpTo && s.PrepUpTo <= keepFrom)
+        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo && s.PrepUpTo > s.SummaryUpTo && s.PrepUpTo <= KeepFrom(s))
         {
             Apply(s, s.PrepSummary, s.PrepUpTo);
-            if (!force && Total(s) < Threshold()) return true;
-            keepFrom = KeepFrom(s);
-            if (keepFrom <= s.SummaryUpTo) return true;
+            if (force || Total(s) < Threshold()) return true;
         }
+        var keepFrom = KeepFrom(s);
+        // the current answer alone would still be too long: one summary for all of it, not one before it and one inside
+        if (!force && Estimate(JsonValue.Create(s.Summary)) + Sent(s, keepFrom) >= Threshold()) keepFrom = Math.Max(keepFrom, KeepFrom(s, true));
+        if (keepFrom <= s.SummaryUpTo) return false;
+        if (!force && Total(s) < Full() && !Worth(s, keepFrom)) return false;
 
         bridge.Emit("notice", new JsonObject { ["sessionId"] = s.Id, ["text"] = "Création d'un checkpoint de la conversation…" });
         var last = s.Messages[keepFrom - 1];
-        var summary = await BuildSummary(s, keepFrom, ct);
+        string summary;
+        try { summary = await BuildSummary(s, keepFrom, ct); }
+        catch (CapReached) when (!force) { return false; } // the next call says it
         if (summary == "" || !StillThere(s, keepFrom, last)) return false;
         Apply(s, summary, keepFrom);
-        if (!force) await MaybeCompact(s, ct, false); // the current answer alone can still be too long
         return true;
     }
 
+    /// <remarks>Not when the conversation is summarized early to spend less: a summary made too soon is paid for, and may never be used.</remarks>
     /// <summary>Background preparation: once the context passes 70 % of the threshold, pre-compute the next checkpoint.</summary>
     public async Task Prepare(Session s)
     {
         var st = Store.Instance.Settings;
-        if (!st.AutoCompact || !st.BgPrepare || IsRunning(s.Id)) return;
+        if (!st.AutoCompact || !st.BgPrepare || st.SummaryAt > 0 || IsRunning(s.Id)) return;
         if (Total(s) < Threshold() * 0.7) return;
         var keepFrom = KeepFrom(s);
         if (keepFrom <= s.SummaryUpTo) return;
-        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo && s.PrepUpTo == keepFrom) return;
+        if (s.PrepSummary != "" && s.PrepBase == s.SummaryUpTo) return; // one is ready: not another paid one after each answer
         try
         {
             var baseUpTo = s.SummaryUpTo;

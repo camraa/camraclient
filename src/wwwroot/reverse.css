@@ -83,6 +83,6 @@
 .dialog.rv p{margin:0 0 10px}
 .rv-bytes{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;max-width:560px;font:11.5px/1 var(--mono);text-align:center}
 .rv-bytes span{padding:6px 0;border-radius:4px;background:var(--surface2)}
-.rv-bytes .f0{background:#5b3fb0}.rv-bytes .f1{background:#1f6f8b}.rv-bytes .f2{background:#1d7a55}.rv-bytes .f3{background:#8a6212}.rv-bytes .f4{background:#94366a}.rv-bytes .f5{background:#3f57b5}
+.rv-bytes [class*=f]{color:#fff}.rv-bytes .f0{background:#5b3fb0}.rv-bytes .f1{background:#1f6f8b}.rv-bytes .f2{background:#1d7a55}.rv-bytes .f3{background:#8a6212}.rv-bytes .f4{background:#94366a}.rv-bytes .f5{background:#3f57b5}
 .rv-bytes .bad{outline:2px solid var(--err);outline-offset:-2px}
 @media (max-width:820px){.rv-body.split{grid-template-columns:1fr;grid-template-rows:38% 1fr}.rv-name{grid-template-columns:1fr 1fr}}

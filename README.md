@@ -25,6 +25,11 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Solde** du compte affiché en haut (via `GET /v1/account`).
 - **Instructions personnalisées**, couleur d'accent, fond animé, polices, zoom, largeur du fil.
 
+### Premier lancement et thèmes (prochaine version)
+
+- **Premier lancement guidé** (`first-run.js`, `Welcome.cs`) : compte ou clé, dossier (ou un dossier d'essai vide dans Documents), puis un premier essai prêt à lancer. Le guide reprend où il s'est arrêté (`firstRun` dans les réglages). À revoir dans Réglages → À propos.
+- **Thèmes** (`themes.css`, `themes.js`) : Camra, Noir profond, Bleu nuit, Forêt, Café, Clair, Sable, ou comme Windows, et une couleur d'accent libre, ajustée si elle est illisible. Dans une feuille de style, utiliser les variables (`--bg`, `--panel`, `--surface`, `--code`, `--text`…) et jamais une couleur écrite en dur : elle serait fausse dans un thème clair. Test : `node --test tests/themes/themes.test.js`.
+
 ### Nouveautés v0.2
 
 - **Barre de menus** (logo en haut à gauche) : Fichier, Édition, Affichage, Aller à, Fenêtre, Aide.
@@ -32,6 +37,7 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Serveurs MCP** (stdio) : leurs outils deviennent disponibles pour l'agent, avec autorisation à chaque appel. État, journal, redémarrage.
 - **Menu Extensions** (bouton de la barre du haut, v0.9) : MCP (interrupteur par serveur), Plugins (catalogue), Skills. « Ajouter un serveur avec CAMRA » ouvre une conversation Agent avec la demande de configuration déjà collée. Les serveurs sont dans `%USERPROFILE%\.config\camra\mcp.json` (format `mcpServers` standard, relu automatiquement) ; l'activation reste dans l'app, jamais dans le fichier.
 - **Hooks** (Extensions > Hooks, `/hooks`) : une commande à toi, lancée avant une action de l'agent (elle peut la refuser), après, ou quand il a fini. Elle lit `CAMRA_TOOL`, `CAMRA_FILE`, `CAMRA_DETAIL` et `CAMRA_PROJECT` dans son environnement. Les hooks sont dans les réglages de l'app seulement : ouvrir un projet n'en ajoute jamais.
+- **Fichiers modifiés** (barre latérale, `/fichiers`, `src/FileHistory.cs`) : tous les fichiers créés, modifiés ou déplacés par l'agent, tous projets réunis, avec recherche, comparaison et retour à la conversation. La liste vient des modifications déjà gardées par conversation (`src/Changes.cs`) : rien de plus n'est enregistré, rien n'y vient d'une conversation privée, et les fichiers touchés par une commande n'y sont pas.
 - **Objectif** (`/goal`, `src/Goal.cs`) : l'agent travaille seul jusqu'à ce que l'objectif soit atteint, ou qu'il ait besoin de l'utilisateur. Pause, reprise, et pause automatique après 30, 60 ou 120 appels au modèle. Le coût au plus est affiché avant de lancer.
 - **Équipe** (`/swarm`, `src/Swarm.cs`) : un coordinateur découpe la tâche, deux agents la font en même temps dans leurs copies git, CAMRA réunit leur travail, un vérificateur relit tout (deux fois au plus). Le projet ne change que quand l'utilisateur fusionne.
 - **Tâches** (`/todo`) : la liste de tâches de la conversation, modifiable à la main ; `/todo texte` en ajoute une.
@@ -154,7 +160,8 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Tâches programmées** : prompts lancés tous les jours, en semaine, certains jours, à une date précise ou toutes les N heures (CAMRA doit être ouvert ; un bouton active le lancement avec Windows et la fermeture dans la zone de notification). L'agent peut en créer une à ta demande (`schedule_task`, `src/Schedule.cs`) : il demande toujours l'autorisation, et la tâche n'agit jamais sans demander tant que tu ne l'as pas permis dans les Réglages.
 - **Agents en parallèle** (`/parallel`) : jusqu'à 4 agents, chacun dans sa copie du projet (git worktree), avec une tâche chacun ou la même pour tous. Une barre montre où en est chacun et ce qu'il a changé (`src/ParallelAgents.cs`).
 - **Commit et pull request** : panneau Git, `/commit` et `/pr` (`src/GitPublish.cs`). Branche, messages et description sont écrits par CAMRA. La pull request est créée avec `gh` s'il est installé et connecté, sinon la page GitHub, GitLab ou Bitbucket s'ouvre déjà remplie. Jamais d'envoi forcé ; les nouveaux fichiers qui ressemblent à des secrets (`.env`, clés…) sont laissés de côté.
-- **Question rapide** : le raccourci global (Ctrl+Alt+Espace) ouvre une petite fenêtre par-dessus les autres applications (`src/QuickWindow.cs`, `wwwroot/quick.html`). Le presse-papiers n'est envoyé que si tu cliques sur son bouton. Réglages → Préférences pour rouvrir plutôt CAMRA en entier.
+- **Question rapide** : le raccourci global (Ctrl+Alt+Espace) ouvre une petite fenêtre par-dessus les autres applications (`src/QuickWindow.cs`, `wwwroot/quick.html`). Le presse-papiers n'est envoyé que si tu cliques sur son bouton. Réglages → Préférences pour rouvrir plutôt CAMRA en entier. Le bouton en bas à gauche capture une partie de l'écran : l'image est montrée avant d'être envoyée.
+- **Bulle flottante** (Windows, désactivée par défaut : Réglages → Préférences, ou clic droit sur l'icône près de l'heure) : un bouton rond reste par-dessus les autres logiciels (`src/Bubble.cs`). Clic : question rapide à côté. Clic droit : capturer une zone ou tout l'écran, ouvrir CAMRA, masquer. Elle se déplace à la souris, ne prend jamais le clavier et disparaît quand un logiciel est en plein écran (jeu, film, présentation).
 - **Partager une conversation** : lien public sur camra.fr, ou export en page web autonome / Markdown.
 - **Modèles de demandes** sur l'écran d'accueil.
 - **Installation** : bandeau « Installer CAMRA » (dans `%LOCALAPPDATA%\Programs\CAMRA`, sans droits admin), raccourci menu Démarrer (+ Bureau en option), désinstallation depuis Paramètres Windows → Applications, une seule instance à la fois.
@@ -258,6 +265,10 @@ Publier une version : augmenter `<Version>` dans `src/CamraClient.csproj` et fus
 
 `tools/publish-update.ps1` envoie l'exe sur le Pi (`/var/www/html/download/CamraClient-<version>.exe` et `CamraClient.exe`) et écrit `version.json` (version, URL camra.fr, miroir GitHub éventuel, SHA-256, notes) sur le Pi et à la racine du dépôt : committer ce fichier sur `main` pour que le secours GitHub soit à jour. L'app lit d'abord `https://camra.fr/download/version.json`, puis `version.json` sur `main` si camra.fr ne répond pas. Lien de téléchargement stable pour le site : `https://camra.fr/download/CamraClient.exe`.
 
+**Sortie progressive** : `./tools/publish-update.ps1 -Rollout 20 -Notes … -NotesEn …` ne donne la version qu'à 20 % des clients, puis camra.fr passe à 50 % et à tous, un jour par étape (`rollout.js` de camra-api). Elle s'arrête et prévient le salon des alertes si des ordinateurs reviennent d'eux-mêmes à la version d'avant ou si l'app plante trop ; avec moins de 3 ouvertures réussies, elle attend une décision. Suivi et commandes sur le Pi : `node rollout.js` (`percent 50`, `hold`, `all`, `cancel`). Dans `version.json`, la version en cours de sortie est dans `next` et celle de tous reste en haut : le site, l'annonce Discord et les apps d'avant la 0.22 ne changent qu'à la fin. Chaque ordinateur tire son groupe au hasard, sans rien envoyer ; Réglages > « Recevoir les nouvelles versions en premier » pour en être toujours. À la fin, committer sur `main` le `version.json` de camra.fr.
+
+**Retour à la version d'avant** (`src/UpdateGuard.cs`) : l'ancienne version reste à côté de la nouvelle, la lance et la surveille, jusqu'à ce que la page de la nouvelle réponde. Si elle plante, ne démarre pas ou n'est toujours pas prête après 2 minutes, l'ancienne reprend sa place, le dit au client et n'installe plus cette version d'elle-même. C'est l'ancienne qui surveille : cela protège les mises à jour faites à partir de la 0.22. Pour une version en sortie progressive, l'app envoie à camra.fr son numéro et « ok » ou « rollback », sans clé ni identifiant (rien si les rapports de plantage sont sur « Ne jamais envoyer »). `tests/update-e2e.py` rejoue tout cela entre de vrais programmes, dont la 0.20.1 qui se figeait.
+
 **Mise à jour au lancement (≥ 0.7.0)** : à chaque démarrage, avant d'ouvrir la fenêtre, l'app lit le manifeste (4 s max). Si une version plus récente existe, une petite fenêtre « Mise à jour vers la version X… » la télécharge, vérifie le SHA-256, remplace l'exe et relance CAMRA (bouton « Plus tard » pour passer). Hors ligne, camra.fr lent, dossier en lecture seule ou erreur : la version actuelle démarre normalement. Au démarrage automatique (`--hidden`), la mise à jour se fait sans fenêtre. Désactivable dans Réglages (« Mises à jour automatiques »), avec `--no-update` ou `CAMRA_NO_UPDATE=1` ; jamais pour les builds de dev (`bin\`, `dist\`). Publier une version mineure = `publish-update.ps1`, les clients la reçoivent au lancement suivant.
 
 ## Tester sans consommer de tokens
@@ -313,6 +324,7 @@ Le message « ECRIS … » fait écrire puis modifier `notes.txt` par la fausse 
 | `src/Sync.cs` | Synchronisation des conversations avec le compte camra.fr |
 | `src/Extras.cs` | Comparaison de modèles, tâches programmées, installation/désinstallation, instance unique |
 | `src/Updater.cs` | Mise à jour automatique (camra.fr, GitHub en secours) |
+| `src/UpdateGuard.cs` | Retour à la version d'avant quand la nouvelle ne s'ouvre pas |
 | `src/Launcher.cs` | Vérification et installation de la mise à jour à chaque lancement |
 | `src/LocalWhisper.cs` | Dictée vocale hors ligne (Whisper.net, DLL intégrées à l'exe, modèle téléchargé au premier usage) |
 | `src/DictateWindow.cs` | Dictée dans n'importe quel logiciel : bandeau, raccourci, écriture au clavier |

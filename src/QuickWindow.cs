@@ -13,7 +13,7 @@ namespace CamraClient;
 public sealed class QuickWindow : Form
 {
     const int W = 680, MinH = 118, MaxH = 620;
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(19, 18, 26) };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     readonly Bridge _bridge;
     Task? _page; // set once: the shortcut can be pressed again while it loads
 
@@ -25,11 +25,13 @@ public sealed class QuickWindow : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(19, 18, 26);
+        BackColor = _web.DefaultBackgroundColor;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
         Controls.Add(_web);
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } }; // Alt+F4
     }
+
+    public void SetColor(Color color) => BackColor = _web.DefaultBackgroundColor = color; // theme changed
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -42,19 +44,31 @@ public sealed class QuickWindow : Form
 
     int Px(int css) => (int)Math.Round(css * DeviceDpi / 96.0);
 
-    public async Task Open(CoreWebView2Environment env)
+    /// <param name="near">The bubble (Bubble.cs): the window opens beside it.</param>
+    public async Task Open(CoreWebView2Environment env, Rectangle? near = null)
     {
         // on the screen where the mouse is, in its upper part
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var area = (near is { } n ? Screen.FromRectangle(n) : Screen.FromPoint(Cursor.Position)).WorkingArea;
         Location = new Point(area.X, area.Y); // first: the size depends on the scale of that screen
         if (_page == null) Size = new Size(Px(W), Px(MinH));
-        Location = new Point(area.X + (area.Width - Width) / 2, area.Y + area.Height / 5);
+        Location = near is { } bubble ? Beside(bubble, area, new Size(Width, Px(MaxH)), Px(8)) : new Point(area.X + (area.Width - Width) / 2, area.Y + area.Height / 5);
         Show();
         Activate();
         if (_page == null) await (_page = LoadPage(env)); // the page shows itself once loaded
         else if (_page.IsCompleted) _bridge.Emit("quick.show", null);
         _web.Focus();
     }
+
+    /// <summary>On the side of the bubble where there is room, high enough for a long answer to fit.</summary>
+    internal static Point Beside(Rectangle bubble, Rectangle area, Size size, int gap) => new(
+        Math.Clamp(bubble.X + bubble.Width / 2 < area.X + area.Width / 2 ? bubble.Right + gap : bubble.Left - gap - size.Width, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+        Math.Clamp(bubble.Top, area.Top + gap, Math.Max(area.Top + gap, area.Bottom - gap - size.Height)));
+
+    /// <summary>For the tests: the result of a script in the page, as JSON.</summary>
+    internal Task<string> Eval(string js) => _web.CoreWebView2?.ExecuteScriptAsync(js) ?? Task.FromResult("null");
+
+    /// <summary>After a screen capture: where it was, with what was typed.</summary>
+    public void Back() { Show(); Activate(); _web.Focus(); }
 
     async Task LoadPage(CoreWebView2Environment env)
     {
@@ -91,13 +105,24 @@ public sealed class QuickWindow : Form
             }
             if (!Clipboard.ContainsImage()) return null;
             using var img = Clipboard.GetImage();
-            if (img == null) return null;
-            var k = Math.Min(1.0, 1800.0 / Math.Max(img.Width, img.Height));
-            using var small = new Bitmap(img, Math.Max(1, (int)(img.Width * k)), Math.Max(1, (int)(img.Height * k)));
-            using var ms = new MemoryStream();
-            small.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-            return new JsonObject { ["image"] = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()) };
+            return img == null ? null : Encode(img);
         }
         catch { return null; } // held by another program
+    }
+
+    /// <summary>A picture for the page and the models, reduced to 1800 pixels at most.</summary>
+    internal static JsonObject Encode(Image img)
+    {
+        var k = Math.Min(1.0, 1800.0 / Math.Max(img.Width, img.Height));
+        using var small = new Bitmap(Math.Max(1, (int)(img.Width * k)), Math.Max(1, (int)(img.Height * k)));
+        using (var g = Graphics.FromImage(small))
+        {
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; // small text stays readable
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(img, new Rectangle(Point.Empty, small.Size), new Rectangle(Point.Empty, img.Size), GraphicsUnit.Pixel);
+        }
+        using var ms = new MemoryStream();
+        small.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        return new JsonObject { ["image"] = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()) };
     }
 }

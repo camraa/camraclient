@@ -23,7 +23,7 @@ function jobCost(changed) {
 
 /* ------------------------------------------------------------------ /goal */
 const goalOf = id => S.sessions.get(id)?.goal;
-const goalWhy = g => ({ limit: I18N.f("Limite de {X} appels atteinte", g.max), idle: "L'agent s'est arrêté plusieurs fois sans avancer", error: "Arrêté par une erreur" }[g.why] || "");
+const goalWhy = g => ({ budget: I18N.f("Plafond de {X} tokens atteint", capNum(g.cap || 0)), limit: I18N.f("Limite de {X} appels atteinte", g.max), idle: "L'agent s'est arrêté plusieurs fois sans avancer", error: "Arrêté par une erreur" }[g.why] || "");
 
 async function goalSend(method, id, body) {
   S.running.add(id); updateComposer(); renderTabs();
@@ -46,11 +46,11 @@ function openGoal(text) {
   const files = S.attachments.filter(a => a.text != null), images = S.attachments.filter(a => a.image).map(a => a.image);
   const free = h("input", { type: "checkbox" }), go = h("button", { class: "btn primary", disabled: true }, "Lancer");
   let max = 30, info = null;
-  const cost = jobCost(() => { go.disabled = !cost?.ready(); });
+  const cost = jobCost(() => { go.disabled = !cost?.ready(); }), cap = capField("goal", () => show());
   const tabs = [30, 60, 120].map(n => { const b = h("button", { type: "button", role: "tab" }, I18N.f("{X} appels", n)); b.onclick = () => { max = n; show(); }; return [b, n]; });
   const show = () => {
     tabs.forEach(([b, n]) => b.setAttribute("aria-selected", String(n === max)));
-    if (info) cost.set({ max: info[max] * rateOf(model), one: info[max] / max * rateOf(model) });
+    if (info) cost.set({ max: cap.of(info[max] * rateOf(model)), one: info[max] / max * rateOf(model) });
   };
   go.onclick = async () => {
     const goal = box.value.trim();
@@ -60,7 +60,7 @@ function openGoal(text) {
     let id;
     try { id = await ensureSession(); } catch (e) { go.disabled = false; return toast(e.message, "err"); }
     const joined = files.map(f => `\n\nFichier joint : ${f.path || f.name}\n\`\`\`\n${f.text}\n\`\`\``).join("");
-    if (!(await goalSend("goal.start", id, { goal, max, files: free.checked, text: I18N.t("Objectif :") + "\n" + goal + joined, images }))) { go.disabled = false; return; }
+    if (!(await goalSend("goal.start", id, { goal, max, cap: cap.value, files: free.checked, text: I18N.t("Objectif :") + "\n" + goal + joined, images }))) { go.disabled = false; return; }
     if (ta) { ta.value = ""; ta.dispatchEvent(new Event("input")); }
     S.attachments = []; renderAttachments();
     close();
@@ -69,6 +69,7 @@ function openGoal(text) {
     h("p", {}, "L'agent travaille seul jusqu'à ce que l'objectif soit atteint, ou qu'il ait besoin de toi. Tu peux le mettre en pause et le reprendre quand tu veux."),
     guidedField("L'objectif", box), S.attachments.length ? h("p", { class: "muted" }, I18N.f("{X} fichier(s) ou photo(s) joint(s)", S.attachments.length)) : null,
     h("div", { class: "field" }, h("label", {}, "Pause automatique après"), h("div", { class: "seg", role: "tablist" }, ...tabs.map(t => t[0]))),
+    cap.el,
     h("label", { class: "chk" }, free, " ", h("span", {}, "Modifier les fichiers du projet sans demander")), h("p", { class: "muted job-note" }, "Les commandes demandent toujours ton accord, sauf celles que tu as déjà autorisées."),
     ...cost.el, h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Annuler"), go)));
   setTimeout(() => box.focus(), 20);
@@ -84,6 +85,7 @@ async function resumeGoal(id) {
     const info = await rpc("goal.info", { id, model: ctxModel() }).catch(() => null);
     if (!(await confirmDialog("Continuer l'objectif ?", I18N.f("L'agent pourra encore faire {X} appels au modèle, soit au plus {X} tokens de ton solde.", g.max, info ? guidedTokens(info[g.max] * rateOf(ctxModel())) : "?"), "Reprendre"))) return;
   }
+  else if (g.why === "budget" && !(await confirmDialog("Continuer l'objectif ?", I18N.f("L'agent pourra encore dépenser {X} tokens de ton solde.", capNum(g.cap)), "Reprendre"))) return;
   await goalSend("goal.resume", id, { text: I18N.t("Reprends l'objectif là où tu en étais.") });
 }
 
@@ -104,6 +106,7 @@ function renderGoal() {
     h("b", { class: "raw what", title: g.text }, g.text.split("\n")[0]),
     state === "paused" && g.why ? h("span", { class: "muted" }, goalWhy(g)) : state === "blocked" ? h("span", { class: "muted" }, "Réponds-lui et il reprend.") : "",
     h("span", { class: "spacer" }), g.calls ? h("span", { class: "muted" }, g.calls === 1 ? I18N.f("1 appel au modèle sur {X}", g.max) : I18N.f("{X} appels au modèle sur {X}", g.calls, g.max)) : "",
+    g.spent ? h("span", { class: "muted" }, capSpent(g)) : "",
     ...(state === "done" ? [btn("Fermer", "", () => clear(false))]
       : running ? [btn("Pause", "", () => rpc("chat.stop", { id }))]
         : [state === "paused" ? btn("Reprendre", "primary", () => resumeGoal(id)) : "", btn("Abandonner", "", () => clear(true))]));
@@ -200,14 +203,14 @@ Mock.call = async function (m, p) {
   const push = message => { s.messages.push(message); dispatch({ event: "msg.append", data: { sessionId: s.id, index: s.messages.length - 1, message } }); };
   const tool = (id, name, args, content, more) => { push({ role: "assistant", content: "", model: s.model, tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }); push({ role: "tool", tool_call_id: id, name, content, ...more }); };
   const state = g => dispatch({ event: "goal.state", data: { sessionId: s.id, goal: s.goal = { ...s.goal, ...g } } });
-  if (m === "goal.start") { s.goal = { text: p.goal, why: "", note: "", calls: 0, max: p.max }; s.title = p.goal.slice(0, 40); }
+  if (m === "goal.start") { s.goal = { text: p.goal, why: "", note: "", calls: 0, max: p.max, cap: p.cap, spent: 0 }; s.title = p.goal.slice(0, 40); }
   push({ role: "user", content: p.text });
-  state({ state: "active", calls: s.goal.calls + 6 });
+  state({ state: "active", why: "", calls: s.goal.calls + 6, spent: p.cap ? p.cap * 0.94 : 920000 });
   dispatch({ event: "turn.start", data: { sessionId: s.id } });
   if (m === "goal.start") {
     tool("o1", "read_file", { path: "src/panier.ts" }, "…");
     tool("o2", "edit_file", { path: "src/panier.ts", old_string: "a", new_string: "b" }, "Modifié : src/panier.ts");
-    state({ state: "paused", why: "" });
+    state({ state: "paused", why: p.cap ? "budget" : "" });
   } else {
     const note = "Le panier est migré et ses 14 tests passent.\n\n- `src/panier.ts` : calcul de la remise\n- `src/panier.test.ts` : 3 cas ajoutés";
     tool("o3", "update_goal", { status: "done", note }, "Objectif annoncé comme atteint.", { goal: { state: "done", note } });
