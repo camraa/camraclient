@@ -44,7 +44,7 @@ svg{width:18px;height:18px;flex:none}
 .tab .x svg{width:12px;height:12px}
 .tab.running .badge::after{content:"";position:absolute;left:4px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);animation:pulse 1.2s infinite}
 @keyframes pulse{50%{opacity:.3}}
-.balance-pill{display:flex;align-items:center;gap:7px;height:26px;padding:0 10px;margin-right:6px;border-radius:99px;border:1px solid var(--line);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.balance-pill{display:flex;align-items:center;gap:7px;height:26px;padding:0 10px;margin-right:6px;border-radius:99px;border:1px solid var(--line);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
 .balance-pill:hover{border-color:var(--line2);color:var(--text)}
 .balance-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
 .balance-pill.ok .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
@@ -166,6 +166,7 @@ body.tl-narrow{--tl-width:700px} body.tl-wide{--tl-width:1100px}
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600}
 .btn.primary:hover{filter:brightness(1.1)}
 .btn.danger{color:var(--err)}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
 .notice{font-size:12px;color:var(--muted);text-align:center;margin:10px 0 16px;display:flex;align-items:center;gap:10px}
 .notice::before,.notice::after{content:"";flex:1;height:1px;background:var(--line)}
 .checkpoint{border:1px dashed var(--line2);border-radius:10px;padding:8px 12px;margin:0 0 18px;font-size:12px;color:var(--muted)}

@@ -103,7 +103,7 @@ function renderGoal() {
   bar.replaceChildren(h("span", { class: "step " + (state === "done" ? "ok" : state === "active" ? "on" : "wait") }, { active: "En cours", paused: "En pause", blocked: "A besoin de toi", done: "✓ Atteint" }[state]),
     h("b", { class: "raw what", title: g.text }, g.text.split("\n")[0]),
     state === "paused" && g.why ? h("span", { class: "muted" }, goalWhy(g)) : state === "blocked" ? h("span", { class: "muted" }, "Réponds-lui et il reprend.") : "",
-    h("span", { class: "spacer" }), g.calls ? h("span", { class: "muted" }, I18N.f("{X} appels au modèle sur {X}", g.calls, g.max)) : "",
+    h("span", { class: "spacer" }), g.calls ? h("span", { class: "muted" }, g.calls === 1 ? I18N.f("1 appel au modèle sur {X}", g.max) : I18N.f("{X} appels au modèle sur {X}", g.calls, g.max)) : "",
     ...(state === "done" ? [btn("Fermer", "", () => clear(false))]
       : running ? [btn("Pause", "", () => rpc("chat.stop", { id }))]
         : [state === "paused" ? btn("Reprendre", "primary", () => resumeGoal(id)) : "", btn("Abandonner", "", () => clear(true))]));

@@ -66,7 +66,7 @@ function renderGuided() {
     bug ? "" : h("span", { class: "raw what" }, `${g.source} → ${g.target}`),
     ...steps.map(([label, ok, on]) => h("span", { class: "step" + (ok ? " ok" : on ? " on" : "") }, (ok ? "✓ " : "") + I18N.t(label))),
     h("span", { class: "spacer" }),
-    g.calls ? h("span", { class: "muted" }, I18N.f("{X} appels au modèle sur {X}", g.calls, g.max)) : "", quit);
+    g.calls ? h("span", { class: "muted" }, g.calls === 1 ? I18N.f("1 appel au modèle sur {X}", g.max) : I18N.f("{X} appels au modèle sur {X}", g.calls, g.max)) : "", quit);
 }
 on("guided.state", d => { const s = S.sessions.get(d.sessionId); if (s) s.guided = d.guided; if (S.cur?.id === d.sessionId) renderGuided(); });
 // the summary has no count of calls: it is only kept while the answer is being written
