@@ -261,6 +261,11 @@ public sealed partial class MainForm : Form
         DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
         int color = BackColor.B << 16 | BackColor.G << 8 | BackColor.R; // COLORREF
         DwmSetWindowAttribute(Handle, 35, ref color, sizeof(int));
+        if (!Visible) return;
+        // Windows 10 only draws the title bar again when the window becomes active or inactive
+        var active = ActiveForm == this ? 1 : 0;
+        SendMessage(Handle, WM_NCACTIVATE, 1 - active, 0);
+        SendMessage(Handle, WM_NCACTIVATE, active, 0);
     }
 
     /// <summary>The background of the theme on screen: title bar, and what is seen before a page is painted.</summary>
@@ -272,6 +277,8 @@ public sealed partial class MainForm : Form
         _dictate?.SetColor(color);
     }
 
+    const int WM_NCACTIVATE = 0x86;
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 

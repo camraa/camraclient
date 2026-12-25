@@ -1,6 +1,7 @@
 "use strict";
 /* CAMRA Client — plafond de dépense (Budget.cs) : le choix du montant, partagé par /goal, /swarm et les réglages. Textes traduits : i18n-budget.js. */
 const CAP_MIN = 0.5;   // millions, like Budget.Min
+const capTyped = n => n ? (n / 1e6).toLocaleString(I18N.locale, { maximumFractionDigits: 6, useGrouping: false }) : "";   // as the person writes it: 2,5
 const capNum = n => (n / 1e6).toLocaleString(I18N.locale, { maximumFractionDigits: 2 }) + " M";
 
 /* Amounts in tokens of the balance, 0 = no limit. changed(amount) is only called with an amount that can be used. */
@@ -12,10 +13,10 @@ function capPicker(value, changed) {
     changed(value = +v);
   });
   const show = () => [other, unit].forEach(e => e.classList.toggle("hidden", pick.value !== "other"));
-  other.value = value ? String(value / 1e6) : "";
+  other.value = capTyped(value);
   other.onchange = () => {
     const n = parseFloat(other.value.replace(",", "."));
-    if (!(n >= CAP_MIN && n <= 10000)) { other.value = value ? String(value / 1e6) : ""; return toast(I18N.f("Le plafond doit être d'au moins {X} tokens.", capNum(CAP_MIN * 1e6)), "err"); }
+    if (!(n >= CAP_MIN && n <= 10000)) { other.value = capTyped(value); return toast(I18N.f("Le plafond doit être d'au moins {X} tokens.", capNum(CAP_MIN * 1e6)), "err"); }
     changed(value = Math.round(n * 1e6));
   };
   show();
