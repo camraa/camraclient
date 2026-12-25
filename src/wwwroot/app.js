@@ -1479,6 +1479,15 @@ const Mock = {
   },
 };
 
+/* A new version is only kept once its page says that it is ready (UpdateGuard.cs). */
+async function started() {
+  const r = await rpc("app.started").catch(e => console.error(e));
+  if (!r?.failed) return;
+  const dlg = h("div", { class: "dialog" }, h("h3", {}, I18N.f("CAMRA est revenue à la version {X}", S.version)),
+    h("p", {}, I18N.f("La version {X} ne s'ouvrait pas correctement sur cet ordinateur. Tes conversations sont toujours là, et la version suivante s'installera d'elle-même.", r.failed)),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", onclick: () => close() }, "OK")));
+  const close = modal(dlg);
+}
 /* Without the answer to "init" nothing on the page works: say so, and leave a way out, instead of a window that looks frozen. */
 function startProblem(detail) {
   $("#start-problem")?.remove();
@@ -1490,5 +1499,5 @@ function startProblem(detail) {
 }
 document.addEventListener("DOMContentLoaded", () => {
   const slow = setTimeout(() => startProblem("Le programme ne répond pas. Réessaie, ou ferme CAMRA et relance-la."), 10_000);
-  init().then(() => $("#start-problem")?.remove(), e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
+  init().then(() => { $("#start-problem")?.remove(); started(); }, e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
 });

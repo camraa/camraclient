@@ -2,15 +2,17 @@
 # Builds what is published for macOS or Linux into desktop/out/:
 #   sh desktop/package.sh osx-arm64 | osx-x64     (on a Mac)     CAMRA-<version>-mac-*.dmg, and the .tar.gz of the updates
 #   sh desktop/package.sh linux-x64               (Debian/Ubuntu) CAMRA-<version>-linux-x64.deb and .tar.gz (other systems, and updates)
+# VERSION=… OUT=… : another version, elsewhere (tests/update-e2e.py).
 # No paid certificate: the Mac app has an "ad hoc" signature (Apple Silicon refuses to run anything without one).
 set -e
 cd "$(dirname "$0")"
 rid=$1
-ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' ../src/CamraClient.csproj | head -1)
+ver=${VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' ../src/CamraClient.csproj | head -1)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p out
-dotnet publish CamraClient.Desktop.csproj -c Release -r "$rid" -o "$work/bin"
+out=${OUT:-out}
+mkdir -p "$out"
+dotnet publish CamraClient.Desktop.csproj -c Release -r "$rid" -p:Version="$ver" -o "$work/bin"
 # the package of Whisper brings its libraries for every system
 keep=$(echo "$rid" | sed 's/^osx-/macos-/')
 for d in "$work"/bin/runtimes/*; do [ "$(basename "$d")" = "$keep" ] || rm -rf "$d"; done
@@ -49,15 +51,15 @@ osx-*)
 EOF
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
-  tar -czf "out/$name.tar.gz" -C "$work/dmg" CAMRA.app
+  tar -czf "$out/$name.tar.gz" -C "$work/dmg" CAMRA.app
   ln -s /Applications "$work/dmg/Applications"
-  hdiutil create -quiet -ov -volname CAMRA -srcfolder "$work/dmg" -format UDZO "out/$name.dmg"
+  hdiutil create -quiet -ov -volname CAMRA -srcfolder "$work/dmg" -format UDZO "$out/$name.dmg"
   ;;
 linux-x64)
   name=CAMRA-$ver-linux-x64
   mv "$work/bin" "$work/camra"
   chmod -R u=rwX,go=rX "$work/camra"
-  tar -czf "out/$name.tar.gz" --owner=0 --group=0 -C "$work" camra
+  tar -czf "$out/$name.tar.gz" --owner=0 --group=0 -C "$work" camra
   d=$work/deb
   mkdir -p "$d/DEBIAN" "$d/opt" "$d/usr/bin" "$d/usr/share/applications" "$d/usr/share/icons/hicolor/256x256/apps"
   mv "$work/camra" "$d/opt/camra"
@@ -88,8 +90,8 @@ Homepage: https://camra.fr
 Description: CAMRA, l'application des modèles d'IA Camra
  Conversations, agent dans les fichiers du projet, artifacts et dictée hors ligne.
 EOF
-  dpkg-deb --root-owner-group --build "$d" "out/$name.deb" >/dev/null
+  dpkg-deb --root-owner-group --build "$d" "$out/$name.deb" >/dev/null
   ;;
 *) echo "système inconnu : $rid" >&2; exit 1 ;;
 esac
-ls -l out
+ls -l "$out"

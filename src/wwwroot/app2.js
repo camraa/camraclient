@@ -267,7 +267,7 @@ function updateStatus() {
   $("#sb-model-name").textContent = m ? `${Models.pretty(m)}${(ctxEffort() || "default") !== "default" ? " · " + effortLabel(ctxEffort()) : ""}` : "";
   $("#sb-model .dot").style.background = S.settings.hasKey ? "var(--ok)" : "var(--err)";
   const up = $("#sb-update");
-  up.classList.toggle("hidden", !(S.update && S.update.available));
+  up.classList.toggle("hidden", !(S.update && S.update.available && !S.update.failed));
   if (S.update && S.update.available) up.textContent = `⬆ Mise à jour ${S.update.latest}`;
   $("#sb-terminal").classList.toggle("on", !$("#terminal").classList.contains("hidden"));
 }
@@ -970,7 +970,8 @@ window.renderSettings = function () {
         row("Fermer dans la zone de notification", "La croix cache la fenêtre au lieu de quitter. Les réponses continuent en arrière-plan.", sw(st.closeToTray, v => saveSettings({ closeToTray: v }))),
         row("Raccourci global", "Pose une question depuis n'importe quelle application : une petite fenêtre s'ouvre par-dessus, Échap la ferme", h("div", { style: "display:flex;gap:8px;align-items:center" }, sel(st.hotkeyAction || "quick", [["quick", "Petite fenêtre"], ["window", "CAMRA en entier"]], v => saveSettings({ hotkeyAction: v })), sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
         bubbleRow(st),
-        row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
+        row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v }))),
+        row("Recevoir les nouvelles versions en premier", "Une nouvelle version sort d'abord pour une partie des clients, puis pour tous si elle marche bien. Active ceci pour faire partie des premiers.", sw(st.earlyUpdates, async v => { await saveSettings({ earlyUpdates: v }); checkUpdate(false); }))),
       h("h4", {}, "Nouvelles conversations"),
       h("div", { class: "card" },
         row("Modèle", "Utilisé pour toute nouvelle conversation", sel(st.defaultModel, modelOpts, v => { S.draft.model = v; saveSettings({ defaultModel: v }); updateComposer(); })),
@@ -1160,9 +1161,9 @@ window.renderSettings = function () {
     const u = S.update;
     page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
       h("div", { class: "card" },
-        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
+        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f(u.failed ? "La version {X} ne s'est pas ouverte correctement sur cet ordinateur" : "Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
           h("div", { style: "display:flex;gap:8px;align-items:center" }, h("span", { class: "muted" }, S.version),
-            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
+            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, u.failed ? "Réessayer" : "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
         row("Données locales", "Conversations, réglages et historique des modifications", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
         row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
         row("Code source", "github.com/camraa/camraclient", h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://github.com/camraa/camraclient" }) }, "GitHub ↗")),

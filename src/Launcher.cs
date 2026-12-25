@@ -1,11 +1,11 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace CamraClient;
 
 /// <summary>
 /// Runs at every start, before the main window: reads version.json (camra.fr/download, GitHub as fallback) and, when a
-/// newer version exists, downloads it, checks its SHA-256, swaps the exe and relaunches it with the same arguments.
+/// newer version exists, downloads it, checks its SHA-256, swaps the exe and relaunches it with the same arguments (UpdateGuard.cs
+/// puts the previous one back if it does not open).
 /// Users never have to download the exe again by hand. Slow network, offline, read-only folder, "Plus tard", any error:
 /// the current version starts normally (the in-app check can still offer the update later).
 /// Off with Settings → "Mises à jour automatiques", --no-update, CAMRA_NO_UPDATE=1, or for dev builds.
@@ -19,12 +19,12 @@ public static class Launcher
     {
         try
         {
-            if (!Store.Instance.Settings.AutoUpdate || Installer.IsDevBuild || args.Contains("--no-update")
+            if (!Store.Instance.Settings.AutoUpdate || Installer.IsDevBuild || UpdateGuard.OnTrial || args.Contains("--no-update")
                 || Environment.GetEnvironmentVariable("CAMRA_NO_UPDATE") == "1") return false;
             var exe = Environment.ProcessPath!;
             if (!CanWrite(Path.GetDirectoryName(exe)!)) return false;
 
-            bool updated;
+            JsonObject? updated;
             if (args.Contains("--hidden")) // autostart: no window, just do it
                 updated = Run(null, CancellationToken.None).GetAwaiter().GetResult();
             else
@@ -33,12 +33,10 @@ public static class Launcher
                 Application.Run(splash);
                 updated = splash.Updated;
             }
-            if (!updated) return false;
+            if (updated == null) return false;
 
             SingleInstance.Release(); // otherwise the new process would think another CAMRA is already open
-            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            Process.Start(psi);
+            UpdateGuard.Restart(updated, exe, Updater.Kept(exe), args);
             return true;
         }
         catch (Exception ex)
@@ -49,7 +47,8 @@ public static class Launcher
     }
 
     /// <summary>Check then install. <paramref name="ui"/> gets status text and progress (null when hidden).</summary>
-    internal static async Task<bool> Run(Splash? ui, CancellationToken ct)
+    /// <returns>The version installed, null if none was.</returns>
+    internal static async Task<JsonObject?> Run(Splash? ui, CancellationToken ct)
     {
         JsonObject info;
         try { info = await Updater.Check(CheckTimeout, ct); }
@@ -57,21 +56,21 @@ public static class Launcher
         {
             // offline or camra.fr slow: start the current version, but say it (otherwise it looks up to date)
             if (ui != null && !ct.IsCancellationRequested) await ui.Failed(L.T("Vérification impossible. La version {0} démarre.", Bridge.Version));
-            return false;
+            return null;
         }
-        if (info["available"]?.GetValue<bool>() != true) return false;
+        if (info["available"]?.GetValue<bool>() != true || info["failed"]?.GetValue<bool>() == true) return null;
 
         ui?.Status(L.T("Mise à jour vers la version {0}…", info["latest"]?.ToString() ?? ""), true);
         try
         {
             await Updater.Apply(info, p => ui?.Progress(p), ct);
-            return true;
+            return info;
         }
         catch
         {
             // download cut, bad SHA-256: keep the current version, retry next start. "Plus tard": the user knows
             if (ui != null && !ct.IsCancellationRequested) await ui.Failed(L.T("Mise à jour échouée. La version {0} démarre.", Bridge.Version));
-            return false;
+            return null;
         }
     }
 
@@ -95,7 +94,7 @@ sealed class Splash : Form
     readonly ProgressBar _bar = new() { Dock = DockStyle.Top, Height = 6, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 25 };
     readonly LinkLabel _later = new() { AutoSize = true, Text = L.T("Plus tard"), Visible = false, LinkColor = Color.FromArgb(160, 140, 230), ActiveLinkColor = Color.White };
     readonly CancellationTokenSource _cts = new();
-    public bool Updated { get; private set; }
+    public JsonObject? Updated { get; private set; }
 
     public Splash()
     {
@@ -121,7 +120,7 @@ sealed class Splash : Form
         Shown += async (_, _) =>
         {
             try { Updated = await Launcher.Run(this, _cts.Token); }
-            catch { Updated = false; }
+            catch { Updated = null; }
             Close();
         };
     }

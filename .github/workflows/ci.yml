@@ -140,6 +140,16 @@ jobs:
           path: dist/CamraClient.exe
           retention-days: 14
 
+      # between real programs, the frozen 0.20.1 included: what an update does on the customers' computers
+      - name: Update to a version that opens, and back from one that does not
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet publish src/CamraClient.csproj -c Release -p:Version=99.0.1 -o "$RUNNER_TEMP/next"
+          gh release download v0.20.1 -p CamraClient.exe -D "$RUNNER_TEMP/frozen"
+          python tests/update-e2e.py dist/CamraClient.exe "$RUNNER_TEMP/next/CamraClient.exe" 99.0.1 "$RUNNER_TEMP/frozen/CamraClient.exe"
+
       - name: GitHub release (tags v* only)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -201,6 +211,17 @@ jobs:
 
       - name: Packages
         run: sh desktop/package.sh ${{ matrix.rid }}
+
+      - name: Update to a version that opens, and back from one that does not
+        run: |
+          VERSION=99.0.1 OUT="$RUNNER_TEMP/next" sh desktop/package.sh ${{ matrix.rid }}
+          mkdir "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          tar xzf desktop/out/*.tar.gz -C "$RUNNER_TEMP/a" && tar xzf "$RUNNER_TEMP"/next/*.tar.gz -C "$RUNNER_TEMP/b"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1500x950x24" dbus-run-session python3 tests/update-e2e.py "$RUNNER_TEMP/a/camra" "$RUNNER_TEMP/b/camra" 99.0.1
+          else
+            python3 tests/update-e2e.py "$RUNNER_TEMP/a/CAMRA.app" "$RUNNER_TEMP/b/CAMRA.app" 99.0.1
+          fi
 
       - name: The installed package starts
         run: |
