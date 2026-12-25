@@ -10,14 +10,17 @@ function openSwarm(prefill) {
   const folderEl = h("div", { class: "muted raw", style: "font:12px var(--mono);overflow-wrap:anywhere" }, folder || I18N.t("Aucun dossier choisi"));
   const free = h("input", { type: "checkbox" }), go = h("button", { class: "btn primary", disabled: true }, "Lancer l'équipe");
   free.checked = true;
-  const cost = jobCost(() => { go.disabled = !cost?.ready(); });
+  const cost = jobCost(() => { go.disabled = !cost?.ready(); }), cap = capField("swarm", () => price());
+  const tight = h("p", { class: "muted job-note hidden" }, "Ce plafond est bas pour une équipe : elle s'arrêtera sans doute avant la fin.");
   const price = async () => {
     const n = ++asked;
     try {
       const r = await rpc("swarm.info", who);
       if (n !== asked || !r) return;
       const sum = k => ["lead", "worker", "audit"].reduce((t, x) => t + r[x][k] * rateOf(who[x]), 0);
-      cost.set({ low: sum("low"), max: sum("max") });
+      const low = sum("low"), short = !!cap.value && cap.value < low;
+      tight.classList.toggle("hidden", !short);
+      cost.set(short ? { max: cap.value, one: cap.value } : { low, max: cap.of(sum("max")) });
     } catch (e) { if (n === asked) cost.set(null, e.message); }
   };
   const model = key => sel(who[key], ms.map(m => [m.id, `${m.name} ×${m.rate ?? "?"}`]), v => { who[key] = v; price(); });
@@ -30,7 +33,7 @@ function openSwarm(prefill) {
     go.disabled = true; go.textContent = "Création de la copie…";
     const text = task.value.trim() + files.map(f => `\n\nFichier joint : ${f.path || f.name}\n\`\`\`\n${f.text}\n\`\`\``).join("");
     try {
-      const s = await rpc("swarm.start", { cwd: folder, text, images, files: free.checked, ...who });
+      const s = await rpc("swarm.start", { cwd: folder, text, images, files: free.checked, cap: cap.value, ...who });
       close();
       if (ta) { ta.value = ""; ta.dispatchEvent(new Event("input")); }
       S.attachments = []; renderAttachments();
@@ -51,6 +54,7 @@ function openSwarm(prefill) {
     guidedField("Projet (dépôt git)", h("div", { style: "display:flex;gap:8px;align-items:center" }, folderEl,
       h("button", { class: "btn sm", onclick: async () => { const p = await rpc("dialog.folder", { initial: folder || S.home }); if (p) { folder = p; folderEl.textContent = p; } } }, "Changer"))),
     h("div", { class: "swarm-models" }, guidedField("Coordinateur", model("lead")), guidedField("Les deux agents", model("worker")), guidedField("Vérificateur", model("audit"))),
+    cap.el, tight,
     h("label", { class: "chk" }, free, " ", h("span", {}, "Modifier les fichiers de leurs copies sans demander")), h("p", { class: "muted job-note" }, "Les commandes demandent toujours ton accord, sauf celles que tu as déjà autorisées."),
     ...cost.el, h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => close() }, "Annuler"), go)));
   setTimeout(() => task.focus(), 20);
@@ -67,7 +71,8 @@ function renderSwarm() {
   const running = S.running.has(s.id), at = ["split", "work", "check", "done"].indexOf(w.phase);
   const steps = ["Découper", "Travailler à deux", "Réunir et vérifier"];
   bar.replaceChildren(h("b", {}, "Équipe"), ...steps.map((label, i) => h("span", { class: "step" + (i < at ? " ok" : i === at && running ? " on" : "") }, (i < at ? "✓ " : "") + I18N.t(label))),
-    h("span", { class: "muted" }, w.phase === "done" ? "Regarde le diff, puis fusionne-le dans ton projet." : running ? "" : w.phase === "split" ? "Écris un message pour relancer l'équipe." : "Écris un message pour continuer."));
+    h("span", { class: "muted" }, w.phase === "done" ? "Regarde le diff, puis fusionne-le dans ton projet." : running ? "" : w.hit ? I18N.f("Plafond de {X} tokens atteint", capNum(w.cap)) : w.phase === "split" ? "Écris un message pour relancer l'équipe." : "Écris un message pour continuer."),
+    h("span", { class: "spacer" }), w.spent ? h("span", { class: "muted" }, capSpent(w)) : "");
 }
 on("swarm.state", d => { const s = S.sessions.get(d.sessionId); if (s) s.swarm = d.swarm; if (S.cur?.id === d.sessionId) { renderSwarm(); renderAgents(); } });
 on("session.updated", s => { if (S.cur?.id === s.id) renderSwarm(); });

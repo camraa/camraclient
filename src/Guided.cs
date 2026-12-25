@@ -107,8 +107,8 @@ public static class Guided
 
     // ------------------------------------------------------------------ cost, before the start
 
-    // hidden instructions billed at each model call (measured on 23/12/2026, same values as Research.cs), then the app's own ones and its tools
-    internal static int PerCall(string model) => (model == "camra-gpt" ? 27_000 : 42_000) + 6_000;
+    // hidden instructions billed at each model call (Budget.cs, same values as Research.cs), then the app's own ones and its tools
+    internal static int PerCall(string model) => Budget.Hidden(model) + 6_000;
 
     static readonly HashSet<string> NotCode = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".7z", ".gz", ".exe", ".dll", ".so", ".dylib", ".lib", ".a", ".o", ".obj", ".pdb", ".bin", ".dat", ".db", ".mp3", ".mp4", ".wav", ".ttf", ".woff", ".woff2", ".lock" };
     static IEnumerable<string> CodeFiles(string source) => File.Exists(source) ? [source] : Tools.Walk(source, "*", true).Where(f => !NotCode.Contains(Path.GetExtension(f))).Take(2000);
@@ -128,7 +128,7 @@ public static class Guided
         var (low, high, max) = kind == "translate"
             ? ((8 + code / 4000, 5_000 + code * 2, 3_000 + code), (18 + code / 1500, 15_000 + code * 7 / 2, 12_000 + code * 3), 40L)
             : ((8L, 6_000L, 3_000L), (20L, 25_000L, 10_000L), 30L);
-        var room = Math.Max(8000, Store.Instance.Settings.ContextLimit) * 85L / 100; // beyond, the conversation is summarized
+        long room = Agent.Threshold(); // beyond, the conversation is summarized
         long Cost((long Calls, long Carried, long Written) c, long atMost) => Math.Min(c.Calls, atMost) * (PerCall(model) + Math.Min(room, talk + c.Carried)) + c.Written;
         return new JsonObject { ["low"] = Cost(low, max), ["high"] = Cost(high, max), ["max"] = Cost((max, high.Item2 * 3 / 2, high.Item3), max), ["calls"] = max, ["code"] = code, ["big"] = code > 30_000 };
     }

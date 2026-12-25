@@ -69,6 +69,21 @@ public sealed class GoalTests : IDisposable
     }
 
     [Fact]
+    public async Task The_spending_limit_pauses_before_it_is_passed_and_resuming_gives_as_much_again()
+    {
+        St.AutoAccept = true;
+        Answers Work() => new(Enumerable.Range(0, 30).Select(i => new[] { Write("a.txt", "v" + i) }));
+        var (s, _, calls) = await FakeModel.Play(_dir, Work(), setup: x => Goals.Start(x, "Écris a.txt", 30, false, 600_000));
+        Assert.Equal(("paused", "budget"), (s.Goal!.State, s.Goal.Why));
+        Assert.InRange(calls, 2, 4);                                       // at least 27,000 × 4.2 tokens of the balance each
+        Assert.Equal(calls, s.Goal.Calls);
+        Assert.InRange(s.Goal.Cap.Spent, calls * 113_400, 600_000);
+        Goals.Resume(s);
+        Assert.Equal((0L, 600_000L), (s.Goal.Cap.Spent, s.Goal.Cap.Max));
+        Assert.ThrowsAny<Exception>(() => Goals.Start(s, "x", 30, false, 1000));
+    }
+
+    [Fact]
     public async Task The_users_answer_unblocks_the_goal()
     {
         var (s, _, calls) = await Play(new([[Say("blocked", "Il me faut la clé.")], [Write("a.txt")]]));

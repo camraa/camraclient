@@ -25,7 +25,7 @@ public sealed class SwarmTests : IDisposable
         new JsonObject { ["title"] = "Un", ["instructions"] = "TACHE-UN" }, new JsonObject { ["title"] = "Deux", ["instructions"] = "TACHE-DEUX" }) });
 
     /// <summary>Everybody talks to the same fake API: the answer depends on who asks.</summary>
-    async Task<(Session S, List<string> Asked, List<string> Who)> Play((string, JsonObject)[][] lead, (string, JsonObject)[] one, (string, JsonObject)[] two, string[] verdicts, bool files = true)
+    async Task<(Session S, List<string> Asked, List<string> Who)> Play((string, JsonObject)[][] lead, (string, JsonObject)[] one, (string, JsonObject)[] two, string[] verdicts, bool files = true, long cap = 0)
     {
         await G(_dir, "init", "-b", "main");
         await G(_dir, "config", "user.name", "Test");
@@ -33,7 +33,7 @@ public sealed class SwarmTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "base.txt"), "base\n");
         await G(_dir, "add", "-A");
         await G(_dir, "commit", "-m", "Premier");
-        var s = await Swarm.Create(_dir, "Fais tout", "camra-gpt", "camra-gpt", "camra-gpt", files);
+        var s = await Swarm.Create(_dir, "Fais tout", "camra-gpt", "camra-gpt", "camra-gpt", files, cap);
 
         var answers = new Queue<(string, JsonObject)[]>();
         var (leads, checks) = (new Queue<(string, JsonObject)[]>(lead), new Queue<string>(verdicts));
@@ -72,6 +72,17 @@ public sealed class SwarmTests : IDisposable
 
         await Features.WorktreeKeep(s);                                              // the user's button
         Assert.True(File.Exists(Path.Combine(_dir, "un.txt")) && File.Exists(Path.Combine(_dir, "deux.txt")));
+    }
+
+    [Fact]
+    public async Task The_whole_team_shares_one_spending_limit()
+    {
+        var many = Enumerable.Range(0, 20).Select(i => new[] { Write("chef.txt", "v" + i) }).ToArray();
+        var (s, _, who) = await Play([[Split], .. many], [Write("un.txt", "1")], [Write("deux.txt", "2")], [], cap: 1_500_000);
+        Assert.True(s.Swarm!.Cap.Spent <= 1_500_000 && s.Swarm.Cap.Spent > who.Count * 113_400, s.Swarm.Cap.Spent + " / " + who.Count);
+        Assert.Equal(["chef", "un", "deux"], who.Distinct().OrderBy(w => w == "chef" ? 0 : w == "un" ? 1 : 2));
+        Assert.Equal("budget", s.Messages[^1]!["cut"]!.ToString());
+        Assert.Equal(("check", true, 0), (s.Swarm.Phase, s.Swarm.Cap.Hit, s.Swarm.Audits)); // not said to be finished: nobody reviewed it
     }
 
     [Fact]
