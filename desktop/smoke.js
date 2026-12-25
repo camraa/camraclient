@@ -63,7 +63,7 @@
   // and asks for a command, which is refused.
   const dir = `/tmp/camra-smoke-${Date.now()}/projet`;   // a new one each time: git keeps the copies of the last run
   await rpc("terminal.run", { cwd: S.home, command: `mkdir -p "${dir}"` });
-  const ended = async g => { for (let i = 0; i < 100 && S.running.has(g); i++) { $(".approval .btn.danger")?.click(); await wait(100); } return !S.running.has(g); };
+  const ended = async g => { const t = Date.now(); while (S.running.has(g) && Date.now() - t < 40000) { $(".approval .btn.danger")?.click(); await wait(100); } testLog(`turn: ${Date.now() - t} ms`); return !S.running.has(g); };   // 40 s: an Intel Mac of the CI needs more than 10
   await check("goal", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200);
     $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200);
     const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar]; });
