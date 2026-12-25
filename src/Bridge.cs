@@ -72,6 +72,7 @@ public sealed class Bridge : IAgentHost
 
     public void Emit(string ev, JsonNode? data)
     {
+        if (ev is "turn.start" or "turn.end" or "tool.running") Journal.Add($"{ev} {data?["name"]}".TrimEnd());
         _remote?.OnEmit(ev, data);
         Post(new JsonObject { ["event"] = ev, ["data"] = data });
     }
@@ -89,6 +90,7 @@ public sealed class Bridge : IAgentHost
         }
         catch (Exception ex)
         {
+            if (method != "crash.js") Journal.Add("erreur " + method + " " + ex.GetType().Name, ex.Message);
             // fresh id node: the one above may already be attached to the failed reply
             Post(new JsonObject { ["id"] = msg?["id"]?.DeepClone(), ["error"] = ex.Message }, from);
         }
@@ -828,6 +830,12 @@ public sealed class Bridge : IAgentHost
             case "crash.js":
                 Crash.CaptureJs(S(p, "message"), S(p, "stack"));
                 return true;
+
+            // ---------------- bug report (report.js)
+            case "bug.open": // the window as it is before the dialog covers it
+                return new JsonObject { ["image"] = await await OnUi(_form.Picture), ["journal"] = Journal.Tail() };
+            case "bug.send":
+                return await BugReport.Send(S(p, "message"), S(p, "image"), S(p, "journal"), CancellationToken.None);
 
             case "session.compact":
             {

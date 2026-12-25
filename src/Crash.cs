@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -6,8 +5,9 @@ using System.Text.RegularExpressions;
 namespace CamraClient;
 
 /// <summary>
-/// Crash reports, opt-in. An unexpected error is written to %APPDATA%\CamraClient\crashes (version, Windows version,
-/// error type, message and stack, with paths, user name, keys and e-mails masked: never any conversation content).
+/// Crash reports, anonymous and opt-in. An unexpected error is written to %APPDATA%\CamraClient\crashes (version, Windows version,
+/// error type, message and stack, with paths, addresses, user name, keys and e-mails masked: never any conversation content).
+/// The API key is not sent with it: camra.fr cannot tell whose report it is. To get an answer: "Signaler un bug" (BugReport.cs).
 /// Nothing leaves the PC unless Settings.CrashReports is "always", or the user says yes when asked at the next start.
 /// </summary>
 public static class Crash
@@ -20,7 +20,16 @@ public static class Crash
 
     public static void Capture(Exception ex, string kind)
     {
+        Journal.Add("plantage " + kind + " " + ex.GetType().Name, ex.Message);
         try { Write(kind, ex.GetType().FullName + ": " + ex.Message, ex.ToString()); } catch { /* never throw from a crash handler */ }
+        if (kind == "fatal") LastRun.End();                     // reported here, not a second time at the next start
+    }
+
+    /// <summary>The previous run stopped without closing (LastRun.cs). What it was doing is unknown: only the version counts.</summary>
+    internal static void Abrupt(string version)
+    {
+        Journal.Add("arrêt brutal de la version " + version);
+        try { Write("abrupt", "Arrêt sans fermeture : plantage ou processus arrêté de force", "", version); } catch { }
     }
 
     /// <summary>Unhandled JavaScript errors of the interface (a few per run, the app keeps going).</summary>
@@ -30,13 +39,13 @@ public static class Crash
         try { Write("js", message, stack); } catch { }
     }
 
-    static void Write(string kind, string message, string stack)
+    static void Write(string kind, string message, string stack, string? version = null)
     {
         Directory.CreateDirectory(Dir);
         if (Directory.GetFiles(Dir, "*.json").Length >= MaxPending) return;
         var report = new JsonObject
         {
-            ["version"] = Bridge.Version,
+            ["version"] = version ?? Bridge.Version,
             ["os"] = Environment.OSVersion.VersionString + (Environment.Is64BitOperatingSystem ? " x64" : ""),
             ["kind"] = kind,
             ["message"] = Cut(Scrub(message), 2000),
@@ -54,8 +63,16 @@ public static class Crash
         if (string.IsNullOrEmpty(text)) return "";
         var t = text;
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (profile.Length > 3) t = t.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
-        t = Regex.Replace(t, @"(?i)([a-z]:\\users\\)[^\\/\s""']+", "$1<user>");                       // other profiles, any drive
+        if (profile.Length > 3) t = t.Replace(profile, Path.GetPathRoot(profile) + (OperatingSystem.IsWindows() ? "~" : "home/~"), StringComparison.OrdinalIgnoreCase); // its name may hold a space
+        // source files of the app in a stack: the name and the line are enough
+        t = Regex.Replace(t, @"(?i)(?<= in )(?:[a-z]:)?[\\/][^\r\n]*[\\/]([\w.-]+\.cs:)", "$1");
+        // any other path, with its file name: between quotes it may hold spaces, otherwise it stops at the first one
+        t = Regex.Replace(t, @"(?i)(?<=(['""«“]\s?))(?:[a-z]:[\\/]|\\\\|/(?=\w))[^'""»”\r\n]*?(?=\s?['""»”])", "<path>");
+        t = Regex.Replace(t, @"(?i)(?<![\w/])(?:[a-z]:[\\/](?!/)|\\\\)[^\s'""<>|]*", "<path>");
+        t = Regex.Replace(t, @"(?<![\w:/.<])/(?:home|Users|root|mnt|media|Volumes|opt|srv|tmp|var|private|run)/[^\s'""<>|]*", "<path>");
+        // servers of the user (MCP, their own API…); an address with its port, not a version number
+        t = Regex.Replace(t, @"(?i)\b(?:https?|wss?|file)://(?!(?:[\w-]+\.)*camra\.(?:fr|local)\b)[^\s'""<>)]+", "<url>");
+        t = Regex.Replace(t, @"\b(?:\d{1,3}\.){3}\d{1,3}:\d+", "<ip>");
         foreach (var name in new[] { Environment.UserName, Environment.MachineName })
             if (name.Length >= 3) t = Regex.Replace(t, @"(?i)(?<![\w-])" + Regex.Escape(name) + @"(?![\w-])", "<" + (name == Environment.UserName ? "user" : "pc") + ">");
         t = Regex.Replace(t, @"(?i)\b(sk|pk|rk)-[a-z0-9_\-]{8,}", "$1-***");                           // API keys
@@ -71,12 +88,12 @@ public static class Crash
     public static JsonObject Pending()
     {
         var items = new JsonArray();
-        foreach (var f in Files().Take(5))
+        foreach (var f in Files())
         {
             try
             {
                 var r = JsonNode.Parse(File.ReadAllText(f))!;
-                items.Add(new JsonObject { ["kind"] = r["kind"]?.ToString(), ["message"] = r["message"]?.ToString(), ["at"] = r["at"]?.GetValue<long>() ?? 0 });
+                items.Add(r.DeepClone()); // shown as it will be sent
             }
             catch { }
         }
@@ -98,8 +115,6 @@ public static class Crash
             try { body = File.ReadAllText(f); } catch { continue; }
             using var req = new HttpRequestMessage(HttpMethod.Post, SiteClient.Site + "/api/app/crash") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
             req.Headers.UserAgent.ParseAdd("CamraClient/" + Bridge.Version);
-            var key = Store.Instance.ApiKey;
-            if (key != "") req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             HttpResponseMessage res;
             try { res = await Http.SendAsync(req, ct); }
             catch { break; }                                    // offline: try again next start

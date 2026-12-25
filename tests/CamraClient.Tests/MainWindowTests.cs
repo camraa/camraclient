@@ -48,6 +48,10 @@ public class MainWindowTests
             await Eval("rpc('update.check').then(() => window.checked = true, () => window.checked = true); document.querySelector('#btn-settings').click()");
             await Until("the settings did not open", "S.view === 'settings'");
             await Until("no answer to the update check", "window.checked === true");
+
+            // bug report: the picture of the window, in the canvas of the dialog
+            await Eval("S.settings.hasKey = true; openReport('La fenêtre reste blanche')");
+            await Until("no picture of the window in the bug report", "(document.querySelector('.report-shot')?.width ?? 0) > 400 && document.querySelector('.report-part input[type=checkbox]').checked");
         }
         finally { form.Invoke(() => form.Quit(ask: false)); }
     }

@@ -20,6 +20,8 @@ internal static class Program
         if (!SingleInstance.Acquire(args.Contains(SingleInstance.AfterUpdate) ? TimeSpan.FromSeconds(15) : TimeSpan.Zero)) return;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Crash.Capture(ex, "fatal"); };
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
+        LastRun.Start();
+        Journal.Add($"démarrage {Bridge.Version}", BugReport.Os);
         AppFolder.CleanupOld();
         Platform.LoadUserPath();
         try { new MainForm(args.Contains("--hidden")).Run(); }
@@ -81,6 +83,7 @@ public sealed class MainForm
         _closed = true;
         try { Mcp.Instance.StopAll(); } catch { }
         try { Background.StopAll(); } catch { }
+        Journal.Add("fermeture");
         Environment.Exit(0); // threads of the interface may still be waiting
     }
 
@@ -141,6 +144,7 @@ public sealed class MainForm
     public void Minimize() => _win.SetMinimized(true);
     public void ToggleFullscreen() => _win.SetFullScreen(_full = !_full);
     public void SetZoom(double z) => _win.SetZoom((int)Math.Round(Math.Clamp(z, 0.5, 2.0) * 100));
+    public Task<string> Picture() => Task.FromResult("");   // no way to draw the page: the user adds a screenshot (report.js)
     public void OpenDevTools() => throw new Exception("Clic droit dans la fenêtre > Inspecter l'élément.");
     public string ApplyHotkey() => "off";              // no global shortcut
     public void Flash() { }                             // the notification is enough

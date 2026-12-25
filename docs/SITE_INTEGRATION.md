@@ -126,13 +126,19 @@ Règles :
 
 ## 7. Rapports d'erreur (v0.5) — `POST /api/app/crash`
 
-Envoyés seulement avec l'accord du client (réglage « Rapports d'erreur » : `ask` par défaut, `always`, `never`). Corps JSON, ≤ 64 Ko, clé API facultative (`Authorization: Bearer …`, pour relier le rapport au compte) :
+Envoyés seulement avec l'accord du client (réglage « Rapports d'erreur » : `ask` par défaut, `always`, `never`). Corps JSON, ≤ 64 Ko. Anonyme depuis la 0.22 : l'app n'envoie pas la clé API et le site n'enregistre aucun compte :
 
 ```json
-{ "version": "0.5.0", "os": "Microsoft Windows NT 10.0.26100.0 x64", "kind": "ui | fatal | task | js", "message": "…", "stack": "…", "at": 1765000000000 }
+{ "version": "0.5.0", "os": "Microsoft Windows NT 10.0.26100.0 x64", "kind": "ui | fatal | task | js | webview | abrupt | update | …", "message": "…", "stack": "…", "at": 1765000000000 }
 ```
 
-L'app masque avant l'envoi : chemins du profil Windows, nom d'utilisateur et de PC, clés (`sk-…`), `Bearer …`, e-mails, `token=`/`key=`/`password=`. Jamais de contenu de conversation. Réponse `200 {"ok":true}` ; `400` (vide) et `413` : l'app jette le rapport ; `404`/`429`/`5xx` : elle le garde pour le prochain démarrage (20 au plus).
+`abrupt` : l'app s'est arrêtée sans se fermer (`src/LastRun.cs`), vu au démarrage suivant ; `version` est celle qui s'est arrêtée. `webview` : la page a planté.
+
+L'app masque avant l'envoi : chemins, adresses des sites autres que camra.fr, nom d'utilisateur et de PC, clés (`sk-…`), `Bearer …`, e-mails, `token=`/`key=`/`password=`. Jamais de contenu de conversation. Réponse `200 {"ok":true}` ; `400` (vide) et `413` : l'app jette le rapport ; `404`/`429`/`5xx` : elle le garde pour le prochain démarrage (20 au plus).
+
+## 7 bis. Signaler un bug — `POST /api/app/bug` (clé API)
+
+`{ "message": "10 à 1 500 caractères", "version": "…", "os": "…", "image": "data:image/jpeg;base64,…", "journal": "…" }`, 7 Mo au plus. `image` (PNG ou JPEG, 4 Mo) et `journal` seulement si le client les garde. Le site ouvre un ticket Discord (camra-api `bugs.js`) et répond `{ "ok": true, "private": false, "url": "https://discord.com/channels/…" }`. `private: true` et `url: null` si le compte n'est pas sur le serveur Discord : seule l'équipe voit le ticket. Erreur : `{ "error": "phrase en français" }`, traduite par l'app (`i18n-report.js`).
 
 ## État côté camra.fr (2026-12-05)
 

@@ -366,7 +366,7 @@ function updateCtxMeter() {
 
 /* Commands with a French name have an English one, shown in every other language; both always work. */
 const COMMANDS_EN = { "/debogueur": "/debugger", "/traduire": "/translate", "/importer": "/import", "/recherche": "/research", "/bibliotheque": "/library",
-  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work" };
+  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work", "/signaler": "/report" };
 const commandName = n => I18N.lang === "fr" ? n : COMMANDS_EN[n] || n;
 const commandId = n => Object.keys(COMMANDS_EN).find(k => COMMANDS_EN[k] === n) || n;
 const allCommands = () => [...COMMANDS, ...pluginCommands()];   // plugins.js

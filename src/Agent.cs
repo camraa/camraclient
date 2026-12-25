@@ -718,7 +718,7 @@ public sealed class Agent(IAgentHost bridge)
             }
         }
         catch (OperationCanceledException) { error = "Arrêté."; }
-        catch (Exception ex) { error = ex.Message; }
+        catch (Exception ex) { error = ex.Message; Journal.Add("erreur de réponse " + ex.GetType().Name, ex.Message); }
         finally
         {
             new Goals.Turn(s).Close(error);

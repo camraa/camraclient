@@ -19,6 +19,18 @@ public sealed partial class MainForm
     public void SetClipboard(string text) => Clipboard.SetText(text);
     public void OpenDevTools() => _web.CoreWebView2.OpenDevToolsWindow();
 
+    /// <summary>What the window shows, as a data: address. "" when it cannot be drawn (minimized…).</summary>
+    public async Task<string> Picture()
+    {
+        try
+        {
+            using var ms = new MemoryStream();
+            await _web.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Jpeg, ms).WaitAsync(TimeSpan.FromSeconds(5));
+            return "data:image/jpeg;base64," + Convert.ToBase64String(ms.ToArray());
+        }
+        catch { return ""; }
+    }
+
     // dialogs: null when the user cancels; filters are written "Name|*.a;*.b|Name|*.c"
     public string? AskSave(string name, string defaultExt, string filter, string title)
     {
