@@ -25,6 +25,11 @@ Au premier lancement, clique **Se connecter avec camra.fr** : le navigateur s'ou
 - **Solde** du compte affiché en haut (via `GET /v1/account`).
 - **Instructions personnalisées**, couleur d'accent, fond animé, polices, zoom, largeur du fil.
 
+### Premier lancement et thèmes (prochaine version)
+
+- **Premier lancement guidé** (`first-run.js`, `Welcome.cs`) : compte ou clé, dossier (ou un dossier d'essai vide dans Documents), puis un premier essai prêt à lancer. Le guide reprend où il s'est arrêté (`firstRun` dans les réglages). À revoir dans Réglages → À propos.
+- **Thèmes** (`themes.css`, `themes.js`) : Camra, Noir profond, Bleu nuit, Forêt, Café, Clair, Sable, ou comme Windows, et une couleur d'accent libre, ajustée si elle est illisible. Dans une feuille de style, utiliser les variables (`--bg`, `--panel`, `--surface`, `--code`, `--text`…) et jamais une couleur écrite en dur : elle serait fausse dans un thème clair. Test : `node --test tests/themes/themes.test.js`.
+
 ### Nouveautés v0.2
 
 - **Barre de menus** (logo en haut à gauche) : Fichier, Édition, Affichage, Aller à, Fenêtre, Aide.

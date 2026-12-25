@@ -23,6 +23,8 @@
       $("#input").value = ""; S.attachments = [];
     }
     rpc = real; return !bad.length || bad; });
+  await check("theme and first launch", async () => { await saveSettings({ theme: "sand" }); for (let i = 0; i < 50 && (await rpc("settings.get")).windowColor !== "#f6f0e4"; i++) await wait(100); const color = (await rpc("settings.get")).windowColor, bg = getComputedStyle(document.body).backgroundColor; await saveSettings({ theme: "camra" });
+    Guide.close?.(); openGuide("folder"); await wait(200); const cards = $$(".first-run-card").length; Guide.close(); return color === "#f6f0e4" && bg === "rgb(246, 240, 228)" && cards >= 2 || [color, bg, cards]; });
   await check("secure", () => isSecureContext && !!navigator.mediaDevices?.getUserMedia || [isSecureContext, String(navigator.mediaDevices)]);
   // macOS: a paste asked by a script opens a "Paste" menu and waits for a click, so the clipboard is read with pbpaste
   await check("clipboard", async () => { await rpc("clipboard.set", { text: "camra é" });

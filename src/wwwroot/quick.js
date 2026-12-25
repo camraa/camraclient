@@ -118,7 +118,7 @@
     if (!running && Date.now() - used > FRESH) reset();
     settings = await rpc("settings.get");
     I18N.set(settings.language || "fr");
-    document.documentElement.style.setProperty("--accent", settings.accent || "#8b5cf6");
+    Themes.apply(settings);
     const list = Models.normalize(Models.FALLBACK);
     model.replaceChildren(...list.map(m => new Option(m.name, m.id, false, m.id === settings.defaultModel)));
     buttons();

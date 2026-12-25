@@ -1,0 +1,23 @@
+/* guide of the first launch (first-run.js) */
+.first-run{outline:none;max-height:80vh;overflow:auto}
+.first-run h3{font-size:20px;margin-bottom:8px}
+.first-run-steps{display:flex;gap:8px;list-style:none;margin:0 0 22px;padding:0;font-size:12.5px;color:var(--muted)}
+.first-run-steps li{flex:1;display:flex;align-items:center;gap:8px;padding-top:10px;border-top:3px solid var(--surface3)}
+.first-run-steps li.now{border-color:var(--accent);color:var(--text);font-weight:600}
+.first-run-steps li.done{border-color:color-mix(in srgb,var(--accent) 45%,var(--surface3))}
+.first-run-steps .n{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface3);font-size:11px;font-weight:600}
+.first-run-steps .now .n{background:var(--accent);color:var(--accent-ink)}
+.first-run-cards{display:flex;flex-direction:column;gap:8px}
+.first-run-card{display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);text-align:left}
+.first-run-card:hover{border-color:color-mix(in srgb,var(--accent) 60%,transparent);background:var(--surface3)}
+.first-run-card .i{width:26px;text-align:center;font-size:18px}
+.first-run-card>span:last-child{min-width:0}
+.first-run-card b{display:block;font-size:14px;overflow-wrap:anywhere}
+.first-run-card b+span{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.first-run p.first-run-note{margin:14px 0 0;font-size:12.5px}
+.first-run .link{padding:0;color:color-mix(in srgb,var(--accent) 70%,var(--text));text-decoration:underline;text-underline-offset:2px}
+.first-run p.first-run-error{margin:14px 0 0;color:var(--err);overflow-wrap:anywhere}
+.first-run-empty{padding:14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface)}
+.first-run-empty .btns{margin-top:0}
+.first-run :is(.btn,.link,.first-run-card):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.first-run .key-input .btn{height:auto}

@@ -13,7 +13,7 @@ namespace CamraClient;
 public sealed class QuickWindow : Form
 {
     const int W = 680, MinH = 118, MaxH = 620;
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(19, 18, 26) };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     readonly Bridge _bridge;
     Task? _page; // set once: the shortcut can be pressed again while it loads
 
@@ -25,11 +25,13 @@ public sealed class QuickWindow : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(19, 18, 26);
+        BackColor = _web.DefaultBackgroundColor;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
         Controls.Add(_web);
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } }; // Alt+F4
     }
+
+    public void SetColor(Color color) => BackColor = _web.DefaultBackgroundColor = color; // theme changed
 
     protected override void OnHandleCreated(EventArgs e)
     {

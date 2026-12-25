@@ -74,6 +74,7 @@ static class L
         ["Texte"] = ["Text", "Texto", "Text", "Texto", "Testo", "文本", "Текст"],
         ["Choisir le fichier à étudier"] = ["Choose the file to study", "Elegir el archivo que estudiar", "Zu untersuchende Datei wählen", "Escolher o arquivo a estudar", "Scegli il file da studiare", "选择要研究的文件", "Выбрать файл для изучения"],
         ["Choisir un dossier de fichiers"] = ["Choose a folder of files", "Elegir una carpeta de archivos", "Ordner mit Dateien wählen", "Escolher uma pasta de arquivos", "Scegli una cartella di file", "选择文件夹", "Выбрать папку с файлами"],
+        ["Premier essai"] = ["First try", "Primera prueba", "Erster Versuch", "Primeiro teste", "Prima prova", "首次试用", "Первая проба"],
         ["Choisir le dossier du projet"] = ["Choose the project folder", "Elegir la carpeta del proyecto", "Projektordner wählen", "Escolher a pasta do projeto", "Scegli la cartella del progetto", "选择项目文件夹", "Выбрать папку проекта"],
         ["Dépôt créé."] = ["Repository created.", "Repositorio creado.", "Repository erstellt.", "Repositório criado.", "Repository creato.", "仓库已创建。", "Репозиторий создан."],
         ["Rien à committer."] = ["Nothing to commit.", "Nada que confirmar.", "Nichts zu committen.", "Nada para commit.", "Niente di cui fare il commit.", "没有可提交的内容。", "Коммитить нечего."],
