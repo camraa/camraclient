@@ -78,6 +78,8 @@
     const s = await rpc("swarm.start", { cwd: dir, text: "x", lead: "camra-gpt", worker: "camra-gpt", audit: "camra-gpt", files: true }); S.sessions.set(s.id, s); S.running.add(s.id); await activate(s.id); await ended(s.id); await wait(300);
     const ok = s.swarm?.role === "lead" && !$("#swarm-bar").classList.contains("hidden") && S.sessions.get(s.id).swarm.phase === "split"; await rpc("worktree.discard", { id: s.id }); return ok || s; });
   await check("mcp rules", async () => { const r = await rpc("mcp.rules", { cwd: dir }); try { await rpc("mcp.allow", { cwd: dir, server: "absent", tools: null, on: true }); return "allowed"; } catch { } return !!r.servers && r.others.length === 0 || r; });
+  await check("files of the agent", async () => { const r = await rpc("history.list", { kind: "", q: "", project: null, offset: 0 }); await runCommand("/fichiers", ""); await wait(500);
+    const d = $(".it-dialog"), rows = d?.querySelectorAll(".fh-file").length; d?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return rows === r.files.length && !$(".it-dialog") || [rows, r]; });
   await rpc("session.delete", { id });
   testLog("done");
 })();

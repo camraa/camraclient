@@ -223,8 +223,15 @@ public static class Work
         if (!shown) throw new Exception("Fichier introuvable.");
         path = Resolve(s, path);
         if (!File.Exists(path)) throw new Exception("Ce fichier n'est plus là : il a été déplacé ou supprimé.");
-        if (reveal || !Opens.Contains(Path.GetExtension(path))) Platform.RevealFile(path);
-        else Platform.OpenFile(path);
+        Show(path, reveal);
         return true;
+    }
+
+    public static bool CanOpen(string path) => Opens.Contains(Path.GetExtension(path));
+    /// <summary>Opens a document; a file of another kind is only shown in its folder.</summary>
+    public static void Show(string path, bool reveal)
+    {
+        if (reveal || !CanOpen(path)) Platform.RevealFile(path);
+        else Platform.OpenFile(path);
     }
 }

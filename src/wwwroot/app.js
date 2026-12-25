@@ -1188,6 +1188,7 @@ function bindGlobal() {
       { label: "Rechercher", key: "Ctrl+K", run: openPalette },
       { label: "Historique", key: "Ctrl+B", run: toggleSidebar },
       { label: "Bibliothèque", run: () => openItems() },
+      { label: "Fichiers modifiés par l'agent", run: () => openFileHistory() },
       "-",
       { label: "Réglages", key: "Ctrl+,", run: () => openSettings() },
       { label: "Compte & clé API", run: () => openSettings("account") },

@@ -416,7 +416,7 @@ async function renderChanges() {
         const r = d.from ? { add: 0, del: 0, el: h("div", { class: "diff raw" }, h("div", { class: "del" }, "- " + d.from), h("div", { class: "add" }, "+ " + d.path)) } : renderDiff(d);
         if (!d.from) stat.innerHTML = `<span class="a">+${r.add}</span> <span class="d">−${r.del}</span>`;
         box.append(r.el, h("div", { class: "chg-actions" },
-          h("button", { class: "btn sm", onclick: () => rpc("open.external", { url: "file:///" + c.path.replace(/\\/g, "/") }).catch(() => rpc("open.folder", { path: c.path })) }, "Ouvrir"),
+          h("button", { class: "btn sm", onclick: () => historyOpen({ conversation: S.cur.id, id: c.id }, false) }, "Ouvrir"),
           c.reverted ? h("span", { class: "muted", style: "font-size:12px;align-self:center" }, "Annulée") :
             h("button", { class: "btn sm danger", onclick: () => revertFrom(c, list) }, "Annuler à partir d'ici")));
       } catch (e) { box.append(h("div", { class: "empty" }, e.message)); }
