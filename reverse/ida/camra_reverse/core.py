@@ -82,6 +82,17 @@ def camra_home():
     return os.path.join(os.environ.get("CAMRA_HOME") or os.path.expanduser("~"), ".config", "camra")
 
 
+def replace(tmp, file):
+    """os.replace. Windows refuses it while another thread, CAMRA or an antivirus has the file open: that lasts an instant."""
+    for i in range(20):
+        try:
+            return os.replace(tmp, file)
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
+
+
 class Store:
     """Key and settings, shared by the IDA and Ghidra plugins. Readable by the user only."""
 
@@ -102,7 +113,7 @@ class Store:
         tmp = "%s.%d.tmp" % (self.file, os.getpid())
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump({k: v for k, v in data.items() if v}, f)
-        os.replace(tmp, self.file)
+        replace(tmp, self.file)
 
     def get(self, name, default=""):
         value = self.read().get(name)
@@ -392,7 +403,7 @@ def _update_project(info, change):
         project["updated"] = now
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(project, f, ensure_ascii=False, indent=2)
-        os.replace(path + ".tmp", path)
+        replace(path + ".tmp", path)
         return result
     finally:
         os.remove(lock)
