@@ -161,7 +161,7 @@ function guideFirst() {
         h("div", { class: "btns" }, h("button", { class: "btn", onclick: async () => { await refreshAccount(); if (Guide.close) drawGuide(); } }, "Actualiser le solde"), h("button", { class: "btn primary", onclick: () => site("packs") }, "Acheter des tokens ↗")))
       : [h("div", { class: "first-run-cards" }, ...tries.map(t => guideCard(t.icon, t.title, t.sub, () => guideTry(t))),
         guideCard("💬", "Poser ma propre question", "Écris ce que tu veux dans le champ de saisie.", async () => { leaveGuide(); await activate("new"); $("#input")?.focus(); })),
-        tries.length ? h("p", { class: "first-run-note" }, "Un essai est une vraie demande : il utilise des tokens de ton solde, en général quelques dizaines de milliers.") : null],
+        tries.length ? h("p", { class: "first-run-note" }, "Un essai est une vraie demande : il utilise des tokens de ton solde, souvent 100 000 ou plus.") : null],
     h("div", { class: "btns" }, h("button", { class: "btn ghost", onclick: leaveGuide }, "Terminer"))];
 }
 
