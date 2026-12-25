@@ -1,5 +1,5 @@
 /* CAMRA Client — objectif, équipe et liste de tâches (goal.js, swarm.js) */
-.job-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 20px;border-bottom:1px solid var(--line);background:rgba(15,14,21,.92);font-size:12.5px}
+.job-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--panel) 92%,transparent);font-size:12.5px}
 .job-bar.hidden{display:none}
 .job-bar .what{min-width:0;max-width:min(46ch,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .job-bar .step{padding:2px 9px;border:1px solid var(--line2);border-radius:99px;color:var(--muted);white-space:nowrap}

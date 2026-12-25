@@ -24,6 +24,9 @@ public sealed class Settings
     public bool CollapseLong { get; set; } = true;
     public string Layout { get; set; } = "top";        // top | side
     public string Accent { get; set; } = "#8b5cf6";
+    public string Theme { get; set; } = "camra";       // wwwroot/themes.js; "system" follows Windows
+    public string WindowColor { get; set; } = Welcome.DefaultColor; // background of that theme: the window has it before the page is there
+    public string FirstRun { get; set; } = "";         // guide of the first launch (first-run.js): "" = not started, "folder" | "try" = where it stopped, "done"
     public string Background { get; set; } = "grid";   // grid | particles | none
     public string TimelineWidth { get; set; } = "comfortable";
     public bool AutoCompact { get; set; } = true;

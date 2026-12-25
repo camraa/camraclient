@@ -60,7 +60,7 @@ async function start(d) {
   setText("");
   settings = await rpc("settings.get");
   I18N.set(settings.language || "fr");
-  document.documentElement.style.setProperty("--accent", settings.accent || "#8b5cf6");
+  Themes.apply(settings);
   if (mine !== turn) return;
   shortcut = d.shortcut;
   setPhase("opening", I18N.t("Ouverture du micro…"));

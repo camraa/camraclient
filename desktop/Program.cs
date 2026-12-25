@@ -135,6 +135,7 @@ public sealed class MainForm
     public bool IsActive => _active;
     public bool AppActive => _active;
     public bool Visible => true;
+    public void SetColor(System.Drawing.Color color) { } // the title bar is the one of the system
     public string Text { get => _title; set => _win.SetTitle(_title = value); }
     bool TopMostWanted { get; set; }
     public bool TopMost { get => TopMostWanted; set => _win.SetTopMost(TopMostWanted = value); }

@@ -40,7 +40,7 @@ internal static class Program
 public sealed partial class MainForm : Form
 {
     internal const string Origin = "https://app.camra.local/";
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 10, 16) };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     Bridge? _bridge;
     CoreWebView2Environment? _env;
     QuickWindow? _quick;
@@ -52,7 +52,7 @@ public sealed partial class MainForm : Form
     {
         _startHidden = startHidden;
         Text = "CAMRA";
-        BackColor = Color.FromArgb(11, 10, 16);
+        BackColor = _web.DefaultBackgroundColor;
         MinimumSize = new Size(900, 600);
         var s = Store.Instance.Settings;
         Size = new Size(s.WindowWidth > 0 ? s.WindowWidth : 1440, s.WindowHeight > 0 ? s.WindowHeight : 900);
@@ -240,10 +240,24 @@ public sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int on = 1; // dark title bar
-        DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int));
-        int color = 0x00100A0B; // COLORREF BGR of #0b0a10
+        PaintTitleBar();
+    }
+
+    void PaintTitleBar()
+    {
+        int dark = Welcome.IsDark(BackColor) ? 1 : 0; // white or black title and buttons
+        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+        int color = BackColor.B << 16 | BackColor.G << 8 | BackColor.R; // COLORREF
         DwmSetWindowAttribute(Handle, 35, ref color, sizeof(int));
+    }
+
+    /// <summary>The background of the theme on screen: title bar, and what is seen before a page is painted.</summary>
+    public void SetColor(Color color)
+    {
+        BackColor = _web.DefaultBackgroundColor = color;
+        PaintTitleBar();
+        _quick?.SetColor(color);
+        _dictate?.SetColor(color);
     }
 
     [DllImport("dwmapi.dll")]

@@ -119,7 +119,8 @@ async function saveSettings(patch) {
 
 function applyAppearance() {
   const st = S.settings;
-  document.documentElement.style.setProperty("--accent", st.accent || "#8b5cf6");
+  const { bg } = Themes.apply(st);
+  if (bg !== st.windowColor) { st.windowColor = bg; rpc("window.theme", { color: bg }).catch(() => {}); }   // title bar, and the window before the page is there
   document.body.classList.toggle("tl-narrow", st.timelineWidth === "narrow");
   document.body.classList.toggle("tl-wide", st.timelineWidth === "wide");
   const ta = $("#input"); if (ta) ta.spellcheck = !!st.spellCheck;
@@ -1161,6 +1162,7 @@ let sel = (value, opts, fn) => { const s = h("select", {}); for (const [v, l] of
 
 /* ------------------------------------------------------------------ global bindings */
 function bindGlobal() {
+  Themes.onSystem(() => applyAppearance());
   $("#btn-newtab").onclick = newTab;
   $("#btn-settings").onclick = () => S.view === "settings" ? closeSettings() : openSettings();
   $("#btn-account").onclick = () => openSettings("account");
@@ -1243,18 +1245,17 @@ const Bg = {
     };
     frame();
   },
-  accent() { return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8b5cf6"; },
-  rgb(hex) { const n = parseInt(hex.replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; },
   grid(ctx, c) {
+    const light = Themes.isLight(Themes.now.bg), back = Themes.rgb(Themes.now.bg);
     const d = devicePixelRatio, W = c.width, H = c.height, cell = 56 * d, t = this.t / 60;
-    const [r, g, b] = this.rgb(this.accent());
+    const [r, g, b] = Themes.rgb(Themes.now.accent);
     ctx.clearRect(0, 0, W, H);
     // halo
     const gr = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.55);
-    gr.addColorStop(0, `rgba(${r},${g},${b},0.13)`); gr.addColorStop(1, "rgba(0,0,0,0)");
+    gr.addColorStop(0, `rgba(${r},${g},${b},0.13)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
     ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
     // grid lines
-    ctx.strokeStyle = "rgba(255,255,255,0.035)"; ctx.lineWidth = 1;
+    ctx.strokeStyle = `rgba(${Themes.rgb(Themes.now.text)},${light ? 0.06 : 0.035})`; ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = (W / 2) % cell; x < W; x += cell) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     for (let y = (H / 2) % cell; y < H; y += cell) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
@@ -1272,16 +1273,16 @@ const Bg = {
     // scanning beam
     const sy = ((t * 0.08) % 1.4 - 0.2) * H;
     const beam = ctx.createLinearGradient(0, sy - 80 * d, 0, sy + 80 * d);
-    beam.addColorStop(0, "rgba(0,0,0,0)"); beam.addColorStop(0.5, `rgba(${r},${g},${b},0.05)`); beam.addColorStop(1, "rgba(0,0,0,0)");
+    beam.addColorStop(0, `rgba(${r},${g},${b},0)`); beam.addColorStop(0.5, `rgba(${r},${g},${b},0.05)`); beam.addColorStop(1, `rgba(${r},${g},${b},0)`);
     ctx.fillStyle = beam; ctx.fillRect(0, sy - 80 * d, W, 160 * d);
     // vignette
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    vg.addColorStop(0, "rgba(11,10,16,0)"); vg.addColorStop(1, "rgba(11,10,16,0.9)");
+    vg.addColorStop(0, `rgba(${back},0)`); vg.addColorStop(1, `rgba(${back},0.9)`);
     ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   },
   particles(ctx, c) {
     const d = devicePixelRatio, W = c.width, H = c.height;
-    const [r, g, b] = this.rgb(this.accent());
+    const [r, g, b] = Themes.rgb(Themes.now.accent);
     if (!this.pts) this.pts = Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .3 * d, vy: (Math.random() - .5) * .3 * d }));
     ctx.clearRect(0, 0, W, H);
     const max = 130 * d;
@@ -1405,7 +1406,7 @@ const MockStyles = {
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {}, items: [],
-  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", theme: "camra", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {
@@ -1466,6 +1467,9 @@ const Mock = {
         setTimeout(tick, 300);
         return true;
       }
+      case "dialog.folder": return "C:\\Users\\demo\\Projets\\site";
+      case "welcome.look": return { path: p.path, empty: false };
+      case "welcome.trial": return { path: "C:\\Users\\demo\\Documents\\Camra\\Premier essai", empty: true };
       default: return null;
     }
   },

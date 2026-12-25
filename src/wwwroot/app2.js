@@ -930,9 +930,9 @@ const projList = () => {
 };
 const saveProj = list => saveSettings({ projectsJson: JSON.stringify(list) });
 const layoutPreview = v => ({
-  top: '<div style="position:absolute;left:8px;top:8px;display:flex;gap:4px"><i style="width:18px;height:5px;background:var(--accent);border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i><i style="width:18px;height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:20px;right:20px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
-  side: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:26px;display:flex;flex-direction:column;gap:4px"><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:44px;right:10px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
-  inbox: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:30px;display:flex;flex-direction:column;gap:4px"><i style="height:4px;width:12px;background:#f5a524;border-radius:3px"></i><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:4px;width:12px;background:#22d3ee;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i><i style="height:5px;background:#3a3550;border-radius:3px"></i></div><i style="position:absolute;left:46px;right:10px;bottom:10px;height:8px;background:#2a2638;border-radius:4px"></i>',
+  top: '<div style="position:absolute;left:8px;top:8px;display:flex;gap:4px"><i style="width:18px;height:5px;background:var(--accent);border-radius:3px"></i><i style="width:18px;height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="width:18px;height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:20px;right:20px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
+  side: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:26px;display:flex;flex-direction:column;gap:4px"><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:44px;right:10px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
+  inbox: '<div style="position:absolute;left:8px;top:8px;bottom:8px;width:30px;display:flex;flex-direction:column;gap:4px"><i style="height:4px;width:12px;background:var(--amber);border-radius:3px"></i><i style="height:5px;background:var(--accent);border-radius:3px"></i><i style="height:4px;width:12px;background:var(--cyan);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i><i style="height:5px;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:3px"></i></div><i style="position:absolute;left:46px;right:10px;bottom:10px;height:8px;background:color-mix(in srgb,var(--text) 10%,transparent);border-radius:4px"></i>',
 }[v]);
 const LANGS = [["fr", "Français"], ["en", "English"], ["es", "Español"], ["de", "Deutsch"], ["pt", "Português"], ["it", "Italiano"], ["zh", "中文"], ["ru", "Русский"]];
 const SOUNDS = [["chime", "Carillon"], ["blip", "Bip"], ["pop", "Pop"], ["nope", "Grave"], ["none", "Aucun"]];
@@ -984,11 +984,22 @@ window.renderSettings = function () {
 
   if (setPage === "appearance") {
     const sws = h("div", { class: "swatches" });
-    for (const c of ["#8b5cf6", "#22d3ee", "#f5a524", "#34d399", "#f472b6", "#60a5fa", "#f87171"]) {
-      const b = h("button", { class: "swatch" + (st.accent === c ? " sel" : ""), style: `background:${c}` });
+    const ACCENTS = [["#8b5cf6", "Violet"], ["#22d3ee", "Cyan"], ["#f5a524", "Orange"], ["#34d399", "Vert"], ["#f472b6", "Rose"], ["#60a5fa", "Bleu"], ["#f87171", "Rouge"]];
+    for (const [c, name] of ACCENTS) {
+      const b = h("button", { class: "swatch" + (st.accent === c ? " sel" : ""), style: `background:${c}`, title: name, "aria-label": name, "aria-pressed": String(st.accent === c) });
       b.onclick = () => { saveSettings({ accent: c }); renderSettings(); };
       sws.append(b);
     }
+    const own = !ACCENTS.some(([c]) => c === st.accent), any = h("input", { type: "color", value: own ? st.accent : Themes.ACCENT, title: "Autre couleur", "aria-label": "Autre couleur" });
+    any.oninput = () => Themes.apply({ ...S.settings, accent: any.value });   // seen at once, kept when the choice is made
+    any.onchange = () => { saveSettings({ accent: any.value }); renderSettings(); };
+    sws.append(h("label", { class: "accent-any" + (own ? " sel" : ""), style: `--mine:${st.accent}` }, any));
+    const pv = (id, inside) => h("span", { class: inside ? "" : "theme-pv", "data-theme": id }, ...[1, 2, 3, 4, 5, 6].map(n => h("i", { class: "p" + n })));
+    const themes = h("div", { class: "themes", role: "radiogroup", "aria-label": "Thème" }, ...Themes.LIST.map(([id, name]) => {
+      const on = (st.theme || "camra") === id;
+      return h("button", { class: "theme-opt", role: "radio", "aria-checked": String(on), "data-id": id, onclick: () => { saveSettings({ theme: id }); renderSettings(); $(`.theme-opt[data-id="${id}"]`)?.focus(); } },
+        id === "system" ? h("span", { class: "theme-pv both" }, pv("light", true), pv("camra", true)) : pv(id), h("span", {}, name));
+    }));
     const zoom = h("div", { style: "display:flex;gap:6px;align-items:center" },
       h("button", { class: "btn sm", onclick: () => setZoom((st.zoom || 1) - 0.1).then(renderSettings) }, "−"),
       h("span", { style: "min-width:48px;text-align:center" }, Math.round((st.zoom || 1) * 100) + " %"),
@@ -996,7 +1007,8 @@ window.renderSettings = function () {
       h("button", { class: "btn sm", onclick: () => setZoom(1).then(renderSettings) }, "Réinitialiser"));
     page.append(h("h2", {}, "Apparence"), h("p", { class: "sub" }, "Couleurs, polices et animations"),
       h("div", { class: "card" },
-        row("Couleur d'accent", null, sws),
+        h("div", { class: "row col" }, h("div", { class: "lbl" }, h("b", {}, "Thème"), h("span", {}, "Couleurs de toute l'application, petite fenêtre et dictée comprises")), themes),
+        row("Couleur d'accent", "Boutons, liens et repères. Une couleur trop peu lisible sur le thème est ajustée.", sws),
         row("Fond animé", "Affiché derrière l'écran d'accueil", sel(st.background, [["grid", "Grille lumineuse"], ["particles", "Constellation"], ["none", "Aucun"]], v => saveSettings({ background: v }))),
         row("Réduire les animations", "Désactive les transitions et le fond animé", sel(st.reduceMotion || "system", [["system", "Comme Windows"], ["on", "Oui"], ["off", "Non"]], v => saveSettings({ reduceMotion: v }))),
         row("Taille de l'interface", "Zoom de toute l'application", zoom)),

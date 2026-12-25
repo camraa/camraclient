@@ -1066,6 +1066,16 @@ public sealed class Bridge : IAgentHost
                 await OnUi(() => { _form.OpenDevTools(); return true; });
                 return true;
 
+            case "window.theme": // the page has the themes: it says which background is on screen
+            {
+                var color = Welcome.ColorOf(S(p, "color"));
+                store.ChangeSettings(st => st.WindowColor = $"#{color.R:x2}{color.G:x2}{color.B:x2}");
+                await OnUi(() => { _form.SetColor(color); return true; });
+                return true;
+            }
+            case "welcome.trial": return await Task.Run(() => Welcome.TrialFolder());
+            case "welcome.look": return await Task.Run(() => Welcome.Look(S(p, "path")));
+
             case "window.title":
                 await OnUi(() => { _form.Text = S(p, "title"); return true; });
                 return true;
