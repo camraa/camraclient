@@ -1,33 +1,34 @@
 {
-  "version": "0.20.2",
-  "url": "https://camra.fr/download/CamraClient-0.20.2.exe",
+  "version": "0.20.3",
+  "url": "https://camra.fr/download/CamraClient-0.20.3.exe",
   "mirrors": [
-    "https://github.com/camraa/camraclient/releases/download/v0.20.2/CamraClient.exe"
+    "https://github.com/camraa/camraclient/releases/download/v0.20.3/CamraClient.exe"
   ],
-  "sha256": "59663c496538c5ffe59512693b5f21061486e890824091279887f7e8b4f83d05",
-  "notes": "v0.20.2 : l'app ne reste plus figée au démarrage sous Windows. Si CAMRA se ferme pendant la mise à jour, rouvrez-la.",
+  "sha256": "7a440412221cb5965d176b8ee72595f2470a859228ff59eb8be793cde162a10d",
+  "notes": "v0.20.3 : l'app se rouvre seule après une mise à jour, recherche de mises à jour plus fiable avec une connexion lente, réglages et messages mieux gardés, traductions complétées. En venant de la 0.20.2, rouvrez CAMRA à la main si elle se ferme.",
+  "notes_en": "v0.20.3: the app opens again by itself after an update, more reliable update check on slow connections, settings and messages better kept, translations completed. Coming from 0.20.2, open CAMRA again by hand if it closes.",
   "date": "2026-12-25",
   "platforms": {
     "osx-arm64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-mac-apple-silicon.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.20.3-mac-apple-silicon.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-mac-apple-silicon.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.20.3/CAMRA-0.20.3-mac-apple-silicon.tar.gz"
       ],
-      "sha256": "4cb0257eac4f49aed29ede5feb62e01b1497b784e6193a35cb98a2df60b148f9"
+      "sha256": "59165897026358c772fe91e3d526f85f33c47008461d62055e25125e9c6f9c36"
     },
     "osx-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-mac-intel.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.20.3-mac-intel.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-mac-intel.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.20.3/CAMRA-0.20.3-mac-intel.tar.gz"
       ],
-      "sha256": "c349f66b1c4d7767e1d7904f8b1a127c9be4fc885abcc1c0456d456fbc67b4c7"
+      "sha256": "4fef09b1072b3d06d84fe9943dd2066276b84b586c13301f6a002dcc5cda2640"
     },
     "linux-x64": {
-      "url": "https://camra.fr/download/CAMRA-0.20.2-linux-x64.tgz",
+      "url": "https://camra.fr/download/CAMRA-0.20.3-linux-x64.tgz",
       "mirrors": [
-        "https://github.com/camraa/camraclient/releases/download/v0.20.2/CAMRA-0.20.2-linux-x64.tar.gz"
+        "https://github.com/camraa/camraclient/releases/download/v0.20.3/CAMRA-0.20.3-linux-x64.tar.gz"
       ],
-      "sha256": "1a50602d9cb9045f08cd125a37d6b4b3f9efb31650a26c5ceb2af591a4ad686a"
+      "sha256": "0db4c783605b2d7e331d9490b0f8c814dd2b31e66c21598ae5c6cefd58b268ac"
     }
   }
 }
