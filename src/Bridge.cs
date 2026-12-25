@@ -239,6 +239,8 @@ public sealed class Bridge : IAgentHost
             }
             case "changes.list": return Changes.List(S(p, "id"));
             case "changes.diff": return Changes.Diff(S(p, "id"), S(p, "changeId"));
+            case "history.list": return await Task.Run(() => FileHistory.List(S(p, "kind"), S(p, "q"), p["project"]?.ToString(), p["offset"]?.GetValue<int>() ?? 0));
+            case "history.open": return await Task.Run(() => FileHistory.Open(S(p, "conversation"), S(p, "change"), p["reveal"]?.GetValue<bool>() == true));
             case "changes.undoInfo": return Changes.UndoInfo(S(p, "id"), p["index"]!.GetValue<int>());
             case "changes.revert": case "changes.undo": case "changes.redo":
                 if (_agent.IsRunning(S(p, "id"))) throw new Exception("Arrête d'abord la réponse en cours.");
