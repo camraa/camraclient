@@ -46,7 +46,8 @@
     setTimeout(() => { location.href = "http://127.0.0.1:8788/leak?x=1"; }, 700);
   <\/script>`;
   CAMRA_ARTIFACTS.open({ id: "t", type: "html", title: "t", code });
-  await wait(3500);
+  for (let i = 0; i < 200 && !got.some(m => /^(fetch blocked|LEAK)/.test(m)); i++) await wait(100);
+  await wait(2000);   // the page then tries to leave its frame
   testLog("artifact said: " + JSON.stringify(got));
   await check("artifact runs", () => got.some(m => m.includes("origin=null")) || got);
   await check("artifact cannot read the page", () => got.includes("fetch blocked") && !got.some(m => m.includes("LEAK")) || got);

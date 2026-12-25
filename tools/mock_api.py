@@ -7,7 +7,7 @@ Behaviour of /v1/chat/completions (streamed):
   * if tools are provided and the last message is from the user: asks to call list_dir, then run_command
   * otherwise: streams a markdown answer that echoes the last tool result / user text.
 """
-import json, sys, time
+import json, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon",
@@ -243,8 +243,15 @@ class H(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer looks for the name of the machine between bind and listen: on a Mac without one it takes half a minute,
+        # and until then the connections are neither accepted nor refused, they time out
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     print(f"mock CAMRA API on http://127.0.0.1:{port}/v1", flush=True)
-    ThreadingHTTPServer.request_queue_size = 128  # 5 by default: a busy Mac drops the connections beyond, and they time out
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    Server(("127.0.0.1", port), H).serve_forever()
