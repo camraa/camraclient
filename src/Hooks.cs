@@ -48,7 +48,7 @@ public static class Hooks
         static string Full(string p) => p == "" ? "" : Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Trim())) + Path.DirectorySeparatorChar;
         var cmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         // a parallel agent works in a copy: the hooks of the original project hold
-        return Full(s.WorktreeRoot != "" ? s.WorktreeRoot : s.Cwd).StartsWith(Full(folder), cmp);
+        return Full(s.Project).StartsWith(Full(folder), cmp);
     }
 
     static bool FileMatches(string patterns, string file, string cwd)

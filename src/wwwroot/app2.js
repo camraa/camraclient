@@ -1046,7 +1046,7 @@ window.renderSettings = function () {
         row("Envoyer", null, h("span", {}, h("kbd", {}, "Entrée"))), row("Nouvelle ligne", null, h("span", {}, h("kbd", {}, "Maj"), h("kbd", {}, "Entrée"))),
         row("Arrêter la réponse", null, h("kbd", {}, "Échap")), row("Aller à l'onglet 1 à 9", null, h("span", {}, h("kbd", {}, "Ctrl"), h("kbd", {}, "1…9")))),
       h("h4", {}, "Dans le champ de saisie"),
-      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, commandName(c.n)), h("span", {}, c.d)))),
+      h("div", { class: "card" }, ...allCommands().map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, commandName(c.n)), h("span", {}, c.d)))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "@fichier"), h("span", {}, "Joint le contenu d'un fichier du projet (autocomplétion)"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "$skill"), h("span", {}, "Ajoute les instructions d'un skill"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "!commande"), h("span", {}, "Exécute une commande PowerShell dans le dossier du projet et l'ajoute au contexte")))));

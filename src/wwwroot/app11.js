@@ -137,6 +137,7 @@ function renderTasks() {
         h("span", { class: "tk-chev" }, open ? "▾" : "▸"), h("b", {}, "Tâches"), h("span", { class: "tk-n" }, `${done}/${t.items.length}`),
         !open && now ? h("span", { class: "tk-now raw" }, now.title) : null),
       h("div", { class: "tk-bar" }, h("i", { style: `width:${Math.round(done / t.items.length * 100)}%` })),
+      running ? null : h("button", { class: "icon-btn sm", title: "Modifier la liste", onclick: () => openTodo() }, "✎"),
       running ? null : h("button", { class: "icon-btn sm", title: "Masquer la liste", html: ICON_X, onclick: () => { tasksHidden.add(t.id); renderTasks(); } })),
     open ? h("ul", {}, ...t.items.map(x => h("li", { class: x.status + (running ? " live" : "") }, h("i", { title: TASK_STATE[x.status] }, TASK_MARK[x.status]), h("span", { class: "raw" }, x.title)))) : "");
 }

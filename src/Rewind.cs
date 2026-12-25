@@ -54,6 +54,7 @@ public static class Rewind
             if (s.SummaryUpTo > index) { s.Summary = ""; s.SummaryUpTo = 0; }
             if (s.PrepUpTo > index || s.PrepBase >= index) { s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1; }
             Guided.Rewound(s, index);
+            Goals.Rewound(s, index);
         }
         return new JsonObject { ["content"] = content, ["restored"] = restored };
     }
@@ -94,6 +95,7 @@ public static class Rewind
             s.Summary = ""; s.SummaryUpTo = 0;
             s.PrepSummary = ""; s.PrepUpTo = 0; s.PrepBase = -1;
             s.Guided = null;
+            s.Goal = null;
         }
     }
 }

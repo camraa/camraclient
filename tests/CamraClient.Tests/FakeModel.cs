@@ -20,8 +20,9 @@ static class FakeModel
     /// <summary>Plays the model: each answer is a list of (tool, args), empty = "Fini.".</summary>
     /// <param name="during">Done while the turn runs.</param>
     /// <param name="write">The text and finish_reason of the last answer, instead of "Fini.".</param>
+    /// <param name="say">Idem, asked at each answer.</param>
     public static async Task<(Session S, List<string> Approvals, int Calls)> Play(string dir, Queue<(string, JsonObject)[]> answers, Func<string, string>? approve = null, string message = "Corrige add", List<McpServerConfig>? servers = null, Action<JsonObject>? request = null, Action<Session>? setup = null, Session? again = null,
-        Func<Agent, Session, Task>? during = null, (string Text, string Finish)? write = null)
+        Func<Agent, Session, Task>? during = null, (string Text, string Finish)? write = null, Func<string>? say = null)
     {
         using var http = FreePort.Listen(out var port);
         var calls = 0;
@@ -35,7 +36,7 @@ static class FakeModel
                 calls++;
                 if (request != null) { using var r = new StreamReader(c.Request.InputStream, Encoding.UTF8); request(JsonNode.Parse(await r.ReadToEndAsync())!.AsObject()); }
                 var next = answers.Count > 0 ? answers.Dequeue() : [];
-                var delta = new JsonObject { ["role"] = "assistant", ["content"] = next.Length == 0 ? write?.Text ?? "Fini." : "" };
+                var delta = new JsonObject { ["role"] = "assistant", ["content"] = next.Length == 0 ? say?.Invoke() ?? write?.Text ?? "Fini." : "" };
                 if (next.Length > 0) delta["tool_calls"] = new JsonArray(next.Select((x, i) => (JsonNode)new JsonObject
                 {
                     ["index"] = i, ["id"] = $"c{calls}_{i}", ["type"] = "function",
@@ -71,7 +72,7 @@ static class FakeModel
                 {
                     var name = d["name"]!.ToString();
                     asked.Add(name);
-                    agent.Approve(s.Id, d["callId"]!.ToString(), approve?.Invoke(name) ?? "allow");
+                    agent.Approve(d["sessionId"]!.ToString(), d["callId"]!.ToString(), approve?.Invoke(name) ?? "allow");
                 }
                 await Task.Delay(20);
             }
