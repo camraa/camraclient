@@ -442,6 +442,12 @@ public sealed class Bridge : IAgentHost
                 return await OnUi(() => { _form.Quick?.Fit(p["height"]?.GetValue<int>() ?? 0); return true; });
             case "quick.clipboard":
                 return await OnUi(QuickWindow.ReadClipboard);
+            case "quick.capture": // the user draws the part to show (Bubble.cs)
+                return await await OnUi(() => _form.AskCapture());
+            case "quick.shot":
+                return await OnUi(_form.TakeShot);
+            case "window.bubble":
+                return await OnUi(_form.ApplyBubble);
             case "quick.open": // go on in the main window
                 return await OnUi(() =>
                 {
