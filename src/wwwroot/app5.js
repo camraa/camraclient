@@ -72,8 +72,9 @@ async function crashCheck() {
     const finish = v => { if (done) return; done = true; close(); res(v); };
     const dlg = h("div", { class: "dialog" },
       h("h3", {}, "CAMRA a rencontré une erreur"),
-      h("p", {}, I18N.f("Veux-tu envoyer {X} à CAMRA pour nous aider à corriger le problème ? Il contient la version de l'app, celle de Windows et le message technique de l'erreur. Jamais tes conversations ni tes fichiers ; les chemins, ton nom d'utilisateur, tes clés et e-mails sont masqués. Si tu es connecté, il est lié à ton compte pour que le support puisse te répondre.", I18N.f(p.count > 1 ? "les {X} rapports d'erreur" : "le rapport d'erreur", p.count))),
+      h("p", {}, I18N.f("Veux-tu envoyer {X} à CAMRA pour nous aider à corriger le problème ? C'est anonyme : la version de l'app, celle de Windows et le message technique de l'erreur, sans ton compte. Jamais tes conversations ni tes fichiers ; les chemins, ton nom d'utilisateur, tes clés et e-mails sont masqués.", I18N.f(p.count > 1 ? "les {X} rapports d'erreur" : "le rapport d'erreur", p.count))),
       first.message ? h("pre", { class: "rw-pre" }, first.message) : null,
+      h("details", { class: "crash-full" }, h("summary", {}, "Voir tout ce qui sera envoyé"), h("pre", { class: "rw-pre" }, p.items.map(r => JSON.stringify(r, null, 1).replace(/\\r?\\n|\\n/g, "\n")).join("\n\n"))),
       h("div", { class: "btns" },
         h("button", { class: "btn", onclick: () => finish("never") }, "Ne jamais envoyer"),
         h("button", { class: "btn", onclick: () => finish("once") }, "Envoyer cette fois"),
@@ -93,7 +94,7 @@ window.renderSettings = function () {
   const page = $("#set-body .set-page");
   const cards = page ? $$(".card", page) : [];
   const last = cards[cards.length - 1];
-  if (last) last.append(row("Rapports d'erreur", "Envoyer à CAMRA les erreurs de l'app (version, Windows, message technique ; jamais tes conversations)",
+  if (last) last.append(row("Rapports d'erreur", "Envoyer à CAMRA les erreurs de l'app (anonyme : version, Windows, message technique ; jamais tes conversations)",
     sel(S.settings.crashReports || "ask", [["ask", "Me demander"], ["always", "Toujours envoyer"], ["never", "Ne jamais envoyer"]], v => saveSettings({ crashReports: v }))));
 };
 

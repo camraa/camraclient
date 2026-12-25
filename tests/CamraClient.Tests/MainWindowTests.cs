@@ -58,6 +58,9 @@ public class MainWindowTests
             await Eval("saveSettings({ theme: 'camra' }); Guide.close?.(); openGuide('folder')");
             await Until("the guide did not open", "document.querySelectorAll('.first-run-card').length >= 2");
             await Eval("Guide.close()");
+            // bug report: the picture of the window, in the canvas of the dialog
+            await Eval("S.settings.hasKey = true; openReport('La fenêtre reste blanche')");
+            await Until("no picture of the window in the bug report", "(document.querySelector('.report-shot')?.width ?? 0) > 400 && document.querySelector('.report-part input[type=checkbox]').checked");
         }
         finally { form.Invoke(() => form.Quit(ask: false)); }
     }

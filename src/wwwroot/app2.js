@@ -725,6 +725,7 @@ function appMenu() {
       { label: "Configurer Claude Code, Codex…", run: () => openSettings("account") },
       { label: "Documentation ↗", run: () => site("setup") },
       { label: "Support ↗", run: () => site("support") },
+      { label: "Signaler un bug", run: () => openReport() },
       "-",
       { label: "Rechercher des mises à jour", run: () => checkUpdate(true) },
       { label: "À propos de CAMRA", run: () => openSettings("about") },

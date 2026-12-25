@@ -31,6 +31,8 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => Crash.Capture(e.Exception, "task");
         Updater.CleanupOld();
         if (Launcher.UpdateAndRelaunch(args)) return; // a newer version was installed and started
+        LastRun.Start();
+        Journal.Add($"démarrage {Bridge.Version}", BugReport.Os);
         var form = new MainForm(args.Contains("--hidden"));
         SingleInstance.Listen(() => form.BeginInvoke(form.ShowFromTray));
         Application.Run(form);
@@ -92,6 +94,8 @@ public sealed partial class MainForm : Form
         {
             try { Mcp.Instance.StopAll(); } catch { }
             try { Background.StopAll(); } catch { }
+            LastRun.End(); // Windows may stop the process right after this
+            Journal.Add("fermeture");
             _tray.Visible = false;
             _tray.Dispose();
         };
@@ -100,6 +104,7 @@ public sealed partial class MainForm : Form
 
     // ---------------- tray, hotkey, window helpers ----------------
     readonly NotifyIcon _tray = new();
+    int _pageCrashes;
     bool _quitting, _stopped, _ask = true;
     bool _fullscreen;
     FormWindowState _prevState;
@@ -292,6 +297,12 @@ public sealed partial class MainForm : Form
             a.Frame.NavigationStarting += (_, n) => { if (!Artifacts.MayLoad(n.Uri, Origin)) n.Cancel = true; };
         };
         AllowMicrophone(core);
+        core.ProcessFailed += (_, a) =>
+        {
+            Crash.Capture(new Exception($"{a.ProcessFailedKind} {a.Reason} 0x{a.ExitCode:X8}"), "webview");
+            // the page alone has crashed: the answers go on in the app, a new page shows them again. Not for ever if it crashes each time
+            if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited && ++_pageCrashes <= 3) BeginInvoke(core.Reload);
+        };
         core.WebMessageReceived += (_, e) => OnMessage?.Invoke(WithPaths(e));
         _bridge = new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);

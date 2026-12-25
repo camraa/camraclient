@@ -85,6 +85,9 @@
   await check("mcp rules", async () => { const r = await rpc("mcp.rules", { cwd: dir }); try { await rpc("mcp.allow", { cwd: dir, server: "absent", tools: null, on: true }); return "allowed"; } catch { } return !!r.servers && r.others.length === 0 || r; });
   await check("files of the agent", async () => { const r = await rpc("history.list", { kind: "", q: "", project: null, offset: 0 }); await runCommand("/fichiers", ""); await wait(500);
     const d = $(".it-dialog"), rows = d?.querySelectorAll(".fh-file").length; d?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return rows === r.files.length && !$(".it-dialog") || [rows, r]; });
+  await check("bug report", async () => { await openReport("La fenêtre reste blanche"); const j = $(".report-journal").value; if (!/démarrage \d/.test(j) || !/tool\.running/.test(j)) return j.slice(-400);
+    const png = document.createElement("canvas"); png.width = png.height = 40; const data = png.toDataURL(); const r = await rpc("bug.send", { message: "La fenêtre reste blanche", image: data, journal: j });
+    $(".dialog.report .btn.primary").click(); for (let i = 0; i < 50 && $(".dialog.report textarea"); i++) await wait(100); const end = $(".dialog.report").textContent; $(".dialog.report .btn").click(); return r.ok && /ticket/.test(end) && !$(".dialog.report") || [r, end]; });
   await rpc("session.delete", { id });
   testLog("done");
 })();

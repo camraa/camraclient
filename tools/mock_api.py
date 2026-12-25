@@ -147,6 +147,11 @@ class H(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Rapport vide."})
             LOG.append({"crash": body.get("kind", ""), "version": body.get("version", "")})
             return self._json(200, {"ok": True})
+        if self.path == "/api/app/bug":  # bug report: a Discord ticket (camra-api bugs.js)
+            if not self._auth():
+                return
+            LOG.append({"bug": body.get("message", ""), "image": len(body.get("image", "")), "journal": len(body.get("journal", ""))})
+            return self._json(200, {"ok": True, "private": False, "url": "https://discord.com/channels/1/2"})
         if self.path == "/api/app/share":
             if not self._auth():
                 return
