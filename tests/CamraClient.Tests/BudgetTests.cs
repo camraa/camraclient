@@ -52,7 +52,7 @@ public sealed class BudgetTests : IDisposable
         var (s, _, calls) = await FakeModel.Play(_dir, work);
         Assert.InRange(calls, 2, 4);
         Assert.Equal("budget", s.Messages[^1]!["cut"]!.ToString());
-        Assert.Contains("0.6 M", s.Messages[^1]!["content"]!.ToString());
+        Assert.Contains(L.Millions(600_000), s.Messages[^1]!["content"]!.ToString());
         (_, _, var again) = await FakeModel.Play(_dir, new(), again: s);
         Assert.Equal(1, again);
     }

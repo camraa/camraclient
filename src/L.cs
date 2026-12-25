@@ -24,6 +24,9 @@ static class L
         get { try { return Store.Instance.Settings.Language is { Length: > 0 } l ? l : "fr"; } catch { return "fr"; } }
     }
 
+    /// <summary>A number of tokens in millions, "0,94 M", with the decimal sign of the interface language.</summary>
+    public static string Millions(long n) => (n / 1e6).ToString("0.##", CultureInfo.InvariantCulture).Replace(".", Lang is "en" or "zh" ? "." : ",") + " M";
+
     // "French": [en, es, de, pt, it, zh, ru]
     static readonly Dictionary<string, string[]> D = new()
     {

@@ -780,10 +780,9 @@ public sealed class Agent(IAgentHost bridge)
 
     static string CapText(CapReached c)
     {
-        static string N(long n) => (n / 1e6).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " M";
         return c.Cap.Spent > 0
-            ? L.T("Je me suis arrêté avant de dépasser ton plafond de dépense : environ {0} tokens de ton solde utilisés sur {1}. Le travail n'est peut-être pas fini. Si tu continues, je pourrai dépenser autant une nouvelle fois.", N(c.Cap.Spent), N(c.Cap.Max))
-            : L.T("Rien n'a été envoyé : cette réponse demanderait environ {0} tokens de ton solde rien que pour commencer, plus que ton plafond de {1}. Monte le plafond, ou résume la conversation avec /compact.", N(c.Needed), N(c.Cap.Max));
+            ? L.T("Je me suis arrêté avant de dépasser ton plafond de dépense : environ {0} tokens de ton solde utilisés sur {1}. Le travail n'est peut-être pas fini. Si tu continues, je pourrai dépenser autant une nouvelle fois.", L.Millions(c.Cap.Spent), L.Millions(c.Cap.Max))
+            : L.T("Rien n'a été envoyé : cette réponse demanderait environ {0} tokens de ton solde rien que pour commencer, plus que ton plafond de {1}. Monte le plafond, ou résume la conversation avec /compact.", L.Millions(c.Needed), L.Millions(c.Cap.Max));
     }
 
     /// <summary>Deep research: the report is one message, with what was searched and read ("steps", for the screens only).</summary>
