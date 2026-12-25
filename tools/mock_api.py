@@ -246,4 +246,5 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     print(f"mock CAMRA API on http://127.0.0.1:{port}/v1", flush=True)
+    ThreadingHTTPServer.request_queue_size = 128  # 5 by default: a busy Mac drops the connections beyond, and they time out
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
