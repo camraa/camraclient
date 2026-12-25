@@ -40,7 +40,7 @@ public static class Rea
     public static bool HasFrida => new[] { Path.Combine("rea-agents", "node_modules", "frida"), "frida" }
         .Any(d => File.Exists(Path.Combine(PkgDir, "node_modules", d, "build", "frida_binding.node")));
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
     static readonly SemaphoreSlim InstallLock = new(1, 1);
     public static bool Installing { get; private set; }
 

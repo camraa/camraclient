@@ -29,7 +29,7 @@ public static class OfficeAddin
 
 #if WINDOWS
     const string Key = @"Software\Microsoft\Office\16.0\Wef\Developer";
-    static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = MaxManifest };
+    static readonly HttpClient Http = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = MaxManifest };
     static string Manifest => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient", "office", "camra-office.xml");
 
     public static bool Installed

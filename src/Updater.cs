@@ -6,7 +6,7 @@ namespace CamraClient;
 
 /// <summary>
 /// Self-update. The manifest (version.json) and the exe are hosted on camra.fr/download (tools/publish-update.ps1);
-/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, date, mirrors[].
+/// GitHub is only a fallback when camra.fr does not answer. Manifest: version, url, sha256, notes, notes_en, date, mirrors[].
 /// At every start, Launcher.cs uses this to install a newer version before the window opens.
 /// </summary>
 public static class Updater
@@ -14,7 +14,7 @@ public static class Updater
     static string[] ManifestUrls => Environment.GetEnvironmentVariable("CAMRA_UPDATE_URL") is { Length: > 0 } u ? [u]
         : ["https://camra.fr/download/version.json", "https://raw.githubusercontent.com/camraa/camraclient/main/version.json"];
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
 
     public static void CleanupOld()
     {
@@ -37,6 +37,7 @@ public static class Updater
         var o = m["platforms"]?[rid]?.DeepClone() as JsonObject ?? new JsonObject();
         o["version"] = o["url"] == null ? Bridge.Version : m["version"]?.DeepClone();
         o["notes"] = m["notes"]?.DeepClone();
+        o["notes_en"] = m["notes_en"]?.DeepClone();
         o["source"] = m["source"]?.DeepClone();
         return o;
     }
@@ -84,6 +85,7 @@ public static class Updater
             ["latest"] = latest,
             ["available"] = IsNewer(latest, Bridge.Version),
             ["notes"] = m["notes"]?.DeepClone(),
+            ["notes_en"] = m["notes_en"]?.DeepClone(),
             ["url"] = m["url"]?.DeepClone(),
             ["mirrors"] = m["mirrors"]?.DeepClone(),
             ["sha256"] = m["sha256"]?.DeepClone(),
@@ -175,6 +177,19 @@ public static class Updater
             }
         }
         if (!ok) throw new Exception("Mise à jour annulée : " + last?.Message);
+        LoadAll(typeof(Updater).Assembly, []);
+    }
+
+    /// <summary>
+    /// Loads every assembly the app can still need, before its exe is replaced. A single-file exe reads its assemblies from
+    /// its own path on first use: after the swap that path holds the new version, the load fails, and the old process died
+    /// before it could start the new one ("installs but does not restart", up to 0.20.2).
+    /// </summary>
+    internal static void LoadAll(System.Reflection.Assembly from, HashSet<string> seen)
+    {
+        foreach (var name in from.GetReferencedAssemblies())
+            if (seen.Add(name.Name ?? ""))
+                try { LoadAll(System.Reflection.Assembly.Load(name), seen); } catch { /* optional reference, not shipped */ }
     }
 
     static async Task Download(string url, string tmp, Action<double>? progress, CancellationToken ct)

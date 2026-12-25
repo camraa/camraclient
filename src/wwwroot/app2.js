@@ -253,7 +253,7 @@ function updateStatus() {
   if (!$("#statusbar")) return;
   const all = [...S.sessions.values()].filter(s => !s.archived && !s.private);
   const run = S.running.size, wait = S.waiting.size;
-  $("#sb-sessions").textContent = `${all.length} conversation${all.length > 1 ? "s" : ""}` + (run ? ` · ${run} en cours` : "") + (wait ? ` · ${wait} en attente` : "");
+  $("#sb-sessions").textContent = I18N.f("{X} conversation{s}", all.length) + (run ? " · " + I18N.f("{X} en cours", run) : "") + (wait ? " · " + I18N.f("{X} en attente", wait) : "");
   const act = $("#sb-activity");
   act.classList.toggle("hidden", !S.procs.size);
   act.textContent = `● ${S.procs.size} processus en arrière-plan`;
@@ -546,16 +546,27 @@ async function exportCurrent() {
 
 /* ------------------------------------------------------------------ updates */
 async function checkUpdate(manual) {
+  if (S.updateBusy) return;
+  const show = () => { if (S.view === "settings" && setPage === "about") renderSettings(); };
+  S.updateBusy = true;
+  if (manual) show(); // the button says that it is working
   try {
     S.update = await rpc("update.check");
+    S.updateError = "";
     if (manual) toast(S.update.available ? `Version ${S.update.latest} disponible` : "CAMRA est à jour ✓", S.update.available ? "" : "ok");
-  } catch (e) { if (manual) toast("Vérification impossible : " + e.message, "err"); }
+  } catch (e) {
+    S.updateError = e.message;
+    if (manual) toast("Vérification impossible : " + e.message, "err");
+  }
+  S.updateBusy = false;
   updateStatus();
-  if (S.view === "settings" && setPage === "about") renderSettings();
+  show();
 }
+// what is new, in the interface language: French, or English for every other language (nothing when it was not written)
+const updateNotes = () => (S.update && (I18N.lang === "fr" ? S.update.notes : S.update.notes_en)) || "";
 async function installUpdate() {
   if (!S.update || !S.update.available) return checkUpdate(true);
-  if (!(await confirmDialog(`Installer la version ${S.update.latest} ?`, (S.update.notes ? S.update.notes + "\n\n" : "") + "CAMRA va se relancer. Les réponses en cours seront arrêtées.", "Installer et relancer"))) return;
+  if (!(await confirmDialog(`Installer la version ${S.update.latest} ?`, (updateNotes() ? updateNotes() + "\n\n" : "") + I18N.t("CAMRA va se relancer. Les réponses en cours seront arrêtées."), "Installer et relancer"))) return;
   const t = h("div", { class: "toast" }, "Téléchargement de la mise à jour… 0 %");
   $("#toasts").append(t);
   const off = p => { t.textContent = `Téléchargement de la mise à jour… ${Math.round(p * 100)} %`; };
@@ -894,7 +905,7 @@ function renderExtensions() {
       ["analyze_data", "Analyser un CSV ou un classeur Excel", "Lecture seule", "∑"], ["binary_report", "Analyser un programme sans le lancer", "Lecture seule", "01"], ["binary_diff", "Comparer deux versions d'un programme", "Lecture seule", "≠"], ["analysis_save", "Garder noms, notes et structures", "Dans le projet d'analyse", "✎"], ["create_document", "Créer un fichier Word, Excel, PowerPoint ou PDF", "Demande l'autorisation · annulable", "W"],
       ["write_file", "Écrire un fichier", "Demande l'autorisation · annulable", "wr"], ["edit_file", "Modifier un fichier", "Demande l'autorisation · annulable", "ed"], ["organize_files", "Déplacer et renommer des fichiers", "En mode Travail · annulable", "⇄"], ["run_command", "Lancer une commande PowerShell", "Demande l'autorisation", ">_"]];
     const card = h("div", { class: "card", style: "padding:0 14px" });
-    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${d}`))));
+    for (const [id, l, d, ic] of tools) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, ic), h("div", {}, h("b", {}, l), h("span", {}, `${id} · ${I18N.t(d)}`))));
     for (const m of S.mcp) for (const t of m.tools || []) card.append(h("div", { class: "tool-row" }, h("span", { class: "ic" }, "⚡"), h("div", {}, h("b", {}, t), h("span", {}, `MCP ${m.name} · demande l'autorisation`))));
     inner.append(card);
     const rules = S.settings.commandRules || [];
@@ -1035,7 +1046,7 @@ window.renderSettings = function () {
         row("Envoyer", null, h("span", {}, h("kbd", {}, "Entrée"))), row("Nouvelle ligne", null, h("span", {}, h("kbd", {}, "Maj"), h("kbd", {}, "Entrée"))),
         row("Arrêter la réponse", null, h("kbd", {}, "Échap")), row("Aller à l'onglet 1 à 9", null, h("span", {}, h("kbd", {}, "Ctrl"), h("kbd", {}, "1…9")))),
       h("h4", {}, "Dans le champ de saisie"),
-      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, c.n), h("span", {}, c.d)))),
+      h("div", { class: "card" }, ...COMMANDS.map(c => h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, commandName(c.n)), h("span", {}, c.d)))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "@fichier"), h("span", {}, "Joint le contenu d'un fichier du projet (autocomplétion)"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "$skill"), h("span", {}, "Ajoute les instructions d'un skill"))),
         h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", { style: "font-family:var(--mono)" }, "!commande"), h("span", {}, "Exécute une commande PowerShell dans le dossier du projet et l'ajoute au contexte")))));
@@ -1134,9 +1145,9 @@ window.renderSettings = function () {
     const u = S.update;
     page.append(h("h2", {}, "À propos"), h("p", { class: "sub" }, "CAMRA Client"),
       h("div", { class: "card" },
-        row("Version", u ? (u.available ? `Version ${u.latest} disponible${u.notes ? " — " + u.notes : ""}` : "À jour") : null,
+        row("Version", S.updateError ? "Vérification impossible : " + S.updateError : u ? (u.available ? I18N.f("Version {X} disponible", u.latest) + (updateNotes() ? " — " + updateNotes() : "") : "À jour") : null,
           h("div", { style: "display:flex;gap:8px;align-items:center" }, h("span", { class: "muted" }, S.version),
-            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", onclick: () => checkUpdate(true) }, "Rechercher"))),
+            u && u.available ? h("button", { class: "btn primary", onclick: installUpdate }, "Installer") : h("button", { class: "btn", disabled: !!S.updateBusy, onclick: () => checkUpdate(true) }, S.updateBusy ? "Vérification…" : "Rechercher"))),
         row("Données locales", "Conversations, réglages et historique des modifications", h("button", { class: "btn", onclick: () => rpc("open.folder", {}) }, "Ouvrir le dossier")),
         row("Outils de développement", "Inspecter l'interface", h("button", { class: "btn", onclick: () => rpc("devtools") }, "Ouvrir")),
         row("Code source", "github.com/camraa/camraclient", h("button", { class: "btn", onclick: () => rpc("open.external", { url: "https://github.com/camraa/camraclient" }) }, "GitHub ↗")),
@@ -1160,7 +1171,7 @@ function renderAccountPage(page, st) {
   const camra = h("div", { class: "prov-card" },
     h("div", { class: "top" }, st.linkedAvatar ? h("img", { src: st.linkedAvatar, class: "avatar" }) : h("div", { class: "brand-mark", style: "width:26px;height:26px;margin:0" }),
       h("b", {}, "CAMRA"), h("span", { class: "pill " + (st.hasKey ? "ok" : "warn") }, st.hasKey ? (linked ? "connecté" : "clé manuelle") : "non connecté")),
-    h("p", {}, st.hasKey ? `${st.linkedName ? st.linkedName + " · " : ""}clé ${st.linkedKeyName || st.keyMasked}` : "Connecte ton compte camra.fr pour utiliser tes tokens."),
+    h("p", {}, st.hasKey ? `${st.linkedName ? st.linkedName + " · " : ""}${I18N.f("clé {X}", st.linkedKeyName || st.keyMasked)}` : "Connecte ton compte camra.fr pour utiliser tes tokens."),
     b ? h("div", {}, h("div", { style: "font-size:20px;font-weight:600" }, b.value.toLocaleString(I18N.locale)), h("div", { class: "muted", style: "font-size:12px" }, "tokens restants")) : null,
     h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
       linked
@@ -1219,8 +1230,13 @@ function renderAccountPage(page, st) {
     page.append(h("h4", {}, "Détails du compte"), info);
     rpc("account.get").then(acc => {
       const kv = h("div", { class: "kv" });
-      const flat = (o, p = "") => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === "object" && !Array.isArray(v)) flat(v, p + k + "."); else kv.append(h("span", { class: "k" }, p + k), h("span", {}, typeof v === "number" ? v.toLocaleString(I18N.locale) : String(v))); } };
-      flat(acc);
+      const line = (label, v) => { if (v != null && v !== "") kv.append(h("span", { class: "k" }, I18N.t(label)), h("span", {}, typeof v === "number" ? v.toLocaleString(I18N.locale) : String(v))); };
+      const tokens = Object.values(acc || {}).find(v => v && typeof v === "object" && "remaining" in v) || { remaining: acc?.remaining_tokens }; // the balance has a name that changes: only its fields are shown
+      line("Nom de la clé", acc?.name);
+      line("Tokens achetés", tokens.limit);
+      line("Tokens utilisés", tokens.used);
+      line("Tokens réservés", tokens.reserved);
+      line("Tokens restants", tokens.remaining);
       info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl" }, kv), h("button", { class: "btn", onclick: () => { refreshAccount().then(renderSettings); } }, "Actualiser"))));
     }).catch(e => info.append(h("div", { class: "card" }, h("div", { class: "row" }, h("div", { class: "lbl", style: "color:var(--err)" }, e.message)))));
   }
@@ -1275,6 +1291,7 @@ init = async function () {
   renderSidebar();
   if (S.settings.autoUpdate) {
     setTimeout(() => checkUpdate(false), 4000);
+    setTimeout(() => { if (S.updateError) checkUpdate(false); }, 5 * 60_000); // the connection was down at the start
     // left open for days (tray, autostart): look again every 6 h, the update itself is installed at the next start
     setInterval(() => { if (S.settings.autoUpdate) checkUpdate(false); }, 6 * 3600 * 1000);
   }

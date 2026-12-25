@@ -263,11 +263,11 @@ public static class Features
     }
 
     // ------------------------------------------------------------------ web tools
-    static readonly HttpClient Web = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true, MaxAutomaticRedirections = 5 })
+    static readonly HttpClient Web = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true, MaxAutomaticRedirections = 5 })
     { Timeout = TimeSpan.FromSeconds(25) };
 
     // pages: redirects are followed by hand, on the same site only (the user allowed that one)
-    static readonly HttpClient Pages = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false })
+    static readonly HttpClient Pages = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false })
     { Timeout = TimeSpan.FromSeconds(25) };
 
     /// <summary>The site an address really goes to ("https://www.a.com/x" → "a.com"); "" when web_fetch would refuse the address.</summary>

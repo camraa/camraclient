@@ -31,7 +31,7 @@ public static class LocalWhisper
     static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamraClient", "whisper");
     static string ModelsDir => Path.Combine(Root, "models");
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(30) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromMinutes(30) };
     static readonly SemaphoreSlim Gate = new(1, 1);
     static WhisperFactory? _factory;
     static string _factoryPath = "";

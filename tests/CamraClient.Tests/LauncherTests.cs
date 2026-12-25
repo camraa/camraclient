@@ -122,14 +122,26 @@ public class LauncherTests : IDisposable
     [Fact]
     public async Task Check_reads_the_manifest_and_compares_with_the_running_version()
     {
-        _files["version.json"] = System.Text.Encoding.UTF8.GetBytes("""{ "version": "99.0.0", "url": "https://camra.fr/download/x.exe", "sha256": "ab" }""");
+        _files["version.json"] = System.Text.Encoding.UTF8.GetBytes("""{ "version": "99.0.0", "url": "https://camra.fr/download/x.exe", "sha256": "ab", "notes": "Corrections", "notes_en": "Fixes" }""");
         Environment.SetEnvironmentVariable("CAMRA_UPDATE_URL", _base + "version.json");
         try
         {
             var info = await Updater.Check(TimeSpan.FromSeconds(5), CancellationToken.None);
             Assert.True(info["available"]!.GetValue<bool>());
             Assert.Equal("99.0.0", info["latest"]!.ToString());
+            Assert.Equal("Fixes", info["notes_en"]!.ToString());
         }
         finally { Environment.SetEnvironmentVariable("CAMRA_UPDATE_URL", null); }
+    }
+
+    /// <summary>What the old process uses after the swap (restart, crash report) must be loaded before it.</summary>
+    [Fact]
+    public void Everything_the_restart_needs_is_loaded_before_the_swap()
+    {
+        var seen = new HashSet<string>();
+        Updater.LoadAll(typeof(Updater).Assembly, seen);
+        Assert.Contains("System.Diagnostics.Process", seen);
+        Assert.Contains("System.Text.RegularExpressions", seen);
+        Assert.Contains("System.Threading", seen); // only reached through another assembly
     }
 }

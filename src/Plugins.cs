@@ -469,7 +469,7 @@ public static class Plugins
         Copy(from, "");
     }
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromSeconds(90) };
 
     static (string Repo, string Ref, string Sub) GitHubLink(string url)
     {

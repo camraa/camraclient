@@ -270,7 +270,7 @@ function renderSidebar() {
 }
 function groupOf(ts) {
   const d = new Date(ts), now = new Date();
-  const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days === 0 ? "Aujourd'hui" : days === 1 ? "Hier" : days < 7 ? "Cette semaine" : days < 31 ? "Ce mois-ci" : "Plus ancien";
 }
 
@@ -306,7 +306,7 @@ async function renameSession(id) {
 async function deleteSession(id) {
   const s = S.sessions.get(id);
   if (!(await confirmDialog("Supprimer la conversation ?", `« ${s.title} » sera supprimée définitivement.`, "Supprimer"))) return;
-  await rpc("session.delete", { id });
+  try { await rpc("session.delete", { id }); } catch (e) { return toast(e.message, "err"); }
   S.sessions.delete(id);
   closeTab(id);
   renderSidebar();
@@ -364,6 +364,11 @@ function updateCtxMeter() {
   el.title = `Contexte estimé : ${tok} / ${lim} tokens`;
 }
 
+/* Commands with a French name have an English one, shown in every other language; both always work. */
+const COMMANDS_EN = { "/debogueur": "/debugger", "/traduire": "/translate", "/importer": "/import", "/recherche": "/research", "/bibliotheque": "/library",
+  "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work" };
+const commandName = n => I18N.lang === "fr" ? n : COMMANDS_EN[n] || n;
+const commandId = n => Object.keys(COMMANDS_EN).find(k => COMMANDS_EN[k] === n) || n;
 const COMMANDS = [
   { n: "/new", d: "Nouvelle conversation" },
   { n: "/clear", d: "Vider la conversation actuelle" },
@@ -387,7 +392,7 @@ function bindComposer(c) {
   const popItems = () => {
     const v = ta.value;
     if (!/^\/\S*$/.test(v)) return [];
-    return COMMANDS.filter(x => x.n.startsWith(v.toLowerCase()));
+    return COMMANDS.filter(x => commandName(x.n).startsWith(v.toLowerCase()) || x.n.startsWith(v.toLowerCase()));
   };
   const renderPop = () => {
     const items = popItems();
@@ -395,8 +400,8 @@ function bindComposer(c) {
     pop.innerHTML = "";
     popSel = Math.min(popSel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
-      const el = h("div", { class: "cmd-item" + (i === popSel ? " sel" : "") }, h("span", { class: "n" }, it.n), h("span", { class: "d" }, it.d));
-      el.onmousedown = e => { e.preventDefault(); ta.value = it.n; pop.classList.add("hidden"); submit(); };
+      const el = h("div", { class: "cmd-item" + (i === popSel ? " sel" : "") }, h("span", { class: "n" }, commandName(it.n)), h("span", { class: "d" }, it.d));
+      el.onmousedown = e => { e.preventDefault(); ta.value = commandName(it.n); pop.classList.add("hidden"); submit(); };
       pop.append(el);
     });
   };
@@ -406,8 +411,8 @@ function bindComposer(c) {
     if (!pop.classList.contains("hidden") && items.length) {
       if (e.key === "ArrowDown") { e.preventDefault(); popSel = (popSel + 1) % items.length; renderPop(); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); popSel = (popSel - 1 + items.length) % items.length; renderPop(); return; }
-      if (e.key === "Tab") { e.preventDefault(); ta.value = items[popSel].n + " "; renderPop(); return; }
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ta.value = items[popSel].n; pop.classList.add("hidden"); submit(); return; }
+      if (e.key === "Tab") { e.preventDefault(); ta.value = commandName(items[popSel].n) + " "; renderPop(); return; }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ta.value = commandName(items[popSel].n); pop.classList.add("hidden"); submit(); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === "Escape" && S.cur && S.running.has(S.cur.id)) rpc("chat.stop", { id: S.cur.id });
@@ -510,7 +515,7 @@ async function submit() {
     const [cmd, ...rest] = text.split(/\s+/);
     const arg = rest.join(" ");
     ta.value = ""; ta.dispatchEvent(new Event("input"));
-    return runCommand(cmd.toLowerCase(), arg);
+    return runCommand(commandId(cmd.toLowerCase()), arg);
   }
 
   if (!S.settings.hasKey) return showWelcome();
@@ -520,26 +525,39 @@ async function submit() {
     const cmd = text.slice(1).trim();
     if (!cmd) return;
     ta.value = ""; ta.dispatchEvent(new Event("input"));
-    const id = await ensureSession();
+    let id;
+    try { id = await ensureSession(); } catch (e) { return notSent(e, text); }
     try { await rpc("shell.run", { id, command: cmd }); } catch (e) { toast(e.message, "err"); }
     return;
   }
 
+  const typed = text, joined = S.attachments;
   const images = S.attachments.filter(a => a.image).map(a => a.image);
   const files = S.attachments.filter(a => a.text != null);
   if (files.length)
     text += "\n\n" + files.map(f => `Fichier joint : ${f.path || f.name}\n\`\`\`\n${f.text}\n\`\`\``).join("\n\n");
   ta.value = ""; ta.dispatchEvent(new Event("input"));
   S.attachments = []; renderAttachments();
-  const id = await ensureSession();
+  let id;
   try {
+    id = await ensureSession();
     S.running.add(id);
     updateComposer(); renderTabs();
     await rpc("chat.send", { id, text, images });
   } catch (e) {
     S.running.delete(id); updateComposer(); renderTabs();
-    toast(e.message, "err");
+    notSent(e, typed, joined);
   }
+}
+
+/* the message did not leave: it goes back in the field, without the skills added to it (they are added again), unless something else was typed */
+function notSent(e, text, attachments = []) {
+  const ta = $("#input");
+  if (!ta.value.trim() && !S.attachments.length) {
+    ta.value = text.split("\n\n[Skill «")[0]; ta.dispatchEvent(new Event("input"));
+    S.attachments = attachments; renderAttachments();
+  }
+  toast(e.message, "err");
 }
 
 /* after an answer cut by its length, or a job stopped by the limit of steps */
@@ -1036,7 +1054,7 @@ function openPalette() {
     const sess = [...S.sessions.values()].filter(s => !s.private && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
-    const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || c.d.toLowerCase().includes(q))).map(c => ({ t: c.n, m: c.d, run: () => runCommand(c.n, "") }));
+    const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || commandName(c.n).includes(q) || c.d.toLowerCase().includes(q) || I18N.t(c.d).toLowerCase().includes(q))).map(c => ({ t: commandName(c.n), m: c.d, run: () => runCommand(c.n, "") }));
     items = [...cmds, ...sess, ...found];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {
@@ -1446,4 +1464,16 @@ const Mock = {
   },
 };
 
-document.addEventListener("DOMContentLoaded", () => init().catch(e => { console.error(e); toast("Erreur au démarrage : " + e.message, "err"); }));
+/* Without the answer to "init" nothing on the page works: say so, and leave a way out, instead of a window that looks frozen. */
+function startProblem(detail) {
+  $("#start-problem")?.remove();
+  if (!S.settings.language) I18N.set((navigator.language || "fr").slice(0, 2)); // the settings did not come
+  document.body.append(h("div", { id: "start-problem", role: "alert" },
+    h("b", {}, "CAMRA n'a pas fini de démarrer"),
+    h("p", {}, detail),
+    h("button", { class: "btn primary", onclick: () => location.reload() }, "Réessayer")));
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const slow = setTimeout(() => startProblem("Le programme ne répond pas. Réessaie, ou ferme CAMRA et relance-la."), 10_000);
+  init().then(() => $("#start-problem")?.remove(), e => { console.error(e); startProblem("Erreur au démarrage : " + e.message); }).finally(() => clearTimeout(slow));
+});

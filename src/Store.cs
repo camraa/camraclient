@@ -259,6 +259,29 @@ public sealed class Store
         lock (_lock) AtomicWrite(SettingsPath, JsonSerializer.Serialize(Settings, Json));
     }
 
+    /// <summary>Changes the settings and writes them. The lists of the settings are only changed here: a save on another thread reads them.</summary>
+    public void ChangeSettings(Action<Settings> change)
+    {
+        lock (_lock) { change(Settings); SaveSettings(); }
+    }
+
+    static readonly Dictionary<string, System.Reflection.PropertyInfo> SettingsByName =
+        typeof(Settings).GetProperties().Where(p => p.CanWrite).ToDictionary(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name));
+
+    /// <summary>What a page saves: only the settings it names change. Never the whole object: two saves at the same moment would undo each other.</summary>
+    public void ChangeSettings(JsonObject changes)
+    {
+        var named = changes.Where(kv => kv.Key is not ("apiKeyProtected" or "plugins") && SettingsByName.ContainsKey(kv.Key)).ToList();
+        var given = new JsonObject(named.Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone()))).Deserialize<Settings>(Json)!;
+        Hooks.Clean(given.Hooks);
+        ChangeSettings(st => { foreach (var (name, _) in named) { var p = SettingsByName[name]; p.SetValue(st, p.GetValue(given)); } });
+    }
+
+    public JsonObject SettingsNode()
+    {
+        lock (_lock) return JsonSerializer.SerializeToNode(Settings, Json)!.AsObject();
+    }
+
     public string ApiKey
     {
         get

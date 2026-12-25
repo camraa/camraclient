@@ -28,7 +28,7 @@ public sealed class SyncState
 public sealed class SyncService
 {
     const long MaxBytes = 8 * 1024 * 1024;
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromSeconds(60) };
 
     readonly Action<string, JsonNode?> _emit;   // Bridge.Emit (events for the interface)
     readonly Func<string, bool> _isRunning;

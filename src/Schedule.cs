@@ -89,8 +89,7 @@ public static class Schedule
     {
         var st = Store.Instance.Settings;
         if (st.Tasks.Count >= MaxTasks) return "Erreur : trop de tâches programmées, l'utilisateur doit en supprimer une.";
-        st.Tasks.Add(t);
-        Store.Instance.SaveSettings();
+        Store.Instance.ChangeSettings(s => s.Tasks = [.. s.Tasks, t]); // a new list: the scheduler may be reading the other one
         return $"Tâche créée. Prochaine exécution : {Scheduler.Next(t, DateTime.Now):yyyy-MM-dd HH:mm}. Elle ne tourne que si CAMRA est ouvert, et demandera son accord à l'utilisateur avant d'écrire ou de lancer une commande. " +
                "Il peut la modifier dans Réglages, Tâches programmées.";
     }

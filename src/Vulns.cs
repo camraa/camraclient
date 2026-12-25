@@ -15,7 +15,7 @@ public static class Vulns
 {
     // CAMRA_OSV_URL: the tests' own server
     static string Api => (Environment.GetEnvironmentVariable("CAMRA_OSV_URL") is { Length: > 0 } u ? u : "https://api.osv.dev").TrimEnd('/');
-    static readonly HttpClient Http = new(new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) };
+    static readonly HttpClient Http = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) };
     static readonly ConcurrentDictionary<string, JsonObject> Known = new();     // id -> advisory
     const int Batch = 500, MaxAdvisories = 2000;
 

@@ -169,7 +169,7 @@ public static class ReverseTools
 
     // ---- installation ----
 
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
     static readonly SemaphoreSlim InstallLock = new(1, 1);
 
     public static async Task Install(string id, CancellationToken ct)

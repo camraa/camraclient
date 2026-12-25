@@ -16,7 +16,7 @@ namespace CamraClient;
 /// </summary>
 public sealed class RemoteService
 {
-    static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient Http = new(Net.Handler()) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly HashSet<string> Forward = new() { "turn.start", "turn.end", "msg.delta", "msg.reasoning", "msg.append", "tool.approval", "tool.question", "tool.running", "notice", "session.updated" };
     const int MaxField = 4000; // characters of a tool result / file content sent to the web
 

@@ -38,8 +38,18 @@ public sealed class Bridge : IAgentHost
     {
         JsonNode? msg;
         try { msg = JsonNode.Parse(json); } catch { return; }
-        _ = Task.Run(() => Handle(msg, from));
+        // the calls run side by side, but one that saves something is finished before the next ones start:
+        // the last title typed, or the model chosen just before sending, is the one that counts
+        lock (_order)
+        {
+            var before = _saves;
+            var call = Task.Run(async () => { await before; await Handle(msg, from); });
+            if ((msg as JsonObject)?["method"]?.ToString() is "settings.save" or "session.update" or "tasks.save") _saves = call;
+        }
     }
+
+    readonly object _order = new();
+    Task _saves = Task.CompletedTask;
 
     /// <summary>Another page: it gets every event too, and the answers to its own calls. Returns what to call with its messages.</summary>
     public Action<string> Attach(Action<string> post)
@@ -84,13 +94,20 @@ public sealed class Bridge : IAgentHost
         }
     }
 
+    /// <summary>Puts a value first in a list of recent ones.</summary>
+    static void First(List<string> list, string value, int max)
+    {
+        list.Remove(value); list.Insert(0, value);
+        if (list.Count > max) list.RemoveRange(max, list.Count - max);
+    }
+
     static string S(JsonObject p, string k) => p[k]?.ToString() ?? "";
 
     public static JsonObject TasksJson()
     {
         var now = DateTime.Now;
         var arr = new JsonArray();
-        foreach (var t in Store.Instance.Settings.Tasks)
+        foreach (var t in Store.Instance.Settings.Tasks.ToList())
         {
             var o = JsonSerializer.SerializeToNode(t, Store.Json)!.AsObject();
             var n = Scheduler.Next(t, now);
@@ -104,8 +121,7 @@ public sealed class Bridge : IAgentHost
 
     static JsonNode SettingsJson()
     {
-        var st = Store.Instance.Settings;
-        var o = JsonSerializer.SerializeToNode(st, Store.Json)!.AsObject();
+        var o = Store.Instance.SettingsNode();
         o.Remove("apiKeyProtected");
         var key = Store.Instance.ApiKey;
         o["hasKey"] = key != "";
@@ -134,20 +150,15 @@ public sealed class Bridge : IAgentHost
 
             case "settings.save":
             {
-                var cur = JsonSerializer.SerializeToNode(store.Settings, Store.Json)!.AsObject();
-                foreach (var kv in p)
-                    if (kv.Key is not ("apiKeyProtected" or "plugins") && cur.ContainsKey(kv.Key)) cur[kv.Key] = kv.Value?.DeepClone();
-                var next = cur.Deserialize<Settings>(Store.Json)!;
-                next.ApiKeyProtected = store.Settings.ApiKeyProtected;
-                if (p.ContainsKey("hooks")) Hooks.Clean(next.Hooks);
-                store.Settings = next;
+                store.ChangeSettings(p);
                 // the MCP switch of "rea" and REA's activation are the same thing
-                if (p.ContainsKey("mcpServers") && next.McpServers.FirstOrDefault(m => m.Name == Rea.Name) is { } rea)
-                {
-                    if (!rea.Enabled) next.ReaMode = "off";
-                    else if (next.ReaMode == "off") { next.ReaMode = "auto"; rea.Env = Rea.EnvFor("auto", next.ReaFamilies, rea.Env); }
-                }
-                store.SaveSettings();
+                if (p.ContainsKey("mcpServers"))
+                    store.ChangeSettings(st =>
+                    {
+                        if (st.McpServers.FirstOrDefault(m => m.Name == Rea.Name) is not { } rea) return;
+                        if (!rea.Enabled) st.ReaMode = "off";
+                        else if (st.ReaMode == "off") { st.ReaMode = "auto"; rea.Env = Rea.EnvFor("auto", st.ReaFamilies, rea.Env); }
+                    });
                 if (p.ContainsKey("mcpServers")) McpConfig.Save();
                 _remote.Apply();
                 return SettingsJson();
@@ -656,13 +667,15 @@ public sealed class Bridge : IAgentHost
             {
                 // merge: keep LastRun/LastSession from the backend so a stale UI cannot re-trigger a task
                 var incoming = (p["tasks"] as JsonArray ?? new JsonArray()).Deserialize<List<ScheduledTask>>(Store.Json) ?? new();
-                foreach (var t in incoming)
+                store.ChangeSettings(st =>
                 {
-                    var old = store.Settings.Tasks.FirstOrDefault(x => x.Id == t.Id);
-                    if (old != null) { t.LastRun = old.LastRun; t.LastSession = old.LastSession; t.CreatedAt = old.CreatedAt; }
-                }
-                store.Settings.Tasks = incoming;
-                store.SaveSettings();
+                    foreach (var t in incoming)
+                    {
+                        var old = st.Tasks.FirstOrDefault(x => x.Id == t.Id);
+                        if (old != null) { t.LastRun = old.LastRun; t.LastSession = old.LastSession; t.CreatedAt = old.CreatedAt; }
+                    }
+                    st.Tasks = incoming;
+                });
                 return TasksJson();
             }
             case "tasks.run": return _scheduler.Run(S(p, "id"));
@@ -745,10 +758,7 @@ public sealed class Bridge : IAgentHost
                 if (p["model"] is JsonNode m && m.ToString() != "")
                 {
                     s.Model = m.ToString();
-                    var rec = store.Settings.RecentModels;
-                    rec.Remove(s.Model); rec.Insert(0, s.Model);
-                    if (rec.Count > 6) rec.RemoveRange(6, rec.Count - 6);
-                    store.SaveSettings();
+                    store.ChangeSettings(st => First(st.RecentModels, s.Model, 6));
                 }
                 if (!s.Private && p["mode"]?.ToString() is "agent" or "chat" or "plan") s.Mode = p["mode"]!.ToString();
                 if (p["style"]?.ToString() is { } style && Styles.Valid(style)) s.Style = style;
@@ -759,11 +769,7 @@ public sealed class Bridge : IAgentHost
                     s.Cwd = c.ToString();
                     if (s.Cwd != "")
                     {
-                        store.Settings.LastCwd = s.Cwd;
-                        var rp = store.Settings.RecentProjects;
-                        rp.Remove(s.Cwd); rp.Insert(0, s.Cwd);
-                        if (rp.Count > 10) rp.RemoveRange(10, rp.Count - 10);
-                        store.SaveSettings();
+                        store.ChangeSettings(st => { st.LastCwd = s.Cwd; First(st.RecentProjects, s.Cwd, 10); });
                     }
                 }
                 if (p["archived"] is JsonNode a) s.Archived = a.GetValue<bool>();

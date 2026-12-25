@@ -233,6 +233,8 @@ body.tl-narrow{--tl-width:700px} body.tl-wide{--tl-width:1100px}
 .dialog textarea{min-height:160px;resize:vertical}
 .dialog .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 
+#start-problem{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:90;max-width:440px;padding:16px 18px;border-radius:12px;background:var(--surface2);border:1px solid var(--line2);box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#start-problem p{margin:6px 0 12px;overflow-wrap:anywhere}
 /* ---------- toasts ---------- */
 #toasts{position:fixed;right:16px;bottom:16px;z-index:80;display:flex;flex-direction:column;gap:8px}
 .toast{background:var(--surface2);border:1px solid var(--line2);border-left:3px solid var(--accent);border-radius:10px;padding:10px 14px;font-size:13px;box-shadow:0 12px 40px rgba(0,0,0,.5);max-width:380px;animation:pop .15s}
@@ -522,7 +524,9 @@ body.dictating #composer{border-color:rgba(248,113,113,.6)}
 .tpl{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;border:1px solid var(--line2);background:var(--surface);font-size:12.5px;color:var(--muted);transition:all .15s}
 .tpl:hover{color:var(--text);border-color:rgba(139,92,246,.6);background:var(--surface2)}
 .tpl.alt{border-style:dashed}.tpl .i{font-size:14px}
-.install-banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:var(--radius);border:1px solid rgba(139,92,246,.45);background:rgba(139,92,246,.08)}
+.install-banner{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:var(--radius);border:1px solid rgba(139,92,246,.45);background:rgba(139,92,246,.08)}
+.install-banner>div{flex:1 1 280px;min-width:0}
+.install-banner .spacer{display:none}
 /* usage */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}

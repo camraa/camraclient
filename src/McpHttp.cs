@@ -19,7 +19,7 @@ public sealed class McpSessionLostException() : Exception("Session du serveur MC
 public sealed class McpHttp(McpServerConfig cfg, bool anonymous = false)
 {
     // no automatic redirect: the token and the headers of the config must never follow one to another site
-    static readonly HttpClient Http = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    static readonly HttpClient Http = new(new SocketsHttpHandler { ConnectCallback = Net.Connect, AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     { Timeout = Timeout.InfiniteTimeSpan };
     const int MaxAnswer = 20_000_000;
 
