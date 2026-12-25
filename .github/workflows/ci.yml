@@ -59,7 +59,16 @@ jobs:
         env:
           CAMRA_WHISPER_E2E: '1'
           CAMRA_FRIDA_E2E: '1'
+          CAMRA_SHOTS: ${{ github.workspace }}/shots
         run: dotnet test tests/CamraClient.Tests/CamraClient.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: camra-windows-shots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Mock API answers (python tools/mock_api.py)
         shell: bash

@@ -969,6 +969,7 @@ window.renderSettings = function () {
       h("div", { class: "card" },
         row("Fermer dans la zone de notification", "La croix cache la fenêtre au lieu de quitter. Les réponses continuent en arrière-plan.", sw(st.closeToTray, v => saveSettings({ closeToTray: v }))),
         row("Raccourci global", "Pose une question depuis n'importe quelle application : une petite fenêtre s'ouvre par-dessus, Échap la ferme", h("div", { style: "display:flex;gap:8px;align-items:center" }, sel(st.hotkeyAction || "quick", [["quick", "Petite fenêtre"], ["window", "CAMRA en entier"]], v => saveSettings({ hotkeyAction: v })), sw(st.hotkeyEnabled, async v => { await saveSettings({ hotkeyEnabled: v }); rpc("window.hotkey"); }), hk)),
+        bubbleRow(st),
         row("Mises à jour automatiques", "Installe automatiquement les nouvelles versions à chaque lancement", sw(st.autoUpdate, v => saveSettings({ autoUpdate: v })))),
       h("h4", {}, "Nouvelles conversations"),
       h("div", { class: "card" },

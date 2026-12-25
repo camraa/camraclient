@@ -67,6 +67,9 @@ public sealed class Settings
     public bool HotkeyEnabled { get; set; } = true;
     public string Hotkey { get; set; } = "Ctrl+Alt+Space";
     public string HotkeyAction { get; set; } = "quick";  // quick (small window over the other apps) | window
+    public bool Bubble { get; set; }                     // floating button over the other apps (Bubble.cs), off by default
+    public int? BubbleX { get; set; }                    // where the user left it, in pixels of the desktop
+    public int? BubbleY { get; set; }
     public long LowBalanceAlert { get; set; } = 100000;
     public bool AutoUpdate { get; set; } = true;
     public string ProjectsJson { get; set; } = "";       // UI-managed project list (names/order)

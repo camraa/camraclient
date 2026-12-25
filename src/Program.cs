@@ -117,6 +117,9 @@ public sealed partial class MainForm : Form
         menu.Items.Add(L.T("Ouvrir CAMRA"), null, (_, _) => ShowFromTray());
         menu.Items.Add(L.T("Nouvelle conversation"), null, (_, _) => { ShowFromTray(); _bridge?.Emit("app.quickask", null); });
         menu.Items.Add(L.T("Question rapide"), null, async (_, _) => await ShowQuick());
+        var bubble = new ToolStripMenuItem(L.T("Bulle flottante"), null, (_, _) => SetBubble(!Store.Instance.Settings.Bubble));
+        menu.Items.Add(bubble);
+        menu.Opening += (_, _) => bubble.Checked = Store.Instance.Settings.Bubble;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Quitter"), null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
@@ -227,10 +230,11 @@ public sealed partial class MainForm : Form
     public DictateWindow? Dictate => _dictate;
 
     /// <summary>The small question window (QuickWindow.cs). If it cannot open, the main window does the job.</summary>
-    public async Task ShowQuick()
+    /// <param name="near">Opened from the bubble, where it is.</param>
+    public async Task ShowQuick(Rectangle? near = null)
     {
-        if (_bridge == null || _env == null) return; // still starting
-        try { await (_quick ??= new QuickWindow(_bridge)).Open(_env); }
+        if (_bridge == null || _env == null || _capturing) return; // still starting, or behind the capture
+        try { await (_quick ??= new QuickWindow(_bridge)).Open(_env, near); }
         catch (Exception ex)
         {
             Crash.Capture(ex, "quick");
@@ -308,6 +312,7 @@ public sealed partial class MainForm : Form
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
         ApplyDictateHotkey();
+        ApplyBubble();
         core.Navigate(Origin + "index.html");
         if (_startHidden) BeginInvoke(Hide);
     }

@@ -20,3 +20,10 @@ body.quick{background:var(--surface)}
 #q-model:hover{border-color:var(--line2)}
 .q-chip:focus-visible,#q-model:focus-visible,.quick button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .q-wait{display:inline-flex;gap:4px;padding:8px 0}.q-wait i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:pulse 1s infinite}.q-wait i:nth-child(2){animation-delay:.15s}.q-wait i:nth-child(3){animation-delay:.3s}
+#q-shots{display:flex;gap:8px;padding:2px 16px 10px}
+.q-pic{position:relative;height:60px;max-width:150px;padding:0;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.q-pic img{display:block;height:100%;max-width:100%;object-fit:cover}
+.q-pic i{position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;font:11px/18px sans-serif}
+.q-pic:hover{border-color:var(--err)}
+#q-shot svg{width:18px;height:18px}
+#q-shot:disabled{opacity:.4}
