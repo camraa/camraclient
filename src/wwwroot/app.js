@@ -814,7 +814,8 @@ function appendMessage(m, index, animate = true) {
       $$(".cut-go").forEach(b => b.remove());   // only the last answer can go on
       if (m.cut && !(m.tool_calls || []).length) el.append(h("div", { class: "notice" },
         m.cut === "length" ? h("span", {}, "Réponse coupée : elle était trop longue") : null,
-        index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null));
+        index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null,
+        m.cut === "budget" && S.sessions.get(S.cur?.id)?.swarm?.role !== "lead" ? h("button", { class: "btn sm", onclick: () => openSettings("context") }, "Modifier le plafond") : null));
       for (const tc of m.tool_calls || []) {
         if (tc.function.name === "update_tasks" || tc.function.name === "ask_user" || tc.function.name === "update_goal") continue; // shown by app11.js and goal.js
         if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
@@ -974,7 +975,7 @@ on("session.compacted", d => {
     const cp = h("details", { class: "checkpoint" }, h("summary", {}, `Checkpoint — ${d.upTo} messages résumés`), h("div", { class: "s" }, d.summary));
     tl.insertBefore(cp, tl.children[1] || null);
     updateCtxMeter();
-    toast("Checkpoint créé", "ok");
+    toast(d.saved ? I18N.f("Conversation résumée : environ {X} tokens de solde en moins à chaque message", fmtNum(d.saved)) : "Checkpoint créé", "ok");
   }
 });
 on("notice", d => {
@@ -1409,7 +1410,7 @@ const MockStyles = {
 /* ------------------------------------------------------------------ browser mock (UI preview outside the app) */
 const Mock = {
   sessions: {}, items: [],
-  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", theme: "camra", background: "grid", timelineWidth: "comfortable", autoCompact: true, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
+  settings: { pcAvailable: true, baseUrl: "https://api.camra.fr/v1", defaultModel: "camra-gpt", defaultMode: "agent", effort: "default", customInstructions: "", autoAccept: false, spellCheck: true, collapseLong: true, layout: "top", accent: "#8b5cf6", theme: "camra", background: "grid", timelineWidth: "comfortable", autoCompact: true, summaryAt: 60000, messageCap: 0, contextLimit: 200000, retainedTokens: 15000, contextReserve: "", summaryModel: "", notifyOnDone: true, lastCwd: "C:\\Users\\demo\\Projets\\site", recentModels: [], recentProjects: [], openTabs: [], activeTab: "", hasKey: true, keyMasked: "sk-cam…1234" },
   async call(m, p) {
     const now = Date.now();
     switch (m) {

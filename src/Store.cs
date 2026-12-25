@@ -31,6 +31,8 @@ public sealed class Settings
     public string TimelineWidth { get; set; } = "comfortable";
     public bool AutoCompact { get; set; } = true;
     public int ContextLimit { get; set; } = 200000;
+    public int SummaryAt { get; set; } = 60000;        // tokens from which a conversation is summarized, to pay less at each message; 0 = only near ContextLimit
+    public long MessageCap { get; set; }               // most tokens of the balance for one message (Budget.cs); 0 = no limit
     public int RetainedTokens { get; set; } = 15000;
     public string ContextReserve { get; set; } = "";
     public string SummaryModel { get; set; } = "";     // "" = conversation model

@@ -886,7 +886,7 @@ public sealed class Bridge : IAgentHost
             {
                 var s = Sess(p);
                 if (_agent.IsRunning(s.Id)) throw new Exception("Une réponse est déjà en cours dans cette session.");
-                if (method == "goal.start") Goals.Start(s, S(p, "goal"), p["max"]?.GetValue<int>() ?? 0, p["files"]?.GetValue<bool>() == true);
+                if (method == "goal.start") Goals.Start(s, S(p, "goal"), p["max"]?.GetValue<int>() ?? 0, p["files"]?.GetValue<bool>() == true, p["cap"]?.GetValue<long>() ?? 0);
                 else Goals.Resume(s);
                 var wide = s.Goal!.Files && !_agent.AllowProjectFiles(s);
                 try { _agent.Send(s, S(p, "text"), p["images"] as JsonArray); }
@@ -907,7 +907,7 @@ public sealed class Bridge : IAgentHost
             case "swarm.info": return Swarm.Estimate(S(p, "lead"), S(p, "worker"), S(p, "audit"));
             case "swarm.start":
             {
-                var s = await Swarm.Create(S(p, "cwd"), S(p, "text"), Store.Sold(S(p, "lead")), Store.Sold(S(p, "worker")), Store.Sold(S(p, "audit")), p["files"]?.GetValue<bool>() == true);
+                var s = await Swarm.Create(S(p, "cwd"), S(p, "text"), Store.Sold(S(p, "lead")), Store.Sold(S(p, "worker")), Store.Sold(S(p, "audit")), p["files"]?.GetValue<bool>() == true, p["cap"]?.GetValue<long>() ?? 0);
                 if (s.Swarm!.Files) _agent.AllowProjectFiles(s);
                 var sum = Store.Summary(s);
                 _agent.Send(s, S(p, "text"), p["images"] as JsonArray);

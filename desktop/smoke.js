@@ -70,6 +70,9 @@
   await check("goal", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200);
     $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200);
     const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar, S.cur.messages.map(m => m.error || m.role)]; });
+  await check("spending limit", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200); const pick = $(".guided-dialog .cap-pick select"); pick.value = "1000000"; pick.dispatchEvent(new Event("change"));
+    $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200); localStorage.removeItem("camra.cap.goal");
+    const goal = S.sessions.get(g).goal; await rpc("goal.clear", { id: g }); return goal.cap === 1000000 && goal.spent > 0 && goal.spent <= 1000000 || goal; });
   await check("todo", async () => { await runCommand("/todo", "Relire"); await runCommand("/todo", "Publier"); const m = (await rpc("session.get", { id: S.cur.id })).messages, t = lastTasks(m); return t?.items.length === 2 && m.length === S.cur.messages.length && $("#tasklist").textContent.includes("Publier") || [t, m.length, S.cur.messages.length]; });
   await check("own plugin", async () => { const p = await rpc("plugins.write", { id: "", plugin: { name: "essai", description: "", skills: [], mcp: "", commands: [{ name: "salut", description: "dit bonjour", content: "Salue $ARGUMENTS." }] } });
     S.settings = await rpc("plugins.install", { token: p.token, hooks: [], servers: [], values: {} }); const x = S.settings.plugins[0]; if (!isMine(x) || !pluginCommands().some(c => c.n === "/salut")) return x;

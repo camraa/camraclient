@@ -1143,10 +1143,11 @@ window.renderSettings = function () {
 
   if (setPage === "context") {
     const num = (v, fn, ph) => { const i = h("input", { type: "text", value: v ?? "", placeholder: ph || "" }); i.onchange = () => fn(i.value); return i; };
-    page.append(h("h2", {}, "Contexte de conversation"), h("p", { class: "sub" }, "Gestion automatique des longues conversations"),
+    page.append(h("h2", {}, "Contexte de conversation"), h("p", { class: "sub" }, "Gestion automatique des longues conversations"), budgetSettings(row),
       h("div", { class: "card" },
-        row("Compaction automatique", "Crée un checkpoint (résumé) quand la conversation approche de la limite de contexte. Tes messages d'origine restent visibles.", sw(st.autoCompact, v => saveSettings({ autoCompact: v }))),
-        row("Préparation en arrière-plan", "Prépare le prochain checkpoint à l'avance (à 70 % du contexte) pour que la compaction soit instantanée. Consomme un peu plus de tokens.", sw(st.bgPrepare, v => saveSettings({ bgPrepare: v }))),
+        row("Résumé automatique", "Chaque message renvoie toute la conversation, et tu la paies à chaque fois. Un résumé remplace le début dès que ça coûte moins cher. Tes messages d'origine restent visibles.", sw(st.autoCompact, async v => { await saveSettings({ autoCompact: v }); renderSettings(); })),
+        st.autoCompact ? row("Quand résumer", "Plus c'est tôt, moins chaque message coûte, mais l'agent garde moins de détails du début.", sel(String(st.summaryAt ?? 60000), summaryLevels, async v => { await saveSettings({ summaryAt: +v }); renderSettings(); })) : null,
+        st.autoCompact && st.summaryAt === 0 ? row("Préparation en arrière-plan", "Prépare le prochain checkpoint à l'avance (à 70 % du contexte) pour que la compaction soit instantanée. Consomme un peu plus de tokens.", sw(st.bgPrepare, v => saveSettings({ bgPrepare: v }))) : null,
         row("Limite de contexte", "Taille de contexte supposée du modèle, en tokens", num(st.contextLimit, v => saveSettings({ contextLimit: parseInt(v) || 200000 }))),
         row("Tokens conservés", "Budget des messages récents gardés à côté d'un checkpoint (15 000 par défaut)", num(st.retainedTokens, v => saveSettings({ retainedTokens: parseInt(v) || 15000 }))),
         row("Réserve de contexte", "Vide = 15 %. Nombre de tokens (16000) ou pourcentage (15%)", num(st.contextReserve, v => saveSettings({ contextReserve: v.trim() }), "Défaut")),
