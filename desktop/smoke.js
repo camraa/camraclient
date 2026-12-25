@@ -63,10 +63,10 @@
   // and asks for a command, which is refused.
   const dir = `/tmp/camra-smoke-${Date.now()}/projet`;   // a new one each time: git keeps the copies of the last run
   await rpc("terminal.run", { cwd: S.home, command: `mkdir -p "${dir}"` });
-  const ended = async g => { const t = Date.now(); while (S.running.has(g) && Date.now() - t < 40000) { $(".approval .btn.danger")?.click(); await wait(100); } testLog(`turn: ${Date.now() - t} ms`); return !S.running.has(g); };   // 40 s: an Intel Mac of the CI needs more than 10
+  const ended = async g => { const t = Date.now(); while (S.running.has(g) && Date.now() - t < 40000) { $(".approval .btn.danger")?.click(); await wait(100); } const why = S.sessions.get(g)?.messages?.findLast(m => m.error)?.error; testLog(`turn: ${Date.now() - t} ms${why ? `, error: ${why}` : ""}`); return !S.running.has(g); };   // 40 s: an Intel Mac of the CI needs more than 10
   await check("goal", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200);
     $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200);
-    const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar]; });
+    const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar, S.cur.messages.map(m => m.error || m.role)]; });
   await check("todo", async () => { await runCommand("/todo", "Relire"); await runCommand("/todo", "Publier"); const m = (await rpc("session.get", { id: S.cur.id })).messages, t = lastTasks(m); return t?.items.length === 2 && m.length === S.cur.messages.length && $("#tasklist").textContent.includes("Publier") || [t, m.length, S.cur.messages.length]; });
   await check("own plugin", async () => { const p = await rpc("plugins.write", { id: "", plugin: { name: "essai", description: "", skills: [], mcp: "", commands: [{ name: "salut", description: "dit bonjour", content: "Salue $ARGUMENTS." }] } });
     S.settings = await rpc("plugins.install", { token: p.token, hooks: [], servers: [], values: {} }); const x = S.settings.plugins[0]; if (!isMine(x) || !pluginCommands().some(c => c.n === "/salut")) return x;
