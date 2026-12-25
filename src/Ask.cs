@@ -66,9 +66,10 @@ public static class Ask
             sb.Append("Pour un travail en trois étapes ou plus, tiens une liste avec update_tasks : crée-la au début, garde une seule tâche in_progress, et passe chaque tâche à done dès qu'elle est vraiment finie. Pas de liste pour une demande simple.\n");
         List<JsonNode?> old;
         lock (s) old = s.Messages.ToList();
-        if (CanList(s) && Latest(old, out var at) is { Count: > 0 } list && at < s.SummaryUpTo)
+        if (CanList(s) && Latest(old, out var at) is { } list && (at < s.SummaryUpTo && list.Count > 0 || ByUser(old[at])))
         {
-            sb.Append("Ta liste de tâches actuelle :\n");
+            sb.Append(!ByUser(old[at]) ? "Ta liste de tâches actuelle :\n" : list.Count == 0 ? "L'utilisateur a vidé la liste de tâches.\n"
+                : "Liste de tâches actuelle, modifiée par l'utilisateur lui-même. Garde ses tâches et tiens-la à jour ; ne commence une tâche que s'il te le demande :\n");
             foreach (var t in list) sb.Append("- [").Append(t!["status"]).Append("] ").Append(t["title"]).Append('\n');
         }
         return sb.ToString();
@@ -161,6 +162,38 @@ public static class Ask
     {
         var list = Tasks(args);
         return list.Count == 0 ? "Liste de tâches retirée." : $"Liste affichée : {list.Count(t => t!["status"]!.ToString() == "done")}/{list.Count} terminées.";
+    }
+
+    // ------------------------------------------------------------------ /todo: the user changes the list
+
+    /// <summary>A list written by the user. Kept like the agent's (camra.fr shows it, a rewind takes it back), but never sent to the model as its own words.</summary>
+    public static bool ByUser(JsonNode? message) => (message as JsonObject)?["byUser"] != null;
+
+    /// <summary>Two changes in a row make one. Returns the index of the first message written, and the messages from there.</summary>
+    public static JsonObject SetTasks(Session s, JsonArray tasks)
+    {
+        var args = new JsonObject { ["tasks"] = Tasks(new JsonObject { ["tasks"] = tasks.DeepClone() }) };
+        var id = "todo_" + Guid.NewGuid().ToString("N")[..12];
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var added = new JsonArray(
+            new JsonObject
+            {
+                ["role"] = "assistant", ["content"] = "", ["byUser"] = true, ["ts"] = now,
+                ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = TasksTool, ["arguments"] = args.ToJsonString() } }),
+            },
+            new JsonObject { ["role"] = "tool", ["tool_call_id"] = id, ["name"] = TasksTool, ["byUser"] = true, ["ts"] = now, ["content"] = "Liste modifiée par l'utilisateur lui-même." });
+        lock (s)
+        {
+            var at = s.Messages.Count;
+            if (at >= 2 && ByUser(s.Messages[at - 1]) && ByUser(s.Messages[at - 2]))
+            {
+                at -= 2;
+                s.Messages.RemoveAt(at + 1);
+                s.Messages.RemoveAt(at);
+            }
+            foreach (var m in added) s.Messages.Add(m!.DeepClone());
+            return new JsonObject { ["index"] = at, ["messages"] = added };
+        }
     }
 
     /// <summary>The list of the last update_tasks call, and the message it is in (-1 = none).</summary>

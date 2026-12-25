@@ -18,6 +18,7 @@ public sealed class Plugin
     public string Root { get; set; } = "";        // its files on this PC
     public bool Enabled { get; set; } = true;
     public List<Skill> Skills { get; set; } = new();
+    public List<Skill> Commands { get; set; } = new();   // /name in the input box: Content is sent, $ARGUMENTS = what is typed after it
     public List<PluginAgent> Agents { get; set; } = new();
     public List<Hook> Hooks { get; set; } = new();
     public List<string> Servers { get; set; } = new();   // names of its MCP servers in Settings.McpServers
@@ -32,7 +33,7 @@ public sealed class PluginAgent
 }
 
 /// <summary>
-/// Plugins: a folder with skills, agents, MCP servers and hooks, installed together (docs/PLUGINS.md).
+/// Plugins: a folder with skills, commands, agents, MCP servers and hooks, installed together (docs/PLUGINS.md).
 /// Two steps, always: <see cref="Read"/> copies the files and says everything that would run, <see cref="Install"/> keeps exactly
 /// what was read, after the user saw it and accepted. Nothing else installs a plugin: not the opened project, not the agent, not camra.fr.
 /// Somebody else's plugin stays somebody else's: a conversation that loads one of its skills or agents asks before each action, like
@@ -46,7 +47,11 @@ public static class Plugins
 
     static string Dir => Path.Combine(Store.Instance.DataDir, "plugins");
     static List<Plugin> All => Store.Instance.Settings.Plugins;
-    static bool Ours(Plugin p) => p.From.StartsWith(Builtin);
+    // written by the user in the app (Write): the files stay there, and a copy is installed like any other plugin
+    static string MyDir => Path.Combine(Store.Instance.DataDir, "my-plugins");
+    static readonly StringComparison PathCmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+    static bool Mine(string from) => Path.IsPathFullyQualified(from) && string.Equals(Path.GetDirectoryName(Path.GetFullPath(from)), Path.GetFullPath(MyDir), PathCmp);
+    static bool Ours(Plugin p) => p.From.StartsWith(Builtin) || Mine(p.From);
 
     // ------------------------------------------------------------------ used by the agent
 
@@ -80,12 +85,15 @@ public static class Plugins
     public static bool Owns(string tool) =>
         tool.StartsWith("mcp__") && All.Any(p => !Ours(p) && p.Servers.Any(n => tool.StartsWith($"mcp__{Mcp.San(n)}__")));
 
+    /// <summary>An MCP server that came with somebody else's plugin.</summary>
+    public static bool Foreign(string server) => All.Any(p => !Ours(p) && p.Servers.Contains(server));
+
     /// <summary>The agent does not write in the files that decide what runs without asking.</summary>
     public static bool Protected(string path)
     {
-        var cmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var cmp = PathCmp;
         var full = Path.GetFullPath(path);
-        return full.StartsWith(Path.GetFullPath(Dir) + Path.DirectorySeparatorChar, cmp) || full.StartsWith(Path.Combine(Path.GetFullPath(Store.Instance.DataDir), "settings.json"), cmp);
+        return new[] { Dir, MyDir }.Any(d => full.StartsWith(Path.GetFullPath(d) + Path.DirectorySeparatorChar, cmp)) || full.StartsWith(Path.Combine(Path.GetFullPath(Store.Instance.DataDir), "settings.json"), cmp);
     }
 
     // ------------------------------------------------------------------ step 1: read
@@ -179,6 +187,7 @@ public static class Plugins
         var o = JsonSerializer.SerializeToNode(p, Store.Json)!.AsObject();
         o["token"] = token;
         o["ours"] = Ours(p);
+        o["mine"] = Mine(p.From);
         o["update"] = Same(p) is { } old ? old.Version : null;
         o["servers"] = new JsonArray(d.Servers.Select(s => (JsonNode)new JsonObject
         {
@@ -284,6 +293,15 @@ public static class Plugins
                 if (n == "" || body == "") continue;
                 p.Skills.Add(new Skill { Name = Free(n, known), Description = Line(head.GetValueOrDefault("description"), 200), Content = (Ours(p) ? "" : Mark(name) + "\n") + Put(body) });
             }
+        var commands = Path.Combine(folder, "commands");
+        if (Directory.Exists(commands))
+            foreach (var md in Directory.GetFiles(commands, "*.md").Order(StringComparer.Ordinal).Take(50))
+            {
+                var (head, body) = FrontMatter(Content(md));
+                var n = Slug(Path.GetFileNameWithoutExtension(md));
+                if (n == "" || body == "" || n == "readme") continue;
+                p.Commands.Add(new Skill { Name = Free(n, others.SelectMany(x => x.Commands).Select(x => x.Name)), Description = Line(head.GetValueOrDefault("description"), 200), Content = (Ours(p) ? "" : Mark(name) + "\n") + Put(body) });
+            }
         var agents = Path.Combine(folder, "agents");
         if (Directory.Exists(agents))
             foreach (var md in Directory.GetFiles(agents, "*.md").Order(StringComparer.Ordinal).Take(20))
@@ -333,7 +351,7 @@ public static class Plugins
                 foreach (var k in d.Keys.ToList()) { Visible(k, "un serveur MCP"); d[k] = Fill(d[k]); }
             servers.Add(new(c, needs));
         }
-        if (p.Skills.Count + p.Agents.Count + p.Hooks.Count + servers.Count == 0) throw new Exception("Ce plugin ne contient rien que CAMRA sache utiliser.");
+        if (p.Skills.Count + p.Commands.Count + p.Agents.Count + p.Hooks.Count + servers.Count == 0) throw new Exception("Ce plugin ne contient rien que CAMRA sache utiliser.");
         return new(p, servers, folder);
     }
 
@@ -420,6 +438,97 @@ public static class Plugins
         Store.Instance.Settings.Plugins = All.Where(x => x != p).ToList();
         SaveServers(Store.Instance.Settings.McpServers.Where(s => !p.Servers.Contains(s.Name)).ToList(), p.Servers.Count > 0);
         Delete(p.Root);
+        if (Mine(p.From)) DeleteSource(p.From);
+    }
+
+    // ------------------------------------------------------------------ the user's own plugins
+
+    static void DeleteSource(string folder)
+    {
+        if (!Mine(folder)) return;
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    static Plugin FindMine(string id) => Find(id) is var p && Mine(p.From) ? p : throw new Exception("Ce plugin n'a pas été écrit ici.");
+
+    /// <summary>What the editor shows: the files, not the installed copy.</summary>
+    public static JsonObject Source(string id)
+    {
+        var p = FindMine(id);
+        if (Manifest(p.From) is not { } file) throw new Exception("Les fichiers de ce plugin ont été supprimés.");
+        var m = Json(file);
+        JsonObject One(string name, string path)
+        {
+            var (head, body) = FrontMatter(Content(path));
+            return new JsonObject { ["name"] = name, ["description"] = head.GetValueOrDefault("description", ""), ["content"] = body };
+        }
+        string skills = Path.Combine(p.From, "skills"), commands = Path.Combine(p.From, "commands");
+        return new JsonObject
+        {
+            ["name"] = m["name"]?.ToString(), ["description"] = m["description"]?.ToString(), ["folder"] = p.From,
+            ["mcp"] = m["mcpServers"] is JsonObject { Count: > 0 } s ? s.ToJsonString(new JsonSerializerOptions(Store.Json) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) : "",
+            ["skills"] = new JsonArray((Directory.Exists(skills) ? Directory.GetDirectories(skills) : []).Order(StringComparer.Ordinal).Where(d => File.Exists(Path.Combine(d, "SKILL.md")))
+                .Select(d => (JsonNode)One(Path.GetFileName(d), Path.Combine(d, "SKILL.md"))).ToArray()),
+            ["commands"] = new JsonArray((Directory.Exists(commands) ? Directory.GetFiles(commands, "*.md") : []).Order(StringComparer.Ordinal)
+                .Select(f => (JsonNode)One(Path.GetFileNameWithoutExtension(f), f)).ToArray()),
+        };
+    }
+
+    /// <summary>Writes the files of a plugin made in the app, then reads it like any other: nothing runs before the usual screen is accepted.</summary>
+    /// <param name="id">"" = a new one.</param>
+    /// <param name="o">{name, description, mcp: JSON text, skills: [{name, description, content}], commands: [idem]}. The other files of the folder (agents, hooks) are kept.</param>
+    public static async Task<JsonObject> Write(string id, JsonObject o, CancellationToken ct)
+    {
+        var name = Slug(o["name"]?.ToString() ?? "");
+        if (!NameRule.IsMatch(name)) throw new Exception("Donne un nom au plugin (lettres, chiffres et tirets).");
+        var folder = id != "" ? FindMine(id).From : Path.Combine(MyDir, name);
+        if (id == "" && All.Any(p => string.Equals(p.From, folder, PathCmp))) throw new Exception("Un de tes plugins porte déjà ce nom.");
+
+        List<(string Name, string Text)> Files(string key, string what)
+        {
+            var list = new List<(string, string)>();
+            foreach (var x in (o[key] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                string n = Slug((x["name"]?.ToString() ?? "").TrimStart('/', '$')), body = x["content"]?.ToString().Trim() ?? "";
+                if (n == "" || body == "") throw new Exception($"Il manque le nom ou le texte d'{what}.");
+                if (list.Any(l => l.Item1 == n)) throw new Exception($"Deux éléments portent le nom « {n} ».");
+                list.Add((n, $"---\nname: {n}\ndescription: {Line(x["description"]?.ToString(), 200)}\n---\n{body}\n"));
+            }
+            return list;
+        }
+        var skills = Files("skills", "un skill");
+        var commands = Files("commands", "une commande");
+        var mcp = new JsonObject();
+        if (o["mcp"]?.ToString().Trim() is { Length: > 0 } text)
+        {
+            try { mcp = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject(); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException) { throw new Exception("Serveurs MCP : JSON illisible."); }
+            mcp = (mcp["mcpServers"] ?? mcp["servers"])?.DeepClone() as JsonObject ?? mcp;
+            if (McpConfig.Parse(new JsonObject { ["mcpServers"] = mcp.DeepClone() }.ToJsonString()).Count != mcp.Count) throw new Exception("Serveurs MCP : chaque serveur a besoin de « command » ou de « url ».");
+        }
+
+        var file = Path.Combine(folder, "camra-plugin.json");
+        if (id == "") DeleteSource(folder); // a draft that was never installed
+        var m = File.Exists(file) ? Json(file) : new JsonObject();
+        m["name"] = name;
+        m["version"] = Version.TryParse(m["version"]?.ToString(), out var v) && id != "" ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build) + 1}" : "1.0.0";
+        m["description"] = Line(o["description"]?.ToString());
+        if (mcp.Count > 0) m["mcpServers"] = mcp.DeepClone(); else m.Remove("mcpServers");
+
+        Directory.CreateDirectory(folder);
+        foreach (var sub in new[] { "skills", "commands" }) if (Directory.Exists(Path.Combine(folder, sub))) Keep(Path.Combine(folder, sub), sub == "skills" ? skills : commands, sub == "skills");
+        foreach (var (n, t) in skills) { Directory.CreateDirectory(Path.Combine(folder, "skills", n)); File.WriteAllText(Path.Combine(folder, "skills", n, "SKILL.md"), t); }
+        if (commands.Count > 0) Directory.CreateDirectory(Path.Combine(folder, "commands"));
+        foreach (var (n, t) in commands) File.WriteAllText(Path.Combine(folder, "commands", n + ".md"), t);
+        File.WriteAllText(file, m.ToJsonString(new JsonSerializerOptions(Store.Json) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        return await Read(folder, ct);
+    }
+
+    /// <summary>Removes what the user took out of the list.</summary>
+    static void Keep(string folder, List<(string Name, string Text)> list, bool dirs)
+    {
+        if (dirs) { foreach (var d in Directory.GetDirectories(folder)) if (!list.Any(l => l.Name == Path.GetFileName(d))) Directory.Delete(d, true); }
+        else foreach (var f in Directory.GetFiles(folder, "*.md")) if (!list.Any(l => l.Name == Path.GetFileNameWithoutExtension(f))) File.Delete(f);
     }
 
     /// <summary>At start: what a closed window or a file still open left behind.</summary>

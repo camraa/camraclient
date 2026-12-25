@@ -80,4 +80,21 @@ public class AskTests
         s.Mode = "chat";
         Assert.Equal("", Ask.Prompt(s));
     }
+
+    [Fact]
+    public void The_users_own_list_replaces_the_agents_and_two_changes_make_one()
+    {
+        var s = new Session { Mode = "agent" };
+        s.Messages.Add(new JsonObject { ["role"] = "user", ["content"] = "x" });
+        s.Messages.Add(Call("""{"tasks":[{"title":"Ancienne","status":"done"}]}"""));
+        Ask.SetTasks(s, (JsonArray)J("""[{"title":"A","status":"pending"}]"""));
+        var r = Ask.SetTasks(s, (JsonArray)J("""[{"title":"A","status":"done"},{"title":"B","status":"pending"}]"""));
+        Assert.Equal(2, (int)r["index"]!);
+        Assert.Equal(4, s.Messages.Count);
+        Assert.Equal(["A", "B"], Ask.Latest(s.Messages.ToList(), out _)!.Select(t => t!["title"]!.ToString()));
+        Assert.Contains("B", Ask.Prompt(s));
+        Assert.All(s.Messages.Skip(2), m => Assert.True(Ask.ByUser(m)));
+        Ask.SetTasks(s, new());
+        Assert.Empty(Ask.Latest(s.Messages.ToList(), out _)!);
+    }
 }

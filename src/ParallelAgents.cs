@@ -23,19 +23,7 @@ public static class ParallelAgents
             foreach (var (model, text) in agents.Take(Max))
             {
                 var n = res.Count + 1;
-                var wt = await Features.WorktreeCreate(cwd, $"agent{n}-{model}");
-                var s = store.CreateSession(wt["path"]!.ToString());
-                s.Model = model;
-                s.Mode = "agent";
-                s.Worktree = wt["path"]!.ToString();
-                s.WorktreeBranch = wt["branch"]!.ToString();
-                s.WorktreeRoot = wt["root"]!.ToString();
-                s.WorktreeBase = wt["base"]!.ToString();
-                s.ParallelId = id;
-                s.ParallelSplit = split;
-                var title = text.Trim().Replace('\n', ' ');
-                s.Title = $"[{n}] " + (title.Length > 40 ? title[..40] + "…" : title);
-                store.SaveSession(s);
+                var s = await InCopy(cwd, $"agent{n}-{model}", model, $"[{n}] " + Short(text), id, split);
                 res.Add((s, text.Trim()));
             }
         }
@@ -49,6 +37,40 @@ public static class ParallelAgents
             throw;
         }
         return res;
+    }
+
+    internal static string Short(string text)
+    {
+        var title = text.Trim().Replace('\n', ' ');
+        return title.Length > 40 ? title[..40] + "…" : title;
+    }
+
+    /// <summary>A conversation in Agent mode, in a new copy of the project.</summary>
+    internal static async Task<Session> InCopy(string cwd, string name, string model, string title, string group, bool split = true)
+    {
+        var wt = await Features.WorktreeCreate(cwd, name);
+        var s = Store.Instance.CreateSession(wt["path"]!.ToString());
+        s.Model = model;
+        s.Mode = "agent";
+        s.Worktree = wt["path"]!.ToString();
+        s.WorktreeBranch = wt["branch"]!.ToString();
+        s.WorktreeRoot = wt["root"]!.ToString();
+        s.WorktreeBase = wt["base"]!.ToString();
+        s.ParallelId = group;
+        s.ParallelSplit = split;
+        s.Title = title;
+        Store.Instance.SaveSession(s);
+        return s;
+    }
+
+    /// <summary>Removes the copy and its branch. The conversation stays, archived.</summary>
+    internal static async Task Drop(Session s, string cwd, bool deleteBranch = true)
+    {
+        await Features.WorktreeRemove(s, deleteBranch);
+        s.Archived = true;
+        s.Cwd = cwd;
+        s.Worktree = "";
+        Store.Instance.SaveSession(s);
     }
 
     /// <summary>What each agent of a group changed since its starting point, committed or not.</summary>

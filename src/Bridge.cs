@@ -292,6 +292,10 @@ public sealed class Bridge : IAgentHost
                 McpAuth.SetClient(srv, S(p, "clientId"), S(p, "clientSecret"));
                 return true;
             }
+            case "mcp.rules": return McpRules.List(S(p, "cwd"));
+            case "mcp.allow":
+                McpRules.Set(S(p, "cwd"), S(p, "server"), (p["tools"] as JsonArray)?.Select(x => x!.ToString()).ToList(), p["on"]?.GetValue<bool>() == true);
+                return McpRules.List(S(p, "for") is { Length: > 0 } shownFor ? shownFor : S(p, "cwd"));
             case "mcp.config": McpConfig.Ensure(); McpConfig.Sync(); return McpConfig.Info();
             case "mcp.config.reload":
                 McpConfig.Ensure();
@@ -318,6 +322,8 @@ public sealed class Bridge : IAgentHost
                     (p["servers"] as JsonArray ?? new()).Select(x => x!.ToString()).ToHashSet(),
                     (p["values"] as JsonObject ?? new()).ToDictionary(x => x.Key, x => x.Value?.ToString().Trim() ?? ""));
                 return SettingsJson();
+            case "plugins.source": return Plugins.Source(S(p, "id"));
+            case "plugins.write": return await Plugins.Write(S(p, "id"), p["plugin"] as JsonObject ?? new(), CancellationToken.None);
             case "plugins.enable": Plugins.Enable(S(p, "id"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
             case "plugins.hook": Plugins.EnableHook(S(p, "id"), S(p, "hook"), p["on"]?.GetValue<bool>() == true); return SettingsJson();
             case "plugins.remove": Plugins.Remove(S(p, "id")); return SettingsJson();
@@ -521,11 +527,8 @@ public sealed class Bridge : IAgentHost
             {
                 var s = Sess(p);
                 _agent.Stop(s.Id);
-                await Features.WorktreeRemove(s, p["deleteBranch"]?.GetValue<bool>() != false);
-                s.Archived = true;
-                s.Cwd = s.WorktreeRoot;
-                s.Worktree = "";
-                store.SaveSession(s);
+                Swarm.Leave(s);
+                await ParallelAgents.Drop(s, s.WorktreeRoot, p["deleteBranch"]?.GetValue<bool>() != false);
                 Emit("session.updated", Store.Summary(s));
                 return true;
             }
@@ -873,6 +876,51 @@ public sealed class Bridge : IAgentHost
                 store.SaveSession(s);
                 Emit("session.updated", Store.Summary(s));
                 return true;
+            }
+
+            // /goal (Goal.cs)
+            case "goal.info": return Goals.Estimate(S(p, "id") != "" ? Sess(p) : new Session(), S(p, "model"));
+            case "goal.start": case "goal.resume":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Une réponse est déjà en cours dans cette session.");
+                if (method == "goal.start") Goals.Start(s, S(p, "goal"), p["max"]?.GetValue<int>() ?? 0, p["files"]?.GetValue<bool>() == true);
+                else Goals.Resume(s);
+                var wide = s.Goal!.Files && !_agent.AllowProjectFiles(s);
+                try { _agent.Send(s, S(p, "text"), p["images"] as JsonArray); }
+                catch { s.Goal.State = "paused"; throw; }
+                return new JsonObject { ["tooWide"] = wide };
+            }
+            case "goal.clear":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Arrête d'abord la réponse en cours.");
+                s.Goal = null;
+                store.SaveSession(s);
+                Emit("session.updated", Store.Summary(s));
+                return true;
+            }
+
+            // /swarm (Swarm.cs)
+            case "swarm.info": return Swarm.Estimate(S(p, "lead"), S(p, "worker"), S(p, "audit"));
+            case "swarm.start":
+            {
+                var s = await Swarm.Create(S(p, "cwd"), S(p, "text"), Store.Sold(S(p, "lead")), Store.Sold(S(p, "worker")), Store.Sold(S(p, "audit")), p["files"]?.GetValue<bool>() == true);
+                if (s.Swarm!.Files) _agent.AllowProjectFiles(s);
+                var sum = Store.Summary(s);
+                _agent.Send(s, S(p, "text"), p["images"] as JsonArray);
+                return sum;
+            }
+
+            // /todo (Ask.cs)
+            case "todo.save":
+            {
+                var s = Sess(p);
+                if (_agent.IsRunning(s.Id)) throw new Exception("Attends la fin de la réponse pour modifier la liste.");
+                var r = Ask.SetTasks(s, p["tasks"] as JsonArray ?? new());
+                store.SaveSession(s);
+                SyncSoon();
+                return r;
             }
 
             case "chat.stop": _agent.Stop(S(p, "id")); return true;

@@ -46,7 +46,8 @@
     setTimeout(() => { location.href = "http://127.0.0.1:8788/leak?x=1"; }, 700);
   <\/script>`;
   CAMRA_ARTIFACTS.open({ id: "t", type: "html", title: "t", code });
-  await wait(3500);
+  for (let i = 0; i < 200 && !got.some(m => /^(fetch blocked|LEAK)/.test(m)); i++) await wait(100);
+  await wait(2000);   // the page then tries to leave its frame
   testLog("artifact said: " + JSON.stringify(got));
   await check("artifact runs", () => got.some(m => m.includes("origin=null")) || got);
   await check("artifact cannot read the page", () => got.includes("fetch blocked") && !got.some(m => m.includes("LEAK")) || got);
@@ -59,6 +60,24 @@
   // YARA (yara.js): WebAssembly in a worker of the real window; a rule that never ends must not freeze the app
   await check("yara", async () => { const c = await YARA.compile('rule t { strings: $a = "camra" condition: $a }'); if (c.rule) return c.rule; const m = await YARA.scan(new TextEncoder().encode("xx camra")); return m[0]?.patterns[0].matches[0].offset === 3 || m; });
   await check("yara error", async () => (await YARA.compile("rule t {")).rule?.length > 0);
+  // goal, list of tasks, own plugin, MCP rules: from the page to the files and back. The fake model never says that a goal is reached,
+  // and asks for a command, which is refused.
+  const dir = `/tmp/camra-smoke-${Date.now()}/projet`;   // a new one each time: git keeps the copies of the last run
+  await rpc("terminal.run", { cwd: S.home, command: `mkdir -p "${dir}"` });
+  const ended = async g => { const t = Date.now(); while (S.running.has(g) && Date.now() - t < 40000) { $(".approval .btn.danger")?.click(); await wait(100); } const why = S.sessions.get(g)?.messages?.findLast(m => m.error)?.error; testLog(`turn: ${Date.now() - t} ms${why ? `, error: ${why}` : ""}`); return !S.running.has(g); };   // 40 s: an Intel Mac of the CI needs more than 10
+  await check("goal", async () => { newTab(); S.draft.cwd = dir; await wait(100); await runCommand("/goal", "Essai"); await wait(1200);
+    $(".guided-dialog .btn.primary").click(); await wait(500); const g = S.cur?.id; if (!g || !(await ended(g))) return "not ended"; await wait(200);
+    const goal = S.sessions.get(g).goal, bar = $("#goal-bar").textContent; return goal?.state === "paused" && goal.why === "idle" && !!$("#goal-bar .btn.primary") || [goal, bar, S.cur.messages.map(m => m.error || m.role)]; });
+  await check("todo", async () => { await runCommand("/todo", "Relire"); await runCommand("/todo", "Publier"); const m = (await rpc("session.get", { id: S.cur.id })).messages, t = lastTasks(m); return t?.items.length === 2 && m.length === S.cur.messages.length && $("#tasklist").textContent.includes("Publier") || [t, m.length, S.cur.messages.length]; });
+  await check("own plugin", async () => { const p = await rpc("plugins.write", { id: "", plugin: { name: "essai", description: "", skills: [], mcp: "", commands: [{ name: "salut", description: "dit bonjour", content: "Salue $ARGUMENTS." }] } });
+    S.settings = await rpc("plugins.install", { token: p.token, hooks: [], servers: [], values: {} }); const x = S.settings.plugins[0]; if (!isMine(x) || !pluginCommands().some(c => c.n === "/salut")) return x;
+    await runCommand("/salut", "Zoé"); await wait(300); await ended(S.cur.id); const u = S.cur.messages.filter(m => m.role === "user").pop().content; const src = await rpc("plugins.source", { id: x.id });
+    S.settings = await rpc("plugins.remove", { id: x.id }); return msgText(u).includes("/salut Zoé") && msgText(u).includes("Salue Zoé.") && src.commands[0].name === "salut" && !S.settings.plugins.length || [u, src]; });
+  await check("team without git", async () => { try { await rpc("swarm.start", { cwd: dir, text: "x", lead: "camra-gpt", worker: "camra-gpt", audit: "camra-gpt" }); return "started"; } catch (e) { return /pas un dépôt git/i.test(e.message) || e.message; } });
+  await check("team", async () => { await rpc("terminal.run", { cwd: dir, command: "git init -q -b main && git config user.name t && git config user.email t@example.com && echo a > a && git add a && git commit -qm un" });
+    const s = await rpc("swarm.start", { cwd: dir, text: "x", lead: "camra-gpt", worker: "camra-gpt", audit: "camra-gpt", files: true }); S.sessions.set(s.id, s); S.running.add(s.id); await activate(s.id); await ended(s.id); await wait(300);
+    const ok = s.swarm?.role === "lead" && !$("#swarm-bar").classList.contains("hidden") && S.sessions.get(s.id).swarm.phase === "split"; await rpc("worktree.discard", { id: s.id }); return ok || s; });
+  await check("mcp rules", async () => { const r = await rpc("mcp.rules", { cwd: dir }); try { await rpc("mcp.allow", { cwd: dir, server: "absent", tools: null, on: true }); return "allowed"; } catch { } return !!r.servers && r.others.length === 0 || r; });
   await rpc("session.delete", { id });
   testLog("done");
 })();

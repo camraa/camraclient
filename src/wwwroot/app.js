@@ -369,6 +369,7 @@ const COMMANDS_EN = { "/debogueur": "/debugger", "/traduire": "/translate", "/im
   "/securite": "/security", "/dependances": "/dependencies", "/regles": "/detection", "/travail": "/work" };
 const commandName = n => I18N.lang === "fr" ? n : COMMANDS_EN[n] || n;
 const commandId = n => Object.keys(COMMANDS_EN).find(k => COMMANDS_EN[k] === n) || n;
+const allCommands = () => [...COMMANDS, ...pluginCommands()];   // plugins.js
 const COMMANDS = [
   { n: "/new", d: "Nouvelle conversation" },
   { n: "/clear", d: "Vider la conversation actuelle" },
@@ -392,7 +393,7 @@ function bindComposer(c) {
   const popItems = () => {
     const v = ta.value;
     if (!/^\/\S*$/.test(v)) return [];
-    return COMMANDS.filter(x => commandName(x.n).startsWith(v.toLowerCase()) || x.n.startsWith(v.toLowerCase()));
+    return allCommands().filter(x => commandName(x.n).startsWith(v.toLowerCase()) || x.n.startsWith(v.toLowerCase()));
   };
   const renderPop = () => {
     const items = popItems();
@@ -439,6 +440,8 @@ function bindComposer(c) {
       { label: "Bibliothèque de prompts", run: () => openPrompts() },
       { label: "Recherche approfondie", run: () => openResearch() },
       { label: "Analyser un programme", run: () => showReverse() },
+      { label: "Donner un objectif", run: () => openGoal() },
+      { label: "Lancer une équipe", run: () => openSwarm() },
       { label: "Reproduire un bug", run: () => openBug() },
       { label: "Traduire du code", run: () => openTranslate() },
       { label: "Commandes", key: "/", run: () => { ta.value = "/"; ta.focus(); renderPop(); } },
@@ -512,8 +515,7 @@ async function submit() {
 
   // slash commands
   if (/^\/\w+/.test(text) && !S.attachments.length) {
-    const [cmd, ...rest] = text.split(/\s+/);
-    const arg = rest.join(" ");
+    const cmd = text.split(/\s/, 1)[0], arg = text.slice(cmd.length).trim();   // a goal can have several lines
     ta.value = ""; ta.dispatchEvent(new Event("input"));
     return runCommand(commandId(cmd.toLowerCase()), arg);
   }
@@ -811,7 +813,7 @@ function appendMessage(m, index, animate = true) {
         m.cut === "length" ? h("span", {}, "Réponse coupée : elle était trop longue") : null,
         index === S.cur?.messages.length - 1 ? h("button", { class: "btn sm cut-go", onclick: continueAnswer }, "Continuer") : null));
       for (const tc of m.tool_calls || []) {
-        if (tc.function.name === "update_tasks" || tc.function.name === "ask_user") continue; // shown by app11.js
+        if (tc.function.name === "update_tasks" || tc.function.name === "ask_user" || tc.function.name === "update_goal") continue; // shown by app11.js and goal.js
         if (tc.function.name === "submit_plan") { el.append(planBlock(tc)); continue; }   // autonomy.js
         let args = {};
         try { args = JSON.parse(tc.function.arguments || "{}"); } catch { }
@@ -847,13 +849,15 @@ function appendMessage(m, index, animate = true) {
 }
 
 const toolLabel = n => ({ check_bug_test: "Test du bug", compare_versions: "Comparer les versions", create_document: "Créer un document", analyze_data: "Analyser des données", list_dir: "Lister", read_file: "Lire", write_file: "Écrire", edit_file: "Modifier", search: "Chercher", run_command: "Shell", web_search: "Web", web_fetch: "Page web", project_map: "Carte du projet",
-  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan", binary_report: "Analyser un programme", binary_read: "Lire un programme", binary_diff: "Comparer deux versions", analysis_save: "Garder dans le projet d'analyse", windows_debug: "Crash et débogage" }[n] || n);
+  run_subagent: "Sous-agent", remember: "Mémoire", forget: "Oublier", use_skill: "Skill", search_project_files: "Chercher dans le projet", read_project_file: "Fichier du projet", ask_user: "Question", update_tasks: "Liste de tâches", start_workers: "Répartir le travail", audit_changes: "Vérification", command_output: "Suite de la commande", browser_open: "Navigateur", organize_files: "Ranger", deliver_files: "Fichiers prêts", pc_apps: "Logiciels ouverts", pc_open: "Ouvrir un logiciel", pc_read: "Lire la fenêtre", pc_click: "Cliquer", pc_type: "Écrire dans la fenêtre", pc_key: "Presser une touche", browser_read: "Lire la page", browser_click: "Cliquer", browser_type: "Écrire dans la page", stop_command: "Arrêter la commande", schedule_task: "Tâche programmée", submit_plan: "Plan", binary_report: "Analyser un programme", binary_read: "Lire un programme", binary_diff: "Comparer deux versions", analysis_save: "Garder dans le projet d'analyse", windows_debug: "Crash et débogage" }[n] || n);
 function toolSummary(n, a) {
   if (n === "run_command") return (a.background ? "⏳ " : "") + (a.command || "");
   if (n === "run_subagent") return a.title || a.task || "";
   if (n === "remember") return a.content || "";
   if (n === "use_skill") return "$" + (a.name || "");
   if (n === "schedule_task") return a.name || "";
+  if (n === "start_workers") return (Array.isArray(a.tasks) ? a.tasks : []).map(t => t?.title || "").filter(Boolean).join(" · ");
+  if (n === "audit_changes") return "";
   if (n === "forget" || n === "command_output" || n === "stop_command") return String(a.id || "");
   if (n === "web_search" || n === "search_project_files") return a.query || "";
   if (n === "read_project_file") return a.name || "";
@@ -872,6 +876,7 @@ function toolDetail(n, a) {
   if (n === "create_document") return `${a.path}\n\n${(a.content || "").slice(0, 4000)}${(a.content || "").length > 4000 ? "\n…" : ""}`;
   if (n === "analyze_data") return a.queries ? JSON.stringify(a.queries, null, 2) : "";
   if (n === "run_subagent") return a.task || "";
+  if (n === "start_workers") return (Array.isArray(a.tasks) ? a.tasks : []).map(t => `${t?.title || ""}\n${t?.instructions || ""}`).join("\n\n");
   if (n === "schedule_task") return toolTaskText(a);
   if (n === "edit_file") return `${a.path}\n\n- ${(a.old_string || "").split("\n").join("\n- ")}\n+ ${(a.new_string || "").split("\n").join("\n+ ")}`;
   return "";
@@ -992,16 +997,18 @@ function approvalCard(d) {
   // a command is only ever allowed for good as itself, or as "npm run *" (Permissions.cs), in this folder
   const always = d.once ? [] : d.name === "schedule_task" ? [] : d.name === "run_command"
     ? (d.rules || []).map(r => h("button", { class: "btn", title: I18N.t("Valable dans ce dossier. À retirer dans Extensions → Outils."), onclick: () => decide("always", r) }, h("span", {}, "Toujours autoriser"), " ", h("code", {}, r.length > 60 ? r.slice(0, 60) + "…" : r)))
-    : [h("button", { class: "btn", onclick: () => decide("always") }, `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
+    : [h("button", { class: "btn", onclick: () => decide("always") }, d.project ? "Toujours dans cette conversation" : `Toujours autoriser « ${d.site || toolLabel(d.name)} » ici`)];
   const detail = d.name === "schedule_task" ? toolTaskText(d.args) : d.name === "run_command" ? d.args.command : d.name === "write_file" || d.name === "create_document" ? `${d.args.path}\n\n${d.args.content || ""}` :
     d.name === "edit_file" ? `${d.args.path}\n\n- ${d.args.old_string}\n+ ${d.args.new_string}` : d.name === "web_fetch" ? d.args.url : JSON.stringify(d.args, null, 2);
   const card = h("div", { class: "approval" },
     h("div", { class: "h" }, d.tests ? "CAMRA veut lancer les tests du projet pour vérifier ce travail :" : d.name === "schedule_task" ? "L'agent veut créer cette tâche programmée :" : d.name === "run_command" ? (d.args.background ? "L'agent veut lancer cette commande et la laisser tourner :" : "L'agent veut exécuter cette commande :") : d.name === "web_fetch" ? "L'agent veut ouvrir cette page. Le site reçoit toute l'adresse :" : d.name.startsWith("mcp__") || d.name === "web_search" ? "L'agent veut utiliser cet outil :" : d.name === "create_document" ? "L'agent veut créer ce document :" : d.name === "write_file" ? "L'agent veut écrire ce fichier :" : "L'agent veut modifier ce fichier :"),
+    d.project ? h("p", { style: "margin:0 0 6px" }, h("code", {}, d.name.replace(/^mcp__/, "").replace("__", " · "))) : null,
     h("pre", {}, detail),
     d.once ? h("p", { class: "muted" }, "Un assistant, un skill ou un plugin écrit par une autre personne sert ici : chaque action demande ton accord.") : null,
     h("div", { class: "btns" },
       h("button", { class: "btn primary", onclick: () => decide("allow") }, "Autoriser"),
       ...always,
+      d.project ? h("button", { class: "btn", title: I18N.f("Valable dans {X}. À retirer dans Extensions → MCP.", d.project), onclick: () => decide("project") }, "Toujours dans ce projet") : null,
       h("button", { class: "btn danger", onclick: () => decide("deny") }, "Refuser")));
   return card;
 }
@@ -1054,7 +1061,7 @@ function openPalette() {
     const sess = [...S.sessions.values()].filter(s => !s.private && (!q || s.title.toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map(s => ({ t: s.title, m: `${Models.pretty(s.model)}${s.cwd ? " · " + s.cwd : ""} · ${timeAgo(s.updatedAt)}${s.archived ? " · archivée" : ""}`, run: () => activate(s.id) }));
-    const cmds = COMMANDS.filter(c => q && (c.n.includes(q) || commandName(c.n).includes(q) || c.d.toLowerCase().includes(q) || I18N.t(c.d).toLowerCase().includes(q))).map(c => ({ t: commandName(c.n), m: c.d, run: () => runCommand(c.n, "") }));
+    const cmds = allCommands().filter(c => q && (c.n.includes(q) || commandName(c.n).includes(q) || c.d.toLowerCase().includes(q) || I18N.t(c.d).toLowerCase().includes(q))).map(c => ({ t: commandName(c.n), m: c.d, run: () => runCommand(c.n, "") }));
     items = [...cmds, ...sess, ...found];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     items.forEach((it, i) => {

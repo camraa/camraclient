@@ -116,6 +116,17 @@ public static class Work
         catch { return false; }
     }
 
+    /// <summary>A file of this folder, not hidden and not behind a link, small enough to be put back by an undo.</summary>
+    public static bool InFolder(string folder, Session s, JsonNode? args)
+    {
+        try
+        {
+            var path = Resolve(s, args?["path"]?.ToString());
+            return !Hidden(Path.GetRelativePath(folder, path)) && (!File.Exists(path) || new FileInfo(path).Length <= Changes.MaxCopy);
+        }
+        catch { return false; }
+    }
+
     /// <summary>The full path, inside the work folder and through no link, or an exception that says why not.</summary>
     static string Resolve(Session s, string? path)
     {

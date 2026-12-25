@@ -39,6 +39,22 @@ public sealed class Agent(IAgentHost bridge)
         return true;
     }
 
+    readonly ConcurrentDictionary<string, string> _projectFiles = new(); // goal or team: the folder whose files may be changed without asking, until the app closes
+
+    /// <summary>"Changer les fichiers du projet sans demander" (Goal.cs, Swarm.cs). False = too wide, each file will be asked.</summary>
+    public bool AllowProjectFiles(Session s)
+    {
+        // a copy made by the app holds one project and nothing else, wherever it is
+        if (!(s.Worktree != "" && s.Cwd == s.Worktree) && Work.TooWide(s.Cwd)) return false;
+        _projectFiles[s.Id] = s.Cwd;
+        return true;
+    }
+
+    /// <summary>Never: outside of the folder or through a link, a hidden file or folder (.git, .vscode…), a file too big to be put back.</summary>
+    bool ProjectFile(Session s, string tool, JsonNode args) =>
+        (Goals.Active(s) || s.Swarm != null) && tool is "write_file" or "edit_file" && _projectFiles.GetValueOrDefault(s.Id) is { Length: > 0 } folder && folder == s.Cwd
+        && Work.InFolder(folder, s, args);
+
     Pc? _pc;
     Pc Desktop => _pc ??= new(bridge.PcScreen, IsRunning);
 
@@ -130,7 +146,7 @@ public sealed class Agent(IAgentHost bridge)
     }
 
     /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
-    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false, JsonObject? frida = null)
+    async Task<string> Decision(Session s, string callId, string name, string summary, JsonNode args, string? site, JsonArray? rules, JsonObject? browser, CancellationToken ct, bool tests = false, bool online = false, bool once = false, bool ruled = false, string project = "", JsonObject? frida = null)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _approvals[s.Id + ":" + callId] = tcs;
@@ -143,12 +159,13 @@ public sealed class Agent(IAgentHost bridge)
             ["args"] = args.DeepClone(),
             ["tests"] = tests,
             ["once"] = once || Spaces.Foreign(s),
+            ["project"] = project, // an MCP tool can be allowed for good in this folder (McpRules.cs)
             ["site"] = site,
             ["rules"] = rules,
             ["browser"] = browser,
             ["frida"] = frida,
             // tells why it is asked although "accept automatically" is on
-            ["afterWeb"] = browser == null && Store.Instance.Settings.AutoAccept && Browser.Tainted(s),
+            ["afterWeb"] = browser == null && (ruled || Store.Instance.Settings.AutoAccept) && Browser.Tainted(s),
             ["online"] = online && Store.Instance.Settings.AutoAccept,
         });
         using (ct.Register(() => tcs.TrySetResult("deny"))) return await tcs.Task;
@@ -192,6 +209,8 @@ public sealed class Agent(IAgentHost bridge)
             s.Messages.Add(msg);
         }
         if (remote) _remote[s.Id] = true;
+        // the answer to what blocked the goal: the work goes on
+        else if (s.Goal?.State == "blocked" && research == "" && !Guided.Active(s)) Goals.Resume(s);
         try
         {
             if (s.Title == "New conversation" && text.Trim() != "")
@@ -284,6 +303,8 @@ public sealed class Agent(IAgentHost bridge)
         sb.Append(Ask.Prompt(s));
         sb.Append(Plan.Prompt(s, IsRemote(s.Id)));
         sb.Append(Work.Prompt(s));
+        sb.Append(Goals.Prompt(s));
+        sb.Append(Swarm.Prompt(s));
         if (!s.Work && !_noTests.ContainsKey(s.Id)) sb.Append(AutoTest.Prompt(s));
         sb.Append(Browser.Prompt(s));
         sb.Append(Reverse.Prompt(s));
@@ -323,7 +344,7 @@ public sealed class Agent(IAgentHost bridge)
         {
             if (i < start && i != question) continue; // a checkpoint made during the answer: the question itself is still sent whole
             if (s.Messages[i] is not JsonObject m) continue;
-            if (m["error"] != null) continue;
+            if (m["error"] != null || Ask.ByUser(m)) continue; // the user's own list of tasks is in the system prompt
             var o = new JsonObject();
             foreach (var kv in m) if (ApiKeys.Contains(kv.Key) && kv.Value != null) o[kv.Key] = kv.Value.DeepClone();
             if ((string?)m["role"] == "assistant" && o["content"] == null) o["content"] = "";
@@ -360,7 +381,9 @@ public sealed class Agent(IAgentHost bridge)
             Work.AddTools(defs, s);
             Guided.AddTools(defs, s);
             DebugTools.AddTools(defs, s, IsRemote(s.Id));
+            Goals.AddTools(defs, s);
             if (s.Mode == "agent") foreach (var d in Mcp.Instance.Definitions()) if (ReverseTools.OffFor(d!["function"]!["name"]!.ToString()) == null) defs.Add(d?.DeepClone());
+            Swarm.AddTools(defs, s, IsRemote(s.Id)); // last: it takes tools away
             if (defs.Count > 0) p["tools"] = defs;
         }
         if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
@@ -384,6 +407,11 @@ public sealed class Agent(IAgentHost bridge)
             var noTools = false; // the model refused them
             var tests = new AutoTest.Turn();
             var guided = new Guided.Turn(s);
+            var goal = new Goals.Turn(s);
+            var audited = false; // the team's work passed the audit in this turn
+            if (s.Swarm is { Role: "lead", Phase: "work" } cutTeam) cutTeam.Phase = "split"; // the app was closed while the agents worked
+            void ShowGoal() { if (s.Goal != null) bridge.Emit("goal.state", new JsonObject { ["sessionId"] = s.Id, ["goal"] = Goals.Shown(s) }); }
+            void ShowSwarm() => bridge.Emit("swarm.state", new JsonObject { ["sessionId"] = s.Id, ["swarm"] = Swarm.Shown(s) });
             var acted = false; // something was really done: the hooks of the end run
             void Partial(StringBuilder to, string ev, string t)
             {
@@ -391,15 +419,21 @@ public sealed class Agent(IAgentHost bridge)
                 bridge.Emit(ev, new JsonObject { ["sessionId"] = s.Id, ["text"] = t });
             }
             var stopped = false; // ended by itself, not by the limit of steps
-            for (int step = 0; step < MaxSteps && !stopped; step++)
+            var maxSteps = Swarm.Limit(s, MaxSteps);
+            bool TestsDue() => tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 };
+            for (int step = 0; (step < maxSteps || Goals.Active(s)) && !stopped; step++)
             {
+                // the work is said to be finished: only the project's tests are left, without asking the model again
+                var onlyTests = (goal.Claimed || audited) && TestsDue();
+                if (!onlyTests && !goal.Next()) { stopped = true; break; }
+                ShowGoal();
                 var last = guided.Next();   // the limit of a guided job: this answer has no tools
                 var useTools = !noTools && !last;
                 if (guided.State() is { } job) bridge.Emit("guided.state", new JsonObject { ["sessionId"] = s.Id, ["guided"] = job });
                 ChatResult r;
                 try
                 {
-                    r = await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
+                    r = onlyTests ? new ChatResult() : await ApiClient.StreamChat(Payload(s, BuildMessages(s, SystemPrompt(s) + guided.Prompt(last)), useTools),
                         t => Partial(text, "msg.delta", t),
                         t => Partial(think, "msg.reasoning", t),
                         cts.Token);
@@ -425,10 +459,22 @@ public sealed class Agent(IAgentHost bridge)
                     autoGuided = "guided_" + Guid.NewGuid().ToString("N")[..12];
                     r.ToolCalls.Add(new ToolCall { Id = autoGuided, Name = guided.Tool, Args = new StringBuilder(guided.AutoArgs().ToJsonString()) });
                 }
-                if ((r.ToolCalls.Count == 0 && !guided.Holds || autoGuided != null) && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
+                string? autoAudit = null, autoGoal = null;
+                if (r.ToolCalls.Count == 0 && !last && Swarm.AuditDue(s))
+                {
+                    autoAudit = "audit_" + Guid.NewGuid().ToString("N")[..12];
+                    r.ToolCalls.Add(new ToolCall { Id = autoAudit, Name = Swarm.AuditTool, Args = new StringBuilder("{}") });
+                }
+                else if ((r.ToolCalls.Count == 0 && !guided.Holds || autoGuided != null) && tests.Due && !s.Work && !_noTests.ContainsKey(s.Id) && AutoTest.Command(s) is { Length: > 0 } testCommand)
                 {
                     autoTest = "tests_" + Guid.NewGuid().ToString("N")[..12];
                     r.ToolCalls.Add(new ToolCall { Id = autoTest, Name = "run_command", Args = new StringBuilder(new JsonObject { ["command"] = testCommand, ["timeout_seconds"] = AutoTest.Timeout }.ToJsonString()) });
+                }
+                if (r.ToolCalls.Count > 0) goal.Worked();
+                else if (Goals.Active(s) && goal.Again()) // it stopped without saying that the goal is reached
+                {
+                    autoGoal = "goal_" + Guid.NewGuid().ToString("N")[..12];
+                    r.ToolCalls.Add(new ToolCall { Id = autoGoal, Name = Goals.Tool, Args = new StringBuilder("{}") });
                 }
 
                 var am = new JsonObject { ["role"] = "assistant", ["content"] = r.Content, ["model"] = s.Model, ["ts"] = Now };
@@ -462,7 +508,7 @@ public sealed class Agent(IAgentHost bridge)
                     SubResult? sub = null;
                     JsonArray? asked = null;
                     JsonObject? plan = null;
-                    JsonObject? tested = null, checkedJob = null;
+                    JsonObject? tested = null, checkedJob = null, goalShown = null, swarmShown = null;
                     JsonArray? files = null;
                     var readSite = ""; // public site whose content is in the result (Browser.Tainted)
                     var done = false;
@@ -478,6 +524,30 @@ public sealed class Agent(IAgentHost bridge)
                     }
                     else if (guided.Refuse(tc.Name, args) is { } locked)
                         result = locked;
+                    else if (Swarm.Refuse(s, tc.Name) is { } early)
+                        result = early;
+                    else if (tc.Name == Goals.Tool)
+                    {
+                        if (Goals.Active(s)) (result, goalShown) = goal.Update(args, tc.Id == autoGoal);
+                        else result = "Refusé : aucun objectif en cours.";
+                        ShowGoal();
+                    }
+                    else if (tc.Name == Swarm.StartTool)
+                    {
+                        result = await RunWorkers(s, tc.Id, args, remoteTurn, ShowSwarm, cts.Token);
+                        if (s.Swarm is { Phase: "check" }) tests.Changed("fusion.code"); // two works put together: the project's tests are worth running
+                    }
+                    else if (tc.Name == Swarm.AuditTool)
+                    {
+                        if (tc.Id != autoAudit) result = "Refusé : CAMRA lance la vérification lui-même quand tu termines.";
+                        else
+                        {
+                            (sub, swarmShown) = await Audit(s, tc.Id, remoteTurn, cts.Token);
+                            result = sub.Text;
+                            audited = swarmShown["ok"]!.GetValue<bool>();
+                            ShowSwarm();
+                        }
+                    }
                     else if (tc.Id == autoTest && guided.Holds)
                         result = "Tests du projet pas encore lancés : ils attendent la fin de la vérification précédente.";
                     else if (Guided.Handles(tc.Name))
@@ -551,24 +621,31 @@ public sealed class Agent(IAgentHost bridge)
                         // "always" for a page is for its site only
                         var site = tc.Name == "web_fetch" ? Features.Site(Tools.Describe(tc.Name, args)) : null;
                         var service = Mcp.Instance.Online(tc.Name);
+                        // allowed for good in this project; not once a website was read in the agent's browser: it may be behind this call
+                        var ruled = tc.Name.StartsWith("mcp__") && McpRules.Allowed(s.Project, tc.Name);
+                        var inProject = ruled && !Browser.Tainted(s, service?.Host ?? "");
                         var alwaysKey = s.Id + ":" + tc.Name + (site == null ? "" : ":" + site);
                         if (MustAsk(s, tc.Name, remote || foreign, tc.Name == "run_command"
                                 ? Permissions.Allowed(s.Cwd, args["command"]?.ToString() ?? "") || (isTest && AutoTest.Same(tests.Allowed, args["command"]!.ToString()))
-                                : _alwaysAllow.ContainsKey(alwaysKey) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool || injects)
+                                : _alwaysAllow.ContainsKey(alwaysKey) || inProject || ProjectFile(s, tc.Name, args) || Work.Covers(_workFiles.GetValueOrDefault(s.Id, ""), s, tc.Name, args), service) || tc.Name == Schedule.Tool || injects)
                         {
                             var d = await Decision(s, tc.Id, tc.Name, Tools.Describe(tc.Name, args), args, site,
-                                remote || foreign || injects || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign);
+                                remote || foreign || injects || tc.Name != "run_command" ? null : new JsonArray(Permissions.Suggest(args["command"]?.ToString() ?? "").Select(x => (JsonNode)x).ToArray()), null, cts.Token, tests: tc.Id == autoTest, online: service is { Reads: false }, once: foreign, ruled: ruled, project: tc.Name.StartsWith("mcp__") && !remote && !foreign && s.Project != "" ? s.Project : "");
                             _rules.TryRemove(s.Id + ":" + tc.Id, out var rule);
+                            if (d == "project" && !foreign && !remote && tc.Name.StartsWith("mcp__")) McpRules.Add(s.Project, tc.Name);
                             var keep = d == "always" && !foreign && !injects;   // an answer given to somebody else's assistant only counts once
                             if (keep && tc.Name == "run_command") Permissions.Add(s.Cwd, rule ?? "", args["command"]?.ToString() ?? "");
                             else if (keep) _alwaysAllow[alwaysKey] = true;
-                            allowed = d is "allow" or "always";
+                            allowed = d is "allow" or "always" or "project";
                             if (allowed && isTest) tests.Allowed = args["command"]!.ToString();
                         }
                         cts.Token.ThrowIfCancellationRequested();
                         bridge.Emit("tool.running", new JsonObject { ["sessionId"] = s.Id, ["callId"] = tc.Id, ["name"] = tc.Name, ["summary"] = Tools.Describe(tc.Name, args) });
                         if (allowed && isTest)
+                        {
                             (result, tested, finished) = tests.Ran(await AutoTest.Run(args["command"]!.ToString(), s.Cwd, s.Id, cts.Token), tc.Id == autoTest);
+                            if (tc.Id == autoTest && !finished) { goal.Reopen(); audited = false; }
+                        }
                         else if (!allowed && tc.Id == autoTest)
                         {
                             // the work is done, only the check was refused: nothing to ask to the agent, and no more card in this conversation
@@ -582,7 +659,11 @@ public sealed class Agent(IAgentHost bridge)
                         if (allowed && tc.Name is "write_file" or "edit_file" && !Failed(result))
                             tests.Changed(args["path"]?.ToString() ?? "");
                         done = allowed && !Failed(result);
-                        if (done && tc.Name is "write_file" or "edit_file" or "run_command" && !isTest) guided.Changed();
+                        if (done && tc.Name is "write_file" or "edit_file" or "run_command" && !isTest)
+                        {
+                            guided.Changed();
+                            if (s.Swarm != null) s.Swarm.Changed = true;
+                        }
                     }
                     JsonArray? hooks = before?.Runs;
                     if (done && Hooks.Kind(tc.Name) != "")
@@ -603,27 +684,30 @@ public sealed class Agent(IAgentHost bridge)
                     if (plan != null) tm["plan"] = plan;   // idem
                     if (tested != null) tm["tests"] = tested; // idem
                     if (checkedJob != null) tm["guided"] = checkedJob; // idem
+                    if (goalShown != null) tm["goal"] = goalShown; // idem
+                    if (swarmShown != null) tm["audit"] = swarmShown; // idem
                     if (files != null) tm["files"] = files;  // idem
                     if (hooks is { Count: > 0 }) tm["hooks"] = hooks.DeepClone(); // idem
                     if (asked != null) tm["asked"] = asked; // for the screens only: BuildMessages does not send it
                     if (readSite != "") tm["site"] = readSite; // not sent to the model either
+                    if (sub != null) goal.Count(sub.Calls);
                     if (sub != null && sub.Prompt + sub.Completion > 0)
                     {
                         s.PromptTokens += sub.Prompt;
                         s.CompletionTokens += sub.Completion;
-                        tm["model"] = s.Model;
+                        tm["model"] = sub.Model;
                         tm["usage"] = new JsonObject { ["prompt"] = sub.Prompt, ["completion"] = sub.Completion };
                     }
                     AddMsg(s, tm);
                     Store.Instance.SaveSession(s);
                     bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = tm.DeepClone() });
                 }
-                if (finished || last) { stopped = true; break; }
+                if (last || goal.Ended && !(goal.Claimed && TestsDue()) || !Goals.Active(s) && (finished && !goal.Claimed && !Swarm.AuditDue(s) || audited && !TestsDue())) { stopped = true; break; }
                 await MaybeCompact(s, cts.Token, false);
             }
             if (!stopped)
             {
-                var limit = new JsonObject { ["role"] = "assistant", ["content"] = L.T("Je me suis arrêté après {0} étapes, la limite pour une seule réponse. Le travail n'est peut-être pas fini.", MaxSteps), ["model"] = s.Model, ["ts"] = Now, ["cut"] = "steps" };
+                var limit = new JsonObject { ["role"] = "assistant", ["content"] = L.T("Je me suis arrêté après {0} étapes, la limite pour une seule réponse. Le travail n'est peut-être pas fini.", maxSteps), ["model"] = s.Model, ["ts"] = Now, ["cut"] = "steps" };
                 AddMsg(s, limit);
                 bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = limit.DeepClone() });
             }
@@ -637,6 +721,8 @@ public sealed class Agent(IAgentHost bridge)
         catch (Exception ex) { error = ex.Message; }
         finally
         {
+            new Goals.Turn(s).Close(error);
+            if (error == null && s.Swarm is { Role: "lead", Phase: "check", Audits: > 0 } team) team.Phase = "done"; // reviewed, and nothing more to correct
             _running.TryRemove(s.Id, out _);
             _remote.TryRemove(s.Id, out _);
             bridge.BrowserDone(s.Id);
@@ -759,6 +845,70 @@ public sealed class Agent(IAgentHost bridge)
         return (r.Text, r.Shown, r.Ok);
     }
 
+    /// <summary>Gives their task to the two agents of a team, waits for them and gathers their work (Swarm.cs).</summary>
+    async Task<string> RunWorkers(Session lead, string callId, JsonNode args, bool remote, Action show, CancellationToken ct)
+    {
+        if (!Swarm.Splitting(lead) || remote || Spaces.Foreign(lead)) return "Refusé : pas d'équipe à lancer depuis cette conversation.";
+        var (tasks, error) = Swarm.Read(args);
+        if (error != "") return error;
+        var team = lead.Swarm!;
+        bridge.Emit("tool.running", new JsonObject { ["sessionId"] = lead.Id, ["callId"] = callId, ["name"] = Swarm.StartTool, ["summary"] = Tools.Describe(Swarm.StartTool, args) });
+        var made = new List<Session>();
+        void Stage(string phase) { team.Phase = phase; Store.Instance.SaveSession(lead); show(); }
+        try
+        {
+            team.Workers = new();
+            foreach (var (title, text) in tasks)
+            {
+                var w = await Swarm.Worker(lead, made.Count + 1, title, text);
+                made.Add(w);
+                team.Workers.Add(new SwarmWorker { Id = w.Id, Title = w.Title });
+                if (team.Files) AllowProjectFiles(w);
+                bridge.Emit("session.updated", Store.Summary(w));
+            }
+            Stage("work");
+            foreach (var (w, t) in made.Zip(tasks)) Send(w, t.Text, null);
+            while (made.Any(w => IsRunning(w.Id))) await Task.Delay(150, ct);
+        }
+        catch (Exception ex)
+        {
+            // stopped, or a copy could not be made: what the agents did stays in their conversations, to keep or to drop
+            foreach (var w in made) Stop(w.Id);
+            Stage("split");
+            if (ex is OperationCanceledException) throw;
+            return "Erreur : " + ex.Message;
+        }
+        var sb = new StringBuilder("Les deux agents ont terminé.\n\n");
+        foreach (var (w, i) in made.Select((w, i) => (w, i)))
+        {
+            sb.Append(await Swarm.Gather(lead, team.Workers[i], w)).Append("\n\n");
+            bridge.Emit("session.updated", Store.Summary(w));
+        }
+        Stage("check");
+        return sb.Append("Tout est dans ta copie, sauf ce qui est signalé plus haut. Vérifie que les deux parties vont ensemble.").ToString();
+    }
+
+    /// <summary>Another agent, who can only read, reviews everything the team changed.</summary>
+    async Task<(SubResult Report, JsonObject Shown)> Audit(Session lead, string callId, bool remote, CancellationToken ct)
+    {
+        var team = lead.Swarm!;
+        await Swarm.Settle(lead);
+        string request;
+        lock (lead) request = Search.TextOf((lead.Messages.FirstOrDefault(m => m?["role"]?.ToString() == "user") as JsonObject) ?? new());
+        bridge.Emit("tool.running", new JsonObject { ["sessionId"] = lead.Id, ["callId"] = callId, ["name"] = Swarm.AuditTool, ["summary"] = "" });
+        var task = await Swarm.AuditTask(lead, request);
+        var r = task == "" ? new SubResult("Aucun changement à relire.\nVERDICT : OK", 0, 0) : await SubAgent(lead, callId, task, "", remote, ct, Swarm.Auditor, team.AuditModel, Swarm.AuditSteps);
+        var ok = Swarm.Passed(r.Text);
+        var left = team.Workers.Where(w => w.State is "conflict" or "error").Select(w => w.Title).ToList();
+        if (left.Count > 0) ok = false;
+        Swarm.Audited(team, ok);
+        var shown = new JsonObject { ["ok"] = ok, ["report"] = r.Text, ["last"] = !ok && team.Phase == "done" };
+        var text = r.Text + (left.Count > 0 ? $"\n\nTravail pas encore réuni : {string.Join(", ", left)}." : "")
+            + (ok ? "" : team.Phase == "done" ? "\n\nC'était la dernière vérification. Corrige ce qui est vraiment faux, puis dis clairement à l'utilisateur ce qui reste."
+                : "\n\nCorrige ce qui est vraiment faux ; CAMRA fera relire tes corrections une fois. Si une remarque est fausse, explique pourquoi.");
+        return (r with { Text = text }, shown);
+    }
+
     static bool Failed(string result) => result.StartsWith("Erreur") || result.StartsWith("Refusé");
 
     string AddTask(Session s, JsonNode args)
@@ -793,8 +943,8 @@ public sealed class Agent(IAgentHost bridge)
 
     // ---------------- sub-agents ----------------
 
-    sealed record SubResult(string Text, long Prompt, long Completion);
-    const int SubSteps = 25;
+    sealed record SubResult(string Text, long Prompt, long Completion, int Calls = 0, string Model = "");
+    internal const int SubSteps = 25;
     static readonly SemaphoreSlim SubGate = new(4, 4);
 
     /// <summary>Starts every sub-agent of one answer at the same time; the loop then waits for each in order.</summary>
@@ -814,17 +964,18 @@ public sealed class Agent(IAgentHost bridge)
         return res;
     }
 
-    async Task<SubResult> SubAgent(Session s, string callId, string task, string agent, bool remote, CancellationToken ct)
+    async Task<SubResult> SubAgent(Session s, string callId, string task, string agent, bool remote, CancellationToken ct, PluginAgent? role = null, string model = "", int steps = SubSteps)
     {
         if (task.Trim() == "") return new("Erreur : tâche vide.", 0, 0);
-        var role = Plugins.Agent(agent);
+        role ??= Plugins.Agent(agent);
         if (role == null && agent.Trim() != "") return new($"Erreur : agent « {agent} » inconnu.", 0, 0);
         long prompt = 0, completion = 0;
+        var calls = 0;
         await SubGate.WaitAsync(ct);
         try
         {
             // Plan mode: Tools.Execute refuses anything that writes; same folder limit as the turn it works for
-            var me = new Session { Id = s.Id, Cwd = s.Cwd, Mode = "plan", Model = Store.Sold(s.Model) };
+            var me = new Session { Id = s.Id, Cwd = s.Cwd, Mode = "plan", Model = Store.Sold(model != "" ? model : s.Model) };
             var jail = remote ? Store.Instance.Settings.RemoteFolder ?? "" : null;
             var defs = Tools.SubAgentDefinitions();
             var allowed = defs.Select(d => d!["function"]!["name"]!.ToString()).ToHashSet();
@@ -837,12 +988,13 @@ public sealed class Agent(IAgentHost bridge)
                     ProjectMap.Prompt(s.Cwd, jail) + (role == null ? "" : $"\nTon rôle ({role.Name}) :\n{role.Prompt}\n") },
                 new JsonObject { ["role"] = "user", ["content"] = task });
             var last = "";
-            for (int step = 0; step < SubSteps; step++)
+            for (int step = 0; step < steps; step++)
             {
                 var p = new JsonObject { ["model"] = me.Model, ["messages"] = messages.DeepClone() };
-                if (step < SubSteps - 1 && defs.Count > 0) p["tools"] = defs.DeepClone();
+                if (step < steps - 1 && defs.Count > 0) p["tools"] = defs.DeepClone();
                 else ((JsonArray)p["messages"]!).Add(new JsonObject { ["role"] = "user", ["content"] = "Arrête les recherches et rédige ton compte rendu maintenant." });
                 if (s.Effort is "low" or "medium" or "high") p["reasoning_effort"] = s.Effort;
+                calls++;
                 var r = await ApiClient.StreamChat(p, _ => { }, _ => { }, ct);
                 prompt += r.PromptTokens;
                 completion += r.CompletionTokens;
@@ -868,10 +1020,10 @@ public sealed class Agent(IAgentHost bridge)
                     messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = c.Id, ["content"] = o });
                 }
             }
-            return new((role == null ? "" : Plugins.Heading(role)) + (last.Trim() == "" ? "Le sous-agent n'a rien rapporté." : last.Trim()), prompt, completion);
+            return new((role == null ? "" : Plugins.Heading(role)) + (last.Trim() == "" ? "Le sous-agent n'a rien rapporté." : last.Trim()), prompt, completion, calls, me.Model);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) { return new("Erreur du sous-agent : " + ex.Message, prompt, completion); }
+        catch (Exception ex) { return new("Erreur du sous-agent : " + ex.Message, prompt, completion, calls, Store.Sold(model != "" ? model : s.Model)); }
         finally { SubGate.Release(); }
     }
 

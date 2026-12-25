@@ -1,0 +1,30 @@
+/* CAMRA Client — objectif, équipe et liste de tâches (goal.js, swarm.js) */
+.job-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 20px;border-bottom:1px solid var(--line);background:rgba(15,14,21,.92);font-size:12.5px}
+.job-bar.hidden{display:none}
+.job-bar .what{min-width:0;max-width:min(46ch,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.job-bar .step{padding:2px 9px;border:1px solid var(--line2);border-radius:99px;color:var(--muted);white-space:nowrap}
+.job-bar .step.on{border-color:var(--accent);color:var(--text)}
+.job-bar .step.ok{color:var(--ok)}
+.job-bar .step.wait{border-color:color-mix(in srgb,var(--amber) 55%,transparent);color:var(--amber)}
+.job-bar .spacer{flex:1}
+.job-note{margin:4px 0 0;font-size:12px}
+.job-end{margin:6px 0 12px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface)}
+.job-end .h{font-weight:600;font-size:13.5px}
+.job-end.done .h{color:var(--ok)}
+.job-end.blocked .h{color:var(--amber)}
+.job-end .body{margin-top:6px}
+.job-end summary{cursor:pointer;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.swarm-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.swarm-models select{width:100%}
+.todo-dialog{width:min(560px,94vw);max-height:90vh;display:flex;flex-direction:column}
+.todo-list{overflow:auto;min-height:0}
+.todo-row{display:flex;align-items:center;gap:6px;padding:3px 2px}
+.dialog .todo-row input{flex:1;min-width:0;margin:0}
+.todo-mark{flex:none;width:30px;height:30px;border:1px solid var(--line2);border-radius:8px;color:var(--muted)}
+.todo-mark.done{color:var(--ok)}
+.todo-mark.in_progress{color:var(--accent);border-color:var(--accent)}
+.todo-mark:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.todo-row .icon-btn:disabled{opacity:.3}
+.todo-add{display:flex;align-items:center;gap:8px;margin-top:10px}
+.dialog .todo-add input{flex:1;min-width:0;margin:0}
+@media (max-width:560px){.swarm-models{grid-template-columns:1fr}}

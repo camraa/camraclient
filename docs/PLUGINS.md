@@ -2,15 +2,18 @@
 
 Un plugin est un dossier, publié sur GitHub (dépôt public) ou gardé sur le PC. On l'installe dans **Extensions → Plugins**, avec le lien du dépôt ou du dossier.
 
+Le plus simple : **Extensions → Plugins → Créer un plugin**. Un formulaire pour les commandes, les skills et les serveurs MCP, et l'app écrit les fichiers ci-dessous. « Ouvrir le dossier » les montre, pour les compléter (agents, hooks) ou les publier.
+
 ```
 mon-plugin/
   camra-plugin.json          obligatoire
   skills/<nom>/SKILL.md      des instructions, appelées avec $nom ou choisies par l'agent
+  commands/<nom>.md          des commandes, tapées /nom dans le champ de saisie
   agents/<nom>.md            des rôles pour les sous-agents, qui peuvent seulement lire
   .mcp.json                  des serveurs MCP (ou « mcpServers » dans camra-plugin.json)
 ```
 
-`SKILL.md` et les agents commencent par un en-tête :
+`SKILL.md`, les commandes et les agents commencent par un en-tête :
 
 ```
 ---
@@ -19,6 +22,8 @@ description: quand l'utiliser, en une ligne
 ---
 Les instructions…
 ```
+
+Dans une commande, `$ARGUMENTS` est remplacé par ce qui est tapé après `/nom` (sans lui, ce texte est ajouté à la fin). Si l'app ou un autre plugin a déjà ce nom, la commande devient `/plugin-nom`.
 
 `camra-plugin.json` :
 
@@ -45,7 +50,7 @@ Les instructions…
 ```
 
 - `${CAMRA_PLUGIN_ROOT}` devient le dossier du plugin installé. Un autre `${NOM}` dans un serveur MCP est demandé à l'installation ; `${NOM:-valeur}` a une valeur par défaut.
-- Un dossier fait pour un autre agent, avec `.claude-plugin/plugin.json`, s'installe aussi : ses skills, agents et serveurs MCP sont repris, pas ses hooks.
+- Un dossier fait pour un autre agent, avec `.claude-plugin/plugin.json`, s'installe aussi : ses skills, commandes, agents et serveurs MCP sont repris, pas ses hooks.
 
 ## Hooks
 
@@ -65,7 +70,8 @@ Un hook `before` sur `files` ne voit que les outils de fichiers : une commande p
 
 - CAMRA montre chaque commande et chaque adresse avant l'installation, et n'installe que ce qui a été montré. Une mise à jour repasse par le même écran.
 - Ouvrir un projet n'installe jamais rien, et l'agent ne peut ni installer un plugin ni ajouter un hook.
-- Une conversation qui charge un skill ou un agent d'un plugin écrit par une autre personne demande l'accord avant chaque action. Chaque appel à ses serveurs MCP aussi.
+- Une conversation qui charge un skill, une commande ou un agent d'un plugin écrit par une autre personne demande l'accord avant chaque action. Chaque appel à ses serveurs MCP aussi, sans autorisation permanente possible.
+- Un plugin écrit dans l'app est considéré comme celui de l'utilisateur. L'agent ne peut pas modifier ses fichiers.
 - Un hook accepté se lance ensuite sans redemander, avec les droits de l'utilisateur.
 
 Les plugins livrés avec l'app sont dans [`plugins/`](../plugins).

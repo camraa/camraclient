@@ -331,6 +331,12 @@ public sealed class Mcp
         return arr;
     }
 
+    /// <summary>The server and the real name of a tool, null when its server is not running.</summary>
+    public (McpServerConfig Server, string Tool)? Named(string fullName) => Find(fullName) is { } f ? (f.C.Cfg, f.Tool["name"]!.ToString()) : null;
+
+    public List<string> ToolsOf(string server) =>
+        _conns.TryGetValue(server, out var c) && c.Status == "ready" ? c.Tools.Select(t => t?["name"]?.ToString() ?? "").Where(n => n != "").ToList() : [];
+
     /// <summary>A tool of an online service. Reads: the service says that it changes nothing (readOnlyHint).</summary>
     public sealed record Service(string Host, bool Reads);
 

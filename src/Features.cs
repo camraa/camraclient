@@ -203,7 +203,9 @@ public static class Features
         if (safe == "") safe = "agent";
         var stamp = DateTime.Now.ToString("MMdd-HHmmss");
         var branch = $"camra/{safe}-{stamp}";
-        var dir = Path.Combine(Path.GetDirectoryName(root)!, ".camra-worktrees", Path.GetFileName(root) + "-" + safe + "-" + stamp);
+        var parent = Path.GetDirectoryName(root)!;
+        if (Path.GetFileName(parent) != ".camra-worktrees") parent = Path.Combine(parent, ".camra-worktrees"); // a copy of a copy (Swarm.cs) goes next to it
+        var dir = Path.Combine(parent, Path.GetFileName(root) + "-" + safe + "-" + stamp);
         Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
         var (cw, ow) = await Git(root, "worktree", "add", "-b", branch, dir, "HEAD");
         if (cw != 0) throw new Exception(ow.Trim());

@@ -99,6 +99,7 @@ public sealed class Settings
     // ---- v0.19 ----
     public List<Hook> Hooks { get; set; } = new();       // written by the user (Hooks.cs)
     public List<Plugin> Plugins { get; set; } = new();   // only changed by Plugins.cs
+    public List<McpRule> McpRules { get; set; } = new(); // MCP tools that do not ask any more in a project, only changed by McpRules.cs
     public List<string> ReverseOff { get; set; } = new() { "frida" }; // programs of ReverseTools.cs the agent may not use; Frida acts on running programs: off until chosen
 }
 
@@ -192,6 +193,10 @@ public sealed class Session
     public bool Private { get; set; }                   // only in memory: never written, synced or shown on the web, and always in Chat mode
     public string SyncAccount { get; set; } = "";       // camra account this conversation is synced with ("" = never synced)
     public GuidedJob? Guided { get; set; }              // bug to reproduce or code to translate (Guided.cs)
+    public GoalJob? Goal { get; set; }                  // goal to reach without stopping (Goal.cs)
+    public SwarmJob? Swarm { get; set; }                // coordinator or agent of a team (Swarm.cs)
+    /// <summary>The user's project folder, also when the agent works in a copy of it.</summary>
+    [JsonIgnore] public string Project => Swarm?.Origin is { Length: > 0 } o ? o : WorktreeRoot != "" ? WorktreeRoot : Cwd;
     public JsonArray Messages { get; set; } = new();
 }
 
@@ -271,7 +276,7 @@ public sealed class Store
     /// <summary>What a page saves: only the settings it names change. Never the whole object: two saves at the same moment would undo each other.</summary>
     public void ChangeSettings(JsonObject changes)
     {
-        var named = changes.Where(kv => kv.Key is not ("apiKeyProtected" or "plugins") && SettingsByName.ContainsKey(kv.Key)).ToList();
+        var named = changes.Where(kv => kv.Key is not ("apiKeyProtected" or "plugins" or "mcpRules") && SettingsByName.ContainsKey(kv.Key)).ToList();
         var given = new JsonObject(named.Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone()))).Deserialize<Settings>(Json)!;
         Hooks.Clean(given.Hooks);
         ChangeSettings(st => { foreach (var (name, _) in named) { var p = SettingsByName[name]; p.SetValue(st, p.GetValue(given)); } });
@@ -354,6 +359,8 @@ public sealed class Store
     {
         s.Private = false; // what comes from a file or from the account is not private
         s.Guided = null;   // its commands are for the PC where it was started
+        s.Goal = null;
+        s.Swarm = null;
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
         lock (_lock)
@@ -444,6 +451,8 @@ public sealed class Store
         ["taskId"] = s.TaskId,
         ["private"] = s.Private,
         ["guided"] = Guided.Shown(s),
+        ["goal"] = Goals.Shown(s),
+        ["swarm"] = Swarm.Shown(s),
         ["style"] = s.Style,
         ["work"] = s.Work,
     };

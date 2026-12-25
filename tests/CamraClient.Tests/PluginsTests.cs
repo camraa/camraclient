@@ -248,4 +248,72 @@ public sealed class PluginsTests : IDisposable
         var (_, bad, _) = await FakeModel.Play(_dir, new([[("run_subagent", new JsonObject { ["task"] = "relis", ["agent"] = "personne" })], []]));
         Assert.Empty(bad);
     }
+
+    static JsonObject Item(string name, string text) => new() { ["name"] = name, ["description"] = "essai: \"un\"", ["content"] = text };
+
+    [Fact]
+    public async Task A_command_of_somebody_elses_plugin_is_marked()
+    {
+        Full();
+        Put("commands/Relire.md", "---\ndescription: relit\n---\nRelis $ARGUMENTS avec soin.");
+        var p = Install(await Read(_dir), [], []);
+        var c = Assert.Single(p.Commands);
+        Assert.Equal(("relire", "relit"), (c.Name, c.Description));
+        Assert.StartsWith("[Boutique Camra : plugin", c.Content);
+        Assert.EndsWith("Relis $ARGUMENTS avec soin.", c.Content);
+        Assert.False(Plugins.Foreign("outil"));                    // not accepted, so not there
+    }
+
+    [Fact]
+    public async Task A_plugin_can_be_written_in_the_app_then_changed_and_removed()
+    {
+        var o = new JsonObject
+        {
+            ["name"] = "Mes Outils", ["description"] = "à moi", ["skills"] = new JsonArray(Item("Relecture", "Relis.")), ["commands"] = new JsonArray(Item("/note", "Note : $ARGUMENTS"), Item("autre", "x")),
+            ["mcp"] = """{ "mcpServers": { "local": { "command": "node", "args": ["s.js"] } } }""",
+        };
+        var seen = await Plugins.Write("", o, CancellationToken.None);
+        Assert.Empty(St.Plugins);                                  // the usual screen still has to be accepted
+        Assert.True((bool)seen["mine"]!);
+        Assert.Equal("node", seen["servers"]![0]!["command"]!.ToString());
+        var p = Install(seen, [], ["local"]);
+        Assert.Equal(["autre", "note"], p.Commands.Select(c => c.Name));
+        Assert.DoesNotContain("Boutique Camra", p.Skills[0].Content + p.Commands[0].Content);
+        Assert.False(Plugins.Foreign("local"));
+        Assert.True(Plugins.Protected(Path.Combine(p.From, "camra-plugin.json")));
+        await Assert.ThrowsAnyAsync<Exception>(() => Plugins.Write("", o, CancellationToken.None));     // the name is taken
+
+        var source = Plugins.Source(p.Id);
+        Assert.Equal("Note : $ARGUMENTS", source["commands"]![1]!["content"]!.ToString().Trim());
+        Assert.Contains("node", source["mcp"]!.ToString());
+        ((JsonArray)source["commands"]!).RemoveAt(0);
+        source["mcp"] = "";
+        var next = await Plugins.Write(p.Id, source, CancellationToken.None);
+        Assert.Equal("1.0.0", next["update"]!.ToString());
+        var q = Install(next, [], []);
+        Assert.Equal(("1.0.1", "note"), (q.Version, Assert.Single(q.Commands).Name));
+        Assert.Empty(St.McpServers);
+
+        Plugins.Remove(q.Id);
+        Assert.False(Directory.Exists(q.From));
+    }
+
+    [Theory]
+    [InlineData("", "a", "x", "")]
+    [InlineData("p", "", "x", "")]
+    [InlineData("p", "a", " ", "")]
+    [InlineData("p", "a", "x", "pas du json")]
+    [InlineData("p", "a", "x", """{ "s": { "rien": 1 } }""")]
+    public async Task A_plugin_with_something_missing_is_not_written(string name, string command, string text, string mcp) =>
+        await Assert.ThrowsAnyAsync<Exception>(() => Plugins.Write("", new JsonObject { ["name"] = name, ["commands"] = new JsonArray(Item(command, text)), ["mcp"] = mcp }, CancellationToken.None));
+
+    [Fact]
+    public async Task Only_a_plugin_written_here_can_be_edited()
+    {
+        Full();
+        var p = Install(await Read(_dir), [], []);
+        Assert.ThrowsAny<Exception>(() => Plugins.Source(p.Id));
+        await Assert.ThrowsAnyAsync<Exception>(() => Plugins.Write(p.Id, new JsonObject { ["name"] = "x" }, CancellationToken.None));
+        Assert.True(File.Exists(Path.Combine(_dir, "camra-plugin.json")));
+    }
 }
