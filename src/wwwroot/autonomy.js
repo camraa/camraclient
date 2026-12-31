@@ -175,7 +175,8 @@ async function keepWorktree(s) {
   const others = rivals(s);
   if (!(await confirmDialog(s.parallelSplit ? "Fusionner ce travail ?" : "Garder cette version ?",
     I18N.f("Les modifications de « {X} » (branche {X}) seront committées puis fusionnées dans {X}.", s.title, s.worktreeBranch, s.worktreeRoot) + (others.length ? " " + I18N.f("Les autres copies ({X}) seront supprimées.", others.length) : ""), "Fusionner"))) return;
-  try { await rpc("worktree.keep", { id: s.id }); }
+  let left;
+  try { left = await rpc("worktree.keep", { id: s.id }); }
   catch (e) {
     if (!/^Conflit pendant la fusion/.test(e.message)) return toast(e.message, "err");
     const branch = (await rpc("git.status", { cwd: s.worktreeRoot }).catch(() => null))?.branch;
@@ -189,6 +190,7 @@ async function keepWorktree(s) {
   for (const o of others) if (S.tabs.includes(o.id)) closeTab(o.id);
   closeTab(s.id);
   toast("Travail fusionné dans ton projet ✓", "ok");
+  if (left) toast(left);
 }
 async function agentDiff(id) {
   try {

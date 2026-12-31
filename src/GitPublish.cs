@@ -30,7 +30,7 @@ public static class GitPublish
         return m.Success ? new Remote(name, m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value.Trim('/')) : null;
     }
 
-    static readonly Regex Secret = new(@"(^|/)(\.env(\.[^/]+)?|\.npmrc|\.pypirc|\.netrc|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|[^/]+\.(pem|pfx|p12|key|keystore|jks|kdbx))$", RegexOptions.IgnoreCase);
+    static readonly Regex Secret = new(@"(^|/)(\.env(\.[^/]+)?|\.npmrc|\.pypirc|\.netrc|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|[^/]+\.(pem|pfx|p12|key|keystore|jks|kdbx))(\.agent\d*)?$", RegexOptions.IgnoreCase);
     static readonly Regex Sample = new(@"\.(example|sample|template|dist)$", RegexOptions.IgnoreCase);
     public static bool LooksSecret(string path) => Secret.IsMatch(path.Replace('\\', '/')) && !Sample.IsMatch(path);
 

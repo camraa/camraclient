@@ -206,8 +206,7 @@ public static class ReverseTools
         using (var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
             r.EnsureSuccessStatusCode();
-            await using var fs = File.Create(tmp);
-            await r.Content.CopyToAsync(fs, ct);
+            await Net.Save(r, tmp, null, ct);
         }
         string got;
         await using (var fs = File.OpenRead(tmp)) got = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));

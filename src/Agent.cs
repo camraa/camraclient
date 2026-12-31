@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace CamraClient;
@@ -138,15 +139,16 @@ public sealed class Agent(IAgentHost bridge)
             if (answer!["decision"]!.ToString() == "approve_edits" && !Spaces.Foreign(s)) // files only: commands still ask
                 foreach (var tool in new[] { "write_file", "edit_file", Documents.Create }) _alwaysAllow[s.Id + ":" + tool] = true;
             bridge.Emit("session.updated", Store.Summary(s));
-            await StartMcp(s);
+            await StartMcp(s, ct);
         }
         return Plan.Result(plan, answer);
     }
 
-    static async Task StartMcp(Session s)
+    /// <summary>Stop leaves the servers starting on their own.</summary>
+    static async Task StartMcp(Session s, CancellationToken ct)
     {
         if (s.Mode == "agent" && Store.Instance.Settings.McpServers.Any(m => m.Enabled))
-            try { await Mcp.Instance.EnsureStarted(); } catch { }
+            try { await Mcp.Instance.EnsureStarted().WaitAsync(ct); } catch when (!ct.IsCancellationRequested) { }
     }
 
     /// <summary>Shows an authorization (here and on camra.fr/app/) and waits for the decision: allow | always | deny.</summary>
@@ -412,7 +414,7 @@ public sealed class Agent(IAgentHost bridge)
         try
         {
             if (research != "") { await WriteReport(s, research, text, think, cts.Token); return; }
-            await StartMcp(s);
+            await StartMcp(s, cts.Token);
             await Task.WhenAll(AccountAi.Refresh(cts.Token), Styles.Refresh(s, cts.Token), s.Private ? Task.CompletedTask : Spaces.Refresh(s, cts.Token));
             await MaybeCompact(s, cts.Token, false);
             if (s.Mode != "chat" && !s.Work) await ProjectMap.Refresh(s.Cwd, Jail(s), cts.Token);
@@ -757,13 +759,21 @@ public sealed class Agent(IAgentHost bridge)
                 AddMsg(s, cut);
                 bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = cut.DeepClone() });
             }
-            if (error != null && error != "Arrêté.")
+            void ShowError()
             {
                 var em = new JsonObject { ["role"] = "assistant", ["content"] = "", ["error"] = error, ["ts"] = Now };
                 AddMsg(s, em);
                 bridge.Emit("msg.append", new JsonObject { ["sessionId"] = s.Id, ["index"] = s.Messages.Count - 1, ["message"] = em.DeepClone() });
             }
-            Store.Instance.SaveSession(s);
+            var shown = error != null && error != "Arrêté.";
+            if (shown) ShowError();
+            try { Store.Instance.SaveSession(s); }
+            catch (Exception ex) // disk full, file held: the page must still know that the answer is over
+            {
+                Journal.Add("conversation non enregistrée " + ex.GetType().Name, ex.Message);
+                error = ex.Message;
+                if (!shown) ShowError();
+            }
             bridge.Emit("turn.end", new JsonObject
             {
                 ["sessionId"] = s.Id,
@@ -1066,11 +1076,14 @@ public sealed class Agent(IAgentHost bridge)
 
     const int ImageTokens = 1500; // an image has its own price: the length of its base64 text says nothing about it
 
+    static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     internal static int Estimate(JsonNode? n)
     {
         if (n is JsonObject m && m["content"] is JsonArray parts)
             return m.Where(kv => kv.Key != "content").Sum(kv => Estimate(kv.Value)) + parts.Sum(p => IsImage(p) ? ImageTokens : Estimate(p));
-        return n == null ? 0 : n.ToJsonString().Length / 4;
+        // unescaped UTF-8: as JSON usually writes them, é or < are 6 characters long, and a Russian text looks five times too big
+        return n == null ? 0 : JsonSerializer.SerializeToUtf8Bytes(n, Plain).Length / 4;
     }
 
     static bool IsImage(JsonNode? part) => (string?)part?["type"] == "image_url";
@@ -1199,6 +1212,8 @@ public sealed class Agent(IAgentHost bridge)
         lock (s) return s.Messages.Count >= upTo && ReferenceEquals(s.Messages[upTo - 1], last);
     }
 
+    readonly ConcurrentDictionary<string, long> _noSummary = new(); // failed a moment ago: not tried again at each step
+
     public async Task<bool> MaybeCompact(Session s, CancellationToken ct, bool force)
     {
         var st = Store.Instance.Settings;
@@ -1215,13 +1230,20 @@ public sealed class Agent(IAgentHost bridge)
         // the current answer alone would still be too long: one summary for all of it, not one before it and one inside
         if (!force && Estimate(JsonValue.Create(s.Summary)) + Sent(s, keepFrom) >= Threshold()) keepFrom = Math.Max(keepFrom, KeepFrom(s, true));
         if (keepFrom <= s.SummaryUpTo) return false;
-        if (!force && Total(s) < Full() && !Worth(s, keepFrom)) return false;
+        var optional = !force && Total(s) < Full(); // only to spend less: the model can still take everything
+        if (optional && (!Worth(s, keepFrom) || _noSummary.TryGetValue(s.Id, out var failed) && Environment.TickCount64 - failed < 60_000)) return false;
 
         bridge.Emit("notice", new JsonObject { ["sessionId"] = s.Id, ["text"] = "Création d'un checkpoint de la conversation…" });
         var last = s.Messages[keepFrom - 1];
         string summary;
         try { summary = await BuildSummary(s, keepFrom, ct); }
         catch (CapReached) when (!force) { return false; } // the next call says it
+        catch (Exception ex) when (optional && !ct.IsCancellationRequested)
+        {
+            _noSummary[s.Id] = Environment.TickCount64;
+            Journal.Add("résumé impossible " + ex.GetType().Name, ex.Message);
+            return false;
+        }
         if (summary == "" || !StillThere(s, keepFrom, last)) return false;
         Apply(s, summary, keepFrom);
         return true;

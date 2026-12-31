@@ -45,7 +45,8 @@ internal static class Program
 public sealed partial class MainForm : Form
 {
     internal const string Origin = "https://app.camra.local/";
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
+    WebView2 _web = NewView();
+    static WebView2 NewView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Welcome.ColorOf(Store.Instance.Settings.WindowColor) };
     Bridge? _bridge;
     CoreWebView2Environment? _env;
     QuickWindow? _quick;
@@ -107,7 +108,7 @@ public sealed partial class MainForm : Form
 
     // ---------------- tray, hotkey, window helpers ----------------
     readonly NotifyIcon _tray = new();
-    int _pageCrashes;
+    readonly List<DateTime> _pageCrashes = new(); // the recent ones
     bool _quitting, _stopped, _ask = true;
     bool _fullscreen;
     FormWindowState _prevState;
@@ -284,6 +285,7 @@ public sealed partial class MainForm : Form
 
     async Task InitAsync()
     {
+        var first = _bridge == null;
         try
         {
             var dataDir = Path.Combine(Store.Instance.DataDir, "webview");
@@ -314,18 +316,38 @@ public sealed partial class MainForm : Form
         core.ProcessFailed += (_, a) =>
         {
             Crash.Capture(new Exception($"{a.ProcessFailedKind} {a.Reason} 0x{a.ExitCode:X8}"), "webview");
-            // the page alone has crashed: the answers go on in the app, a new page shows them again. Not for ever if it crashes each time
-            if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited && ++_pageCrashes <= 3) BeginInvoke(core.Reload);
+            var whole = a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+            if (!whole && a.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return; // WebView2 starts the others again itself
+            // the answers go on in the app, a new page shows them again. Not for ever if it crashes each time
+            _pageCrashes.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(10));
+            _pageCrashes.Add(DateTime.UtcNow);
+            if (_pageCrashes.Count > 3) BeginInvoke(() => MessageBox.Show(this, L.T("L'affichage de CAMRA s'est arrêté plusieurs fois. Ferme CAMRA et rouvre-le."), "CAMRA", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+            else BeginInvoke(whole ? NewPage : core.Reload);
         };
         core.WebMessageReceived += (_, e) => OnMessage?.Invoke(WithPaths(e));
-        _bridge = new Bridge(this);
+        _bridge ??= new Bridge(this);
         SetZoom(Store.Instance.Settings.Zoom);
         ApplyHotkey();
         ApplyDictateHotkey();
         ApplyBubble();
         core.Navigate(Origin + "index.html");
-        if (_startHidden) BeginInvoke(Hide);
+        if (_startHidden && first) BeginInvoke(Hide);
     }
+
+    /// <summary>The whole engine has stopped, and the views that used it are dead: new ones. The bridge and the answers go on.</summary>
+    async void NewPage()
+    {
+        _quick?.Dispose();
+        _dictate?.Dispose();
+        (_quick, _dictate) = (null, null);
+        Controls.Remove(_web);
+        _web.Dispose();
+        Controls.Add(_web = NewView());
+        await InitAsync();
+    }
+
+    /// <summary>For the tests.</summary>
+    internal uint BrowserProcess => _web.CoreWebView2.BrowserProcessId;
 
     /// <summary>Microphone for the dictation, clipboard for paste; only for the app's own pages.</summary>
     internal static void AllowMicrophone(CoreWebView2 core) => core.PermissionRequested += (_, a) =>

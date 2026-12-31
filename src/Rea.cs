@@ -228,8 +228,7 @@ public static class Rea
         using (var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
             resp.EnsureSuccessStatusCode();
-            await using var fs = File.Create(zip);
-            await resp.Content.CopyToAsync(fs, ct);
+            await Net.Save(resp, zip, null, ct);
         }
         string hash;
         await using (var fs = File.OpenRead(zip)) hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();

@@ -53,6 +53,20 @@ public static class TextFile
         return true;
     }
 
+    /// <summary>The lines of a big file one by one, without loading it whole. The encoding is guessed from its beginning.</summary>
+    public static IEnumerable<string> Stream(string path)
+    {
+        Encoding encoding;
+        using (var f = File.OpenRead(path))
+        {
+            var head = new byte[1 << 16];
+            var n = f.ReadAtLeast(head, head.Length, false);
+            var end = Array.LastIndexOf(head, (byte)'\n', n - 1); // not in the middle of a character
+            encoding = Encoding.GetEncoding(Decode(head[..(end >= 0 ? end + 1 : n)]).Encoding.CodePage); // one that never throws
+        }
+        return File.ReadLines(path, encoding);
+    }
+
     /// <summary>Lines as File.ReadAllLines gives them.</summary>
     public static List<string> Lines(string text)
     {

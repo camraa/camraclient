@@ -11,8 +11,35 @@ namespace CamraClient;
 internal static class Net
 {
     static readonly TimeSpan Next = TimeSpan.FromMilliseconds(250);
+    /// <summary>A download that receives nothing for this long is dead, even if nobody closed it.</summary>
+    internal static TimeSpan Idle = TimeSpan.FromSeconds(30);
 
     public static SocketsHttpHandler Handler() => new() { ConnectCallback = Connect };
+
+    /// <summary>Writes the body of a response to a file. HttpClient.Timeout stops at the headers: a server that goes silent after them would hold us for ever.</summary>
+    /// <param name="progress">Bytes received so far.</param>
+    public static async Task Save(HttpResponseMessage res, string file, Action<long>? progress, CancellationToken ct)
+    {
+        using var alive = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        alive.CancelAfter(Idle);
+        try
+        {
+            await using var src = await res.Content.ReadAsStreamAsync(alive.Token);
+            await using var dst = File.Create(file);
+            var buf = new byte[1 << 16];
+            long done = 0; int n;
+            while ((n = await src.ReadAsync(buf, alive.Token)) > 0)
+            {
+                alive.CancelAfter(Idle);
+                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                progress?.Invoke(done += n);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException(L.T("Téléchargement interrompu : plus rien reçu depuis {0} secondes.", (int)Idle.TotalSeconds));
+        }
+    }
 
     public static async ValueTask<Stream> Connect(SocketsHttpConnectionContext c, CancellationToken ct)
     {

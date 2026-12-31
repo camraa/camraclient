@@ -161,10 +161,10 @@ public static class Swarm
         string result;
         try
         {
-            await Features.WorktreeKeep(s);
+            var left = await Features.WorktreeKeep(s);
             w.State = "merged";
             await ParallelAgents.Drop(s, lead.WorktreeRoot);
-            result = "Réuni dans ta copie.";
+            result = ("Réuni dans ta copie. " + left).Trim();
         }
         catch (Exception ex)
         {
@@ -178,8 +178,10 @@ public static class Swarm
     /// <summary>The coordinator's copy goes away: the agents whose work was never gathered would now be merged in the user's project.</summary>
     public static void Leave(Session lead)
     {
-        foreach (var w in lead.Swarm?.Workers ?? [])
-            if (Store.Instance.GetSession(w.Id) is { Worktree.Length: > 0 } s) { s.WorktreeRoot = lead.WorktreeRoot; Store.Instance.SaveSession(s); }
+        if (lead.Swarm == null || lead.Worktree == "") return;
+        // not only the last two agents: a team stopped, then asked again, has others
+        foreach (var x in Store.Instance.ListSessions().Where(x => x["parallelId"]?.ToString() == lead.ParallelId))
+            if (Store.Instance.GetSession(x["id"]!.ToString()) is { Worktree.Length: > 0 } s && s.WorktreeRoot == lead.Worktree) { s.WorktreeRoot = lead.WorktreeRoot; Store.Instance.SaveSession(s); }
     }
 
     /// <summary>Copies left by a conflict that the coordinator has settled since.</summary>
@@ -205,7 +207,7 @@ public static class Swarm
 
     public static async Task<string> AuditTask(Session lead, string request)
     {
-        var diff = await Features.GitDiff(lead.Worktree, null, lead.WorktreeBase);
+        var diff = await Features.GitDiff(lead.Worktree, null, lead.WorktreeBase, await GitPublish.Secrets(lead.Worktree)); // a new .env never goes to the model
         if (diff.Trim() == "") return "";
         var cut = diff.Length > MaxDiff;
         return $"Demande de l'utilisateur :\n{request}\n\nTous les changements à relire{(cut ? " (début seulement : lis les autres fichiers toi-même)" : "")} :\n```diff\n{(cut ? diff[..MaxDiff] : diff)}\n```";
