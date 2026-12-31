@@ -54,25 +54,20 @@ public static class Permissions
         return Simple(command) && (command == prefix || command.StartsWith(prefix + " ", StringComparison.Ordinal));
     }
 
-    static string Folder(string cwd) { var f = cwd.Trim().TrimEnd('\\', '/'); return OperatingSystem.IsLinux() ? f : f.ToLowerInvariant(); }
+    internal static string Folder(string cwd) { var f = cwd.Trim().TrimEnd('\\', '/'); return OperatingSystem.IsLinux() ? f : f.ToLowerInvariant(); }
 
-    public static bool Allowed(string cwd, string command)
-    {
-        lock (Store.Instance.Settings.CommandRules)
-            return Store.Instance.Settings.CommandRules.Any(r => Folder(r.Cwd) == Folder(cwd) && Matches(r.Rule, command));
-    }
+    public static bool Allowed(string cwd, string command) =>
+        Store.Instance.Settings.CommandRules.Any(r => Folder(r.Cwd) == Folder(cwd) && Matches(r.Rule, command));
 
     /// <summary>Keeps a rule for this folder. Only one of the rules offered for this very command is accepted.</summary>
     public static bool Add(string cwd, string rule, string command)
     {
         if (!Suggest(command).Contains(rule)) return false;
-        var rules = Store.Instance.Settings.CommandRules;
-        lock (rules)
+        // a new list rather than a changed one: another agent may be reading it
+        Store.Instance.ChangeSettings(st =>
         {
-            if (rules.Any(r => Folder(r.Cwd) == Folder(cwd) && r.Rule == rule)) return true;
-            rules.Add(new CommandRule { Cwd = cwd, Rule = rule });
-        }
-        Store.Instance.SaveSettings();
+            if (!st.CommandRules.Any(r => Folder(r.Cwd) == Folder(cwd) && r.Rule == rule)) st.CommandRules = [.. st.CommandRules, new CommandRule { Cwd = cwd, Rule = rule }];
+        });
         return true;
     }
 }

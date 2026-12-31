@@ -21,7 +21,7 @@ public static class McpRules
 {
     static List<McpRule> All => Store.Instance.Settings.McpRules;
 
-    static string Folder(string cwd) { var f = cwd.Trim().TrimEnd('\\', '/'); return OperatingSystem.IsLinux() ? f : f.ToLowerInvariant(); }
+    static string Folder(string cwd) => Permissions.Folder(cwd);
 
     static string KeyOf(McpServerConfig c) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", new[] { c.Url, c.Command }.Concat(c.Args).Concat(c.Env.Keys.Order(StringComparer.Ordinal))))))[..24];

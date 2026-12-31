@@ -20,22 +20,20 @@ public static class AutoTest
     static string Folder(string cwd) => cwd.Trim().TrimEnd('\\', '/');
 
     /// <summary>What the user chose for this folder (never written by the agent: it lives in the app's settings).</summary>
-    public static ProjectTests? Choice(string cwd)
-    {
-        var list = Store.Instance.Settings.ProjectTests;
-        lock (list) return list.Find(x => Folder(x.Cwd).Equals(Folder(cwd), StringComparison.OrdinalIgnoreCase));
-    }
+    public static ProjectTests? Choice(string cwd) => Store.Instance.Settings.ProjectTests.Find(x => Same(x, cwd));
+
+    static bool Same(ProjectTests x, string cwd) => Folder(x.Cwd).Equals(Folder(cwd), StringComparison.OrdinalIgnoreCase);
 
     /// <param name="command">"" = the detected one.</param>
     public static void Save(string cwd, string command, bool off)
     {
-        var list = Store.Instance.Settings.ProjectTests;
-        lock (list)
+        // a new list rather than a changed one: an answer may be reading it
+        Store.Instance.ChangeSettings(st =>
         {
-            list.RemoveAll(x => Folder(x.Cwd).Equals(Folder(cwd), StringComparison.OrdinalIgnoreCase));
-            if (command.Trim() != "" || off) list.Add(new ProjectTests { Cwd = cwd, Command = command.Trim(), Off = off });
-        }
-        Store.Instance.SaveSettings();
+            var kept = st.ProjectTests.Where(x => !Same(x, cwd)).ToList();
+            if (command.Trim() != "" || off) kept.Add(new ProjectTests { Cwd = cwd, Command = command.Trim(), Off = off });
+            st.ProjectTests = kept;
+        });
     }
 
     /// <summary>The test command of this conversation's project, "" = none (or switched off). A parallel agent uses the choice made for the original project.</summary>

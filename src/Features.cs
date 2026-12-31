@@ -77,13 +77,22 @@ public static class Features
         catch (Exception ex) { return (NotFound, ex.Message); }
         using (p)
         {
-            var o = p.StandardOutput.ReadToEndAsync();
-            var e = p.StandardError.ReadToEndAsync();
+            StringBuilder o = new(), e = new();
+            var read = Task.WhenAll(Pump(p.StandardOutput, o), Pump(p.StandardError, e));
             using var cts = new CancellationTokenSource(max);
             try { await p.WaitForExitAsync(cts.Token); }
             catch (OperationCanceledException) { try { p.Kill(true); } catch { } return (-1, exe + " : délai dépassé."); }
-            return (p.ExitCode, (await o) + (await e));
+            // a hook may leave a program running that keeps the output open: what is there is enough
+            try { await read.WaitAsync(TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            lock (o) lock (e) return (p.ExitCode, o.ToString() + e);
         }
+    }
+
+    static async Task Pump(StreamReader from, StringBuilder to)
+    {
+        var buf = new char[8192];
+        try { for (int n; (n = await from.ReadAsync(buf)) > 0;) lock (to) to.Append(buf, 0, n); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { } // closed with the process
     }
 
     static void RequireDir(string cwd)
@@ -214,25 +223,47 @@ public static class Features
     }
 
     /// <summary>Commits the worktree's changes and merges its branch into the original repository's current branch.</summary>
+    /// <returns>What to say about the new files that look like secrets: put in the project, but not in git. "" = none.</returns>
     public static async Task<string> WorktreeKeep(Session s)
     {
         if (s.Worktree == "") throw new Exception("Cette conversation n'utilise pas de copie de travail.");
+        foreach (var dir in new[] { s.Worktree, s.WorktreeRoot })
+            if (!Directory.Exists(dir)) throw new Exception("Dossier introuvable : " + dir);
+        var secrets = new List<string>();
         var (_, st) = await Git(s.Worktree, "status", "--porcelain");
         if (st.Trim() != "")
         {
-            await Git(s.Worktree, "add", "-A");
+            secrets = await GitPublish.Stage(s.Worktree);
             var (cc, oc) = await Git(s.Worktree, "commit", "-m", "CAMRA : " + s.Title);
-            if (cc != 0) throw new Exception(oc.Trim());
+            // only secrets: nothing to commit, and that is fine
+            if (cc != 0 && (secrets.Count == 0 || (await Git(s.Worktree, "status", "--porcelain", "--untracked-files=no")).output.Trim() != "")) throw new Exception(oc.Trim());
         }
         var (cs, ost) = await Git(s.WorktreeRoot, "status", "--porcelain", "--untracked-files=no");
         if (cs == 0 && ost.Trim() != "") throw new Exception("Le projet d'origine a des modifications non committées. Committe-les ou mets-les de côté avant de fusionner.");
         var (cm, om) = await Git(s.WorktreeRoot, "merge", "--no-ff", "-m", $"Fusion de {s.WorktreeBranch} ({s.Title})", s.WorktreeBranch);
         if (cm != 0)
         {
+            var (_, both) = await Git(s.WorktreeRoot, "ls-files", "--unmerged");
             await Git(s.WorktreeRoot, "merge", "--abort");
-            throw new Exception("Conflit pendant la fusion, rien n'a été modifié. Détail : " + om.Trim());
+            throw new Exception((both.Trim() != "" ? "Conflit pendant la fusion, rien n'a été modifié. Détail : " : "Fusion impossible, rien n'a été modifié. Détail : ") + om.Trim());
         }
-        return om.Trim();
+        // the copy is deleted after this: the project gets these files too, outside git
+        foreach (var f in secrets) CopyBeside(Path.Combine(s.Worktree, f), Path.Combine(s.WorktreeRoot, f));
+        return GitPublish.LeftOut(secrets).Trim();
+    }
+
+    /// <summary>Never over another file: .agent, .agent2… is added to the name (GitPublish.LooksSecret knows them).</summary>
+    static void CopyBeside(string from, string to)
+    {
+        if ((File.GetAttributes(from) & FileAttributes.ReparsePoint) != 0) return; // a link could point anywhere
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        var name = to;
+        for (var i = 1; File.Exists(name); i++)
+        {
+            if (File.ReadAllBytes(name).AsSpan().SequenceEqual(File.ReadAllBytes(from))) return;
+            name = to + ".agent" + (i == 1 ? "" : i);
+        }
+        File.Copy(from, name);
     }
 
     public static async Task WorktreeRemove(Session s, bool deleteBranch)

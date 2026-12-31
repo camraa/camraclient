@@ -236,15 +236,6 @@ public static class Updater
         using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         res.EnsureSuccessStatusCode();
         var total = res.Content.Headers.ContentLength ?? 0;
-        await using var src = await res.Content.ReadAsStreamAsync(ct);
-        await using var dst = File.Create(tmp);
-        var buf = new byte[1 << 16];
-        long done = 0; int n;
-        while ((n = await src.ReadAsync(buf, ct)) > 0)
-        {
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            done += n;
-            if (total > 0) progress?.Invoke((double)done / total);
-        }
+        await Net.Save(res, tmp, done => { if (total > 0) progress?.Invoke((double)done / total); }, ct);
     }
 }

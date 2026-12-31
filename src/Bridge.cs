@@ -491,7 +491,6 @@ public sealed class Bridge : IAgentHost
 
             case "git.status": return await Features.GitStatus(S(p, "cwd"));
             case "git.diff": return await Features.GitDiff(S(p, "cwd"), p["path"]?.ToString());
-            case "git.commit": return await Features.GitCommit(S(p, "cwd"), S(p, "message"));
             case "git.branch": return await Features.GitBranch(S(p, "cwd"), S(p, "name"), p["create"]?.GetValue<bool>() == true);
             case "git.branches": return await Features.GitBranches(S(p, "cwd"));
             case "git.message":
@@ -532,8 +531,7 @@ public sealed class Bridge : IAgentHost
             {
                 var s = Sess(p);
                 if (_agent.IsRunning(s.Id)) throw new Exception("Attends la fin de la réponse de cet agent.");
-                var outp = await Features.WorktreeKeep(s);
-                return outp;
+                return await Features.WorktreeKeep(s);
             }
             case "worktree.discard":
             {

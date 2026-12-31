@@ -35,7 +35,8 @@ public class MainWindowTests
         }
         async Task Until(string what, string js)
         {
-            for (var i = 0; i < 120; i++) { if (await Eval(js) == "true") return; await Task.Delay(250); }
+            // while the view is replaced, asking it fails
+            for (var i = 0; i < 120; i++) { try { if (await Eval(js) == "true") return; } catch { } await Task.Delay(250); }
             Assert.Fail(what + " : " + await Eval("document.body ? document.body.innerText.slice(0, 600) : ''"));
         }
         try
@@ -61,6 +62,13 @@ public class MainWindowTests
             // bug report: the picture of the window, in the canvas of the dialog
             await Eval("S.settings.hasKey = true; openReport('La fenêtre reste blanche')");
             await Until("no picture of the window in the bug report", "(document.querySelector('.report-shot')?.width ?? 0) > 400 && document.querySelector('.report-part input[type=checkbox]').checked");
+
+            // the engine of the page stops as a whole: the window opens a new one and works again
+            await Eval("window.before = true");
+            var engine = (int)(uint)form.Invoke(() => form.BrowserProcess);
+            System.Diagnostics.Process.GetProcessById(engine).Kill();
+            await Until("the window stayed blank after its engine stopped", "!window.before && !!document.querySelector('#composer') && !!S.version");
+            Assert.NotEqual(engine, (int)(uint)form.Invoke(() => form.BrowserProcess));
         }
         finally { form.Invoke(() => form.Quit(ask: false)); }
     }

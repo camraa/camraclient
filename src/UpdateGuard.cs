@@ -250,7 +250,7 @@ public static class UpdateGuard
 
     static void Delete(string file) { try { Retry(() => File.Delete(file)); } catch { } }
 
-    static void Retry(Action a, int times = 10)
+    internal static void Retry(Action a, int times = 10)
     {
         for (var i = 1; ; i++)
             try { a(); return; }

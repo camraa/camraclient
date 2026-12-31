@@ -298,16 +298,22 @@ public static class Tools
         return Trunc(sb.ToString());
     }
 
+    const long BigFile = 20_000_000; // bytes: above, read line by line (a log of 240 MB took 1.4 GB of memory for 10 lines)
+
     static string ReadFile(string path, int offset, int limit)
     {
         if (!File.Exists(path)) return $"Erreur : fichier introuvable : {path}";
-        var lines = TextFile.Lines(TextFile.Read(path).Text);
         offset = Math.Max(1, offset);
         var sb = new StringBuilder();
-        for (int i = offset - 1; i < lines.Count && i < offset - 1 + limit; i++)
-            sb.Append(i + 1).Append('\t').Append(lines[i]).Append('\n');
-        if (lines.Count == 0) return "(fichier vide)";
-        return Trunc(sb.ToString());
+        var n = 0;
+        foreach (var line in new FileInfo(path).Length > BigFile ? TextFile.Stream(path) : TextFile.Lines(TextFile.Read(path).Text))
+        {
+            if (++n < offset) continue;
+            if (n - offset >= limit || sb.Length > 100 * MaxOutput) break;
+            sb.Append(n).Append('\t').Append(line).Append('\n');
+        }
+        if (n == 0) return "(fichier vide)";
+        return n < offset ? $"(rien après la ligne {n})" : Trunc(sb.ToString());
     }
 
     static string WriteFile(string path, string content)

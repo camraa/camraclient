@@ -92,16 +92,12 @@ public static class LocalWhisper
         if ((int)res.StatusCode >= 500) throw new HttpRequestException(null, null, res.StatusCode);
         if (!res.IsSuccessStatusCode) throw new Exception($"Téléchargement du modèle de dictée impossible (HTTP {(int)res.StatusCode}).");
         var total = res.Content.Headers.ContentLength ?? m.SizeMb * 1_000_000L;
-        await using var src = await res.Content.ReadAsStreamAsync(ct);
-        await using var dst = File.Create(tmp);
-        var buf = new byte[1 << 16];
-        long done = 0, lastTick = 0; int n;
-        while ((n = await src.ReadAsync(buf, ct)) > 0)
+        long done = 0, lastTick = 0;
+        await Net.Save(res, tmp, n =>
         {
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            done += n;
+            done = n;
             if (done - lastTick > 2_000_000) { lastTick = done; progress?.Invoke(Math.Min(1, (double)done / total)); }
-        }
+        }, ct);
         if (done < 1_000_000) throw new Exception("Le modèle de dictée téléchargé est incomplet.");
     }
 

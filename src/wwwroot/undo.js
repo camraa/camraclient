@@ -16,7 +16,6 @@ function changedAnswers(messages, list) {
   }
   return turns.filter(t => t.changes.length);
 }
-const countFiles = changes => new Set(changes.map(c => c.path.toLowerCase())).size;
 
 let undoAsk = 0;
 async function renderUndo() {

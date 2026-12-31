@@ -19,7 +19,8 @@ public sealed class Mcp
         public McpHttp? Http;              // remote server: no process
         public string Status = "stopped"; // stopped | starting | ready | auth (sign-in needed) | error
         public string Error = "";
-        public long FailedAt;              // remote server down: not tried again at every message
+        public long FailedAt;              // did not start: not tried again at every message
+        public bool Silent;                // it started but never answered
         public JsonArray Tools = new();
         public readonly StringBuilder Stderr = new();
         public int NextId;
@@ -30,6 +31,7 @@ public sealed class Mcp
 
     readonly ConcurrentDictionary<string, Conn> _conns = new();
     readonly SemaphoreSlim _startLock = new(1, 1);
+    internal static TimeSpan StartLimit = TimeSpan.FromSeconds(180), AgainLimit = TimeSpan.FromSeconds(30);
 
     internal static string San(string s)
     {
@@ -72,7 +74,7 @@ public sealed class Mcp
             StopChanged();
             var cfgs = Store.Instance.Settings.McpServers;
             var tasks = cfgs.Where(c => c.Enabled && (c.Url != "" || !string.IsNullOrWhiteSpace(c.Command)))
-                .Where(c => !_conns.TryGetValue(c.Name, out var x) || x.Status is "stopped" || (x.Status == "error" && (x.Http != null ? Environment.TickCount64 - x.FailedAt > 60_000 : x.P?.HasExited != false)))
+                .Where(c => !_conns.TryGetValue(c.Name, out var x) || x.Status is "stopped" || (x.Status == "error" && (x.FailedAt == 0 || Environment.TickCount64 - x.FailedAt > 60_000) && x.P?.HasExited != false))
                 .Select(StartOne);
             await Task.WhenAll(tasks);
         }
@@ -113,6 +115,7 @@ public sealed class Mcp
 
     async Task StartOne(McpServerConfig cfg)
     {
+        var silent = _conns.TryGetValue(cfg.Name, out var before) && before.Silent;
         var c = new Conn { Cfg = cfg, Status = "starting" };
         _conns[cfg.Name] = c;
         Notify();
@@ -144,7 +147,7 @@ public sealed class Mcp
             p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (c.Stderr) { c.Stderr.Append(e.Data).Append('\n'); if (c.Stderr.Length > 20000) c.Stderr.Remove(0, 10000); } };
             p.Exited += (_, _) =>
             {
-                if (c.Status != "stopped") { c.Status = "error"; c.Error = $"Le serveur s'est arrêté (code {SafeExit(p)})."; }
+                if (c.Status is not ("stopped" or "error")) { c.Status = "error"; c.Error = $"Le serveur s'est arrêté (code {SafeExit(p)})."; }
                 foreach (var t in c.Pending.Values) t.TrySetException(new Exception(c.Error));
                 Notify();
             };
@@ -153,8 +156,8 @@ public sealed class Mcp
             p.BeginErrorReadLine();
             _ = Task.Run(() => ReadLoop(c));
 
-            // first start of a bunx/npx server downloads the package: give it time
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+            // first start of a bunx/npx server downloads the package: give it time, once
+            using var cts = new CancellationTokenSource(silent ? AgainLimit : StartLimit);
             await Request(c, "initialize", InitParams(), cts.Token);
             await Send(c, new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
             c.Tools = await ListTools(c, cts.Token);
@@ -163,8 +166,10 @@ public sealed class Mcp
         }
         catch (Exception ex)
         {
+            c.Silent = ex is OperationCanceledException;
             c.Status = "error";
-            c.Error = ex.Message;
+            c.Error = c.Silent ? "Le serveur ne répond pas." : ex.Message;
+            c.FailedAt = Environment.TickCount64;
             try { c.P?.Kill(true); } catch { }
         }
         Notify();

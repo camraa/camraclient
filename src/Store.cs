@@ -267,8 +267,11 @@ public sealed class Store
     static void AtomicWrite(string path, string text)
     {
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, text, new UTF8Encoding(false));
-        File.Move(tmp, path, true);
+        UpdateGuard.Retry(() => // an antivirus or a backup may hold the file for a moment
+        {
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            File.Move(tmp, path, true);
+        });
     }
 
     public void SaveSettings()
@@ -361,7 +364,8 @@ public sealed class Store
         if (s.Private) return;
         string text;
         lock (s) text = JsonSerializer.Serialize(s, Json);
-        lock (_lock) if (!_deleted.Contains(s.Id)) AtomicWrite(SessionPath(s.Id), text);
+        try { lock (_lock) if (!_deleted.Contains(s.Id)) AtomicWrite(SessionPath(s.Id), text); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException(L.T("La conversation n'a pas pu être enregistrée sur ce PC : {0}", ex.Message), ex); }
     }
 
     /// <summary>Writes a session received from another device, keeping its UpdatedAt.</summary>

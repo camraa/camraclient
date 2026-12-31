@@ -143,13 +143,14 @@ public static class ApiClient
         }
         else
         {
+            var ended = false; // any of its three signs: [DONE], a finish_reason, the count of tokens
             string? line;
             while ((line = await reader.ReadLineAsync(ct)) != null)
             {
                 alive.CancelAfter(Silence);
                 if (!line.StartsWith("data:")) continue;
                 var data = line[5..].Trim();
-                if (data == "[DONE]") break;
+                if (data == "[DONE]") { ended = true; break; }
                 JsonNode? chunk;
                 try { chunk = JsonNode.Parse(data); } catch { continue; }
                 if (chunk?["error"] is JsonNode err)
@@ -175,16 +176,17 @@ public static class ApiClient
                         var a = Str(tcNode?["function"]?["arguments"]); if (a != null) tc.Args.Append(a);
                     }
             }
+            // a connection closed too early looks like the end: half an answer, or a tool call with half of its arguments
+            if (!ended && result.FinishReason == "" && result.CompletionTokens == 0)
+                throw new ApiException(502, L.T("Réponse coupée avant la fin par le réseau. Réessaie."));
         }
         result.Content = content.ToString();
         result.Reasoning = reasoning.ToString();
-        int n = 0;
         foreach (var tc in calls.Values)
         {
             if (string.IsNullOrEmpty(tc.Id)) tc.Id = $"call_{Guid.NewGuid():N}"[..20];
             if (tc.Args.Length == 0) tc.Args.Append("{}");
             if (!string.IsNullOrEmpty(tc.Name)) result.ToolCalls.Add(tc);
-            n++;
         }
         return result;
     }
@@ -241,51 +243,40 @@ public static class SiteClient
         return json;
     }
 
+    static string Key(string use) => Store.Instance.ApiKey is { Length: > 0 } key ? key : throw new ApiException(401, $"Connecte l'app à ton compte camra.fr pour {use}.");
+
+    /// <summary>A call asked by the page: only the paths of its feature, always with the linked key.</summary>
+    static async Task<JsonNode?> Ask(System.Text.RegularExpressions.Regex allowed, string refused, string use, string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!allowed.IsMatch(path)) throw new ArgumentException(refused);
+        return await Account(path, body, ct, Key(use));
+    }
+
     // Skills of the customer's account ("$name"): official ones from camra.fr Admin and the account's own. See camra-api skills.js.
     // shared=1: those of the shop too, whose instructions this app limits (Spaces.Foreign). See camra-api shop.js.
-    // Only these paths are reachable from the page, always with the linked key.
     static readonly System.Text.RegularExpressions.Regex SkillPath =
         new(@"^/api/(skills(\?shared=1|/item/[a-z0-9_-]{1,40}(\?shared=1)?|/mine|/mine/delete|/import|/libraries|/library/[a-z0-9_-]{1,40})?|shop/install)\z");
 
     internal static bool IsSkillPath(string path) => SkillPath.IsMatch(path);
 
-    public static async Task<JsonNode?> Skills(string path, JsonObject? body, CancellationToken ct)
-    {
-        if (!SkillPath.IsMatch(path)) throw new ArgumentException("Chemin de skill invalide.");
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les skills du compte.");
-        return await Account(path, body, ct, key);
-    }
+    public static Task<JsonNode?> Skills(string path, JsonObject? body, CancellationToken ct) => Ask(SkillPath, "Chemin de skill invalide.", "utiliser les skills du compte", path, body, ct);
 
     public static async Task<JsonNode?> Bug(JsonObject body, CancellationToken ct)
     {
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour signaler un bug.");
+        var key = Key("signaler un bug");
         try { return await Account("/api/app/bug", body, ct, key); }
         catch (ApiException ex) when (ex.Status == 404) { throw new ApiException(404, "Le signalement n'est pas encore disponible sur le site."); }
     }
 
     // Memory between conversations, shared with CAMRA Web. See camra-api memory.js.
-    static readonly System.Text.RegularExpressions.Regex MemoryPath = new("^/api/memory(/delete|/prefs)?$");
+    static readonly System.Text.RegularExpressions.Regex MemoryPath = new(@"^/api/memory(/delete|/prefs)?\z");
 
-    public static async Task<JsonNode?> Memory(string path, JsonObject? body, CancellationToken ct)
-    {
-        if (!MemoryPath.IsMatch(path)) throw new ArgumentException("Chemin de mémoire invalide.");
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser la mémoire.");
-        return await Account(path, body, ct, key);
-    }
+    public static Task<JsonNode?> Memory(string path, JsonObject? body, CancellationToken ct) => Ask(MemoryPath, "Chemin de mémoire invalide.", "utiliser la mémoire", path, body, ct);
 
     // Writing styles, shared with CAMRA Web. See camra-api styles.js.
     static readonly System.Text.RegularExpressions.Regex StylePath = new(@"^/api/styles(/delete)?\z");
 
-    public static async Task<JsonNode?> Styles(string path, JsonObject? body, CancellationToken ct)
-    {
-        if (!StylePath.IsMatch(path)) throw new ArgumentException("Chemin de style invalide.");
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les styles.");
-        return await Account(path, body, ct, key);
-    }
+    public static Task<JsonNode?> Styles(string path, JsonObject? body, CancellationToken ct) => Ask(StylePath, "Chemin de style invalide.", "utiliser les styles", path, body, ct);
 
     // Projects (instructions, files, conversations), assistants and prompts, shared with CAMRA Web. See camra-api spaces.js,
     // assistants.js and prompts.js; team/shared: the conversations of the customer's team (team-share.js). The last path reads a shared assistant before it is added.
@@ -293,13 +284,7 @@ public static class SiteClient
 
     internal static bool IsSpacePath(string path) => SpacePath.IsMatch(path);
 
-    public static async Task<JsonNode?> Spaces(string path, JsonObject? body, CancellationToken ct)
-    {
-        if (!IsSpacePath(path)) throw new ArgumentException("Chemin de projet invalide.");
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les projets.");
-        return await Account(path, body, ct, key);
-    }
+    public static Task<JsonNode?> Spaces(string path, JsonObject? body, CancellationToken ct) => Ask(SpacePath, "Chemin de projet invalide.", "utiliser les projets", path, body, ct);
     /// <summary>shared=1: this version limits what somebody else's assistant can do (Agent.cs), so the site may send its instructions.</summary>
     public static Task<JsonNode?> SpaceContext(string sessionId, CancellationToken ct) => Account("/api/spaces/context?shared=1&conversation=" + Uri.EscapeDataString(sessionId), null, ct, Store.Instance.ApiKey);
     public static Task<JsonNode?> SpaceTool(JsonObject body, CancellationToken ct) => Account("/api/spaces/tool", body, ct, Store.Instance.ApiKey);
@@ -309,19 +294,12 @@ public static class SiteClient
 
     internal static bool IsLibraryPath(string path) => LibraryPath.IsMatch(path);
 
-    public static async Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct)
-    {
-        if (!IsLibraryPath(path)) throw new ArgumentException("Chemin de dossier invalide.");
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour utiliser les dossiers et les favoris.");
-        return await Account(path, body, ct, key);
-    }
+    public static Task<JsonNode?> Library(string path, JsonObject? body, CancellationToken ct) => Ask(LibraryPath, "Chemin de dossier invalide.", "utiliser les dossiers et les favoris", path, body, ct);
 
     /// <summary>What an artifact keeps, on the account: { data } without `data`, otherwise replaces it ({} erases it). See camra-api artifacts.js.</summary>
     public static async Task<JsonNode?> ArtifactData(string conversation, string reference, JsonObject? data, CancellationToken ct)
     {
-        var key = Store.Instance.ApiKey;
-        if (string.IsNullOrEmpty(key)) throw new ApiException(401, "Connecte l'app à ton compte camra.fr pour garder les données d'un artifact.");
+        var key = Key("garder les données d'un artifact");
         return data == null
             ? await Account($"/api/artifacts/data?conversation={Uri.EscapeDataString(conversation)}&ref={Uri.EscapeDataString(reference)}", null, ct, key)
             : await Account("/api/artifacts/data", new JsonObject { ["conversation"] = conversation, ["ref"] = reference, ["data"] = data.DeepClone() }, ct, key);
